@@ -12,12 +12,9 @@ import { buildAiModelMemory } from './memory.ts';
 import { aiExecutionTarget, type AiExecutionPhase, type AiExecutionStep, type AiRunMetrics } from './execution.ts';
 import { aiTaskSupportPrompt } from './taskSupport.ts';
 import { restoreAiInlineReferences, type AiInlineReference } from './inlineReferences.ts';
+import { AI_MAX_CONTEXT_MESSAGES, AI_MAX_TOOL_CALLS, AI_MAX_TOOL_ROUNDS } from './limits.ts';
 
-const MAX_TOOL_ROUNDS = 32;
-const MAX_TOOL_CALLS = 40;
 const MAX_IDLE_ROUNDS = 3;
-// Match the local transport; reserve one full eight-tool batch and its summary.
-const MAX_CONTEXT_MESSAGES = 128;
 
 /** The two text tools may express the same edit, but must both pass their own access checks. */
 function textProposalKey(proposal: AiProposal): string | undefined {
@@ -135,12 +132,12 @@ export async function runAiTask(options: {
     progress.output = progress.output ? `${progress.output.slice(0, 100000 - notice.length - 2)}\n\n${notice}` : notice;
     options.onDraft?.(null); publish(); return progress;
   };
-  for (let turn = 0; turn <= MAX_TOOL_ROUNDS; turn++) {
+  for (let turn = 0; turn <= AI_MAX_TOOL_ROUNDS; turn++) {
     signal.throwIfAborted();
-    if (turn === MAX_TOOL_ROUNDS || toolCount >= MAX_TOOL_CALLS || context.proposals.length >= proposalLimit || messages.length >= MAX_CONTEXT_MESSAGES - 9) finishReason ??= 'budget';
+    if (turn === AI_MAX_TOOL_ROUNDS || toolCount >= AI_MAX_TOOL_CALLS || context.proposals.length >= proposalLimit || messages.length >= AI_MAX_CONTEXT_MESSAGES - 2) finishReason ??= 'budget';
     const finalizing = !!finishReason;
     if (finalizing) messages.push({ role: 'system', content: '本次工具执行已停止，不要再调用工具。只根据已经返回的原文与待审阅建议总结已完成部分、尚未完成的内容和下一步；不得声称建议已经保存。' });
-    if (messages.length > MAX_CONTEXT_MESSAGES || JSON.stringify(messages).length > 400000) { finishReason = 'budget'; return finish(); }
+    if (messages.length > AI_MAX_CONTEXT_MESSAGES || JSON.stringify(messages).length > 400000) { finishReason = 'budget'; return finish(); }
     let streamed = '';
     const draftCalls = new Map<string, { name: string; arguments: string }>();
     const prefix = progress.output ? `${progress.output}\n\n` : '';
@@ -155,7 +152,7 @@ export async function runAiTask(options: {
       onTool: update => {
         signal.throwIfAborted();
         if (finalizing || !['propose_note', 'propose_term', 'propose_edit'].includes(update.name)) return;
-        if (!draftCalls.has(update.key) && draftCalls.size >= 8) return;
+        if (!draftCalls.has(update.key) && draftCalls.size >= AI_MAX_TOOL_CALLS) return;
         const current = draftCalls.get(update.key);
         const args = update.reset ? update.arguments : (current?.arguments ?? '') + update.arguments;
         draftCalls.set(update.key, { name: update.name, arguments: args.slice(0, 45001) });
@@ -174,12 +171,11 @@ export async function runAiTask(options: {
     // A provider ignoring the absent tool definitions cannot extend the task budget.
     if (finalizing) return finish();
     if (!result.message.toolCalls?.length) { progress.finishReason = 'complete'; progress.phase = context.proposals.length ? 'review' : 'complete'; progress.checkpoint = undefined; options.onDraft?.(null); publish(); return progress; }
-    if (result.message.toolCalls.length > 8) throw new Error('单次工具调用数量已达到上限。');
     let madeProgress = false;
     for (const call of result.message.toolCalls) {
       signal.throwIfAborted();
       let content: string;
-      const admitted = toolCount < MAX_TOOL_CALLS;
+      const admitted = toolCount < AI_MAX_TOOL_CALLS;
       const step: AiExecutionStep = { tool: /^[a-zA-Z0-9_-]{1,128}$/.test(call.name) ? call.name : 'unknown', status: 'running' };
       if (admitted) { steps.push(step); metrics.toolCalls++; }
       try {

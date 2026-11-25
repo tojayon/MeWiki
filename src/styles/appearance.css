@@ -1,0 +1,132 @@
+:root,
+[data-mewiki-paper] {
+  color-scheme: light;
+  --mewiki-ui-ink: #24282e;
+  --mewiki-ui-secondary: #495569;
+  --mewiki-ui-muted: #616d7e;
+  --mewiki-ui-placeholder: #616d7e;
+  --mewiki-ui-border: #d9e1eb;
+  --mewiki-ui-field-border: #b3c2d8;
+  --mewiki-ui-divider: #e9edf3;
+  --mewiki-ui-surface: #ffffff;
+  --mewiki-ui-raised: #f2f4f7;
+  --mewiki-ui-header: #ffffff;
+  --mewiki-ui-sidebar: #fbfcfe;
+  --mewiki-ui-surface-muted: #f2f4f7;
+  --mewiki-ui-canvas: #f5f6f8;
+  --mewiki-ui-hover: #e9edf3;
+  --mewiki-ui-selected: #f0f3f7;
+  --mewiki-ui-brand-navy: #01357c;
+  --mewiki-ui-accent: var(--mewiki-ui-brand-navy);
+  --mewiki-ui-accent-hover: #012557;
+  --mewiki-ui-on-accent: #ffffff;
+  --mewiki-ui-focus: #0076aa;
+  --mewiki-ui-info: #005d86;
+  --mewiki-ui-info-soft: #d9f2fd;
+  --mewiki-ui-category-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6' fill='%23787878'%3E%3Ccircle cx='1.5' cy='1.5' r='.32'/%3E%3Ccircle cx='4.5' cy='4.5' r='.32'/%3E%3C/svg%3E");
+  --mewiki-ui-success: #36540c;
+  --mewiki-ui-success-soft: #edf8dd;
+  --mewiki-ui-success-border: #aae062;
+  --mewiki-ui-warning: #865710;
+  --mewiki-ui-warning-soft: #fff4dd;
+  --mewiki-ui-warning-border: #e7cf9c;
+  --mewiki-ui-danger: #b6354b;
+  --mewiki-ui-danger-soft: #fdecf0;
+  --mewiki-ui-danger-border: #e8bbc5;
+  --mewiki-ui-shadow: #01357c14;
+  --mewiki-ui-backdrop: #16181b55;
+  --mewiki-ui-scrollbar: #b3c2d8;
+  --mewiki-ui-graph-0: #01357c;
+  --mewiki-ui-graph-1: #0076aa;
+  --mewiki-ui-graph-2: #4a7411;
+  --mewiki-ui-inverse-surface: #24282e;
+  --mewiki-ui-inverse-field: #16181b;
+  --mewiki-ui-inverse-ink: #d7dce5;
+  --mewiki-ui-inverse-muted: #b7bfcd;
+  --mewiki-ui-inverse-border: #414953;
+  --mewiki-ui-inverse-hover: #2a3038;
+  --mewiki-ui-inverse-accent: #00a9f3;
+  --mewiki-ui-on-danger: #ffffff;
+  --mewiki-ui-danger-solid: #b6354b;
+  --mewiki-ui-danger-solid-hover: #a32236;
+  --mewiki-ui-mascot-surface: #ffffff;
+  --mewiki-ui-paper: #ffffff;
+  --mewiki-ui-paper-ink: #24282e;
+  --mewiki-ui-paper-selection: #00a9f366;
+  --mewiki-ui-paper-match: #f5b84a66;
+}
+
+:root[data-mewiki-theme] {
+  --mewiki-reading-ink: var(--mewiki-ui-ink);
+  --mewiki-reading-secondary: var(--mewiki-ui-secondary);
+  --mewiki-reading-border: var(--mewiki-ui-field-border);
+  --mewiki-reading-surface: var(--mewiki-ui-surface);
+  --mewiki-reading-raised: var(--mewiki-ui-raised);
+  --mewiki-reading-link: var(--mewiki-ui-accent);
+  --mewiki-reading-table-border: var(--mewiki-ui-brand-navy);
+  --mewiki-reading-table-header: var(--mewiki-ui-brand-navy);
+  --mewiki-reading-table-ink: #ffffff;
+  --mewiki-reading-table-link: #b2e5fb;
+}
+
+[data-mewiki-paper],
+[data-mewiki-custom-tabs] :is(.research-markdown-table, .research-dataset-table-scroll) {
+  --mewiki-reading-ink: initial;
+  --mewiki-reading-secondary: initial;
+  --mewiki-reading-border: initial;
+  --mewiki-reading-surface: initial;
+  --mewiki-reading-raised: initial;
+  --mewiki-reading-link: initial;
+  --mewiki-reading-table-border: initial;
+  --mewiki-reading-table-header: initial;
+  --mewiki-reading-table-ink: initial;
+  --mewiki-reading-table-link: initial;
+}
+
+:root[data-mewiki-theme="dark"] {
+  color-scheme: dark;
+  --mewiki-ui-ink: #d7dce5;
+  --mewiki-ui-secondary: #b7bfcd;
+  --mewiki-ui-muted: #9aa4b4;
+  --mewiki-ui-placeholder: #8c97a8;
+  --mewiki-ui-border: #30353c;
+  --mewiki-ui-field-border: #414953;
+  --mewiki-ui-divider: #30353c;
+  --mewiki-ui-surface: #1d2024;
+  --mewiki-ui-raised: #24282e;
+  --mewiki-ui-header: #24282e;
+  --mewiki-ui-sidebar: #1b1d21;
+  --mewiki-ui-surface-muted: #202328;
+  --mewiki-ui-canvas: #16181b;
+  --mewiki-ui-hover: #2a3038;
+  --mewiki-ui-selected: #002a3d;
+  --mewiki-ui-accent: #00a9f3;
+  --mewiki-ui-accent-hover: #26b6f5;
+  --mewiki-ui-on-accent: #000d1f;
+  --mewiki-ui-focus: #4cc3f7;
+  --mewiki-ui-info: #80d4f9;
+  --mewiki-ui-info-soft: #002a3d;
+  --mewiki-ui-category-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6' fill='%238c97a8'%3E%3Ccircle cx='1.5' cy='1.5' r='.32'/%3E%3Ccircle cx='4.5' cy='4.5' r='.32'/%3E%3C/svg%3E");
+  --mewiki-ui-success: #86d21f;
+  --mewiki-ui-success-soft: #223408;
+  --mewiki-ui-success-border: #4a7411;
+  --mewiki-ui-warning: #f5b84a;
+  --mewiki-ui-warning-soft: #382b16;
+  --mewiki-ui-warning-border: #665029;
+  --mewiki-ui-danger: #ff9ba7;
+  --mewiki-ui-danger-soft: #3b222a;
+  --mewiki-ui-danger-border: #70414d;
+  --mewiki-ui-shadow: #00000038;
+  --mewiki-ui-backdrop: #080a0e99;
+  --mewiki-ui-scrollbar: #495569;
+  --mewiki-ui-graph-0: #00a9f3;
+  --mewiki-ui-graph-1: #86d21f;
+  --mewiki-ui-graph-2: #809abe;
+  --mewiki-ui-on-danger: #000d1f;
+  --mewiki-ui-danger-solid: #ff9ba7;
+  --mewiki-ui-danger-solid-hover: #ffb3bc;
+  --mewiki-reading-table-border: #414953;
+  --mewiki-reading-table-header: #24282e;
+  --mewiki-reading-table-ink: #d7dce5;
+  --mewiki-reading-table-link: #80d4f9;
+}

@@ -37,7 +37,7 @@ export default function PublicationReadingSurface({ state, noteId, directory, se
     '--mewiki-document-accent': options.accentColor, '--mewiki-document-line-height': options.lineHeight,
   } as CSSProperties;
   return <ResearchContentLibraryContext.Provider value={{ notebook: state, directory, busy: false, status: directory ? 'saved' : 'browser', pixelRatio: options.fontSize / documentTheme.fontSize, pdfPages }}><ResearchNoteLinkContext.Provider value={{ notes: state.notes, symbols: state.symbols, terms: state.terms ?? [], state, sourceNoteId: noteId, openNote: () => {} }}>
-    <div ref={surfaceRef} className="publication-reading-surface research-notebook-editor is-readonly" style={style} aria-hidden="true" inert>
+    <div ref={surfaceRef} className="publication-reading-surface research-notebook-editor is-readonly" data-mewiki-paper style={style} aria-hidden="true" inert>
       <div className="research-note-blocks" style={{ marginLeft: 0 }}>{note.blocks.filter(block => selected.includes(block.id)).map(render)}</div>
     </div>
   </ResearchNoteLinkContext.Provider></ResearchContentLibraryContext.Provider>;

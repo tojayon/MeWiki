@@ -2,6 +2,7 @@ import SettingsPage from "./SettingsPage.tsx";
 import AiWorkspace from './AiWorkspace.tsx';
 import AiFloatingPanel, { type AiPanelActivation } from './AiFloatingPanel.tsx';
 import AiFloatingLauncher from './AiFloatingLauncher.tsx';
+import type { AiSession } from '../ai/session.ts';
 import AiSelectionToolbar from './AiSelectionToolbar.tsx';
 import { createAiBlockSelection, type AiTextSelection } from '../ai/textSelection.ts';
 import { closeSettings, openSettings } from "../state/settingsNavigation.ts";
@@ -56,10 +57,8 @@ import {
   Settings2,
   Maximize2,
   Minimize2,
-  PanelLeftClose,
-  PanelLeftOpen,
-  PanelRightClose,
-  PanelRightOpen,
+  ChevronsLeft,
+  ChevronsRight,
   Pencil,
   Rows2,
   Rows3,
@@ -371,10 +370,12 @@ export default function ResearchNotebook({
   const [settingsBusy, setSettingsBusy] = useState(false);
   const workspace = useLibraryWorkspace();
   const aiPanelStorageKey = `mewiki:library:${encodeURIComponent(workspace.profile.id)}:ai-panel-open`;
-  const [aiOpen, setAiOpen] = useState(() => {
-    try { return localStorage.getItem(aiPanelStorageKey) === 'true'; }
-    catch { return false; }
+  const [aiPanelVisibility, setAiPanelVisibility] = useState<'unopened' | 'visible' | 'hidden'>(() => {
+    try { return localStorage.getItem(aiPanelStorageKey) === 'true' ? 'visible' : 'unopened'; }
+    catch { return 'unopened'; }
   });
+  const aiOpen = aiPanelVisibility === 'visible';
+  const [aiTaskStatus, setAiTaskStatus] = useState<AiSession['status']>('idle');
   const aiPlacementKey = `mewiki:library:${encodeURIComponent(workspace.profile.id)}:ai-panel-placement:v1`;
   const [aiPlacement, setAiPlacement] = useState<{ mode: 'floating' | 'right'; outlineCollapsed: boolean }>(() => {
     try {
@@ -860,8 +861,8 @@ export default function ResearchNotebook({
           if (animation.id === "research-heading-location") animation.cancel();
         const highlight = element.animate(
           [
-            { backgroundColor: "#dce9ff", offset: 0 },
-            { backgroundColor: "#dce9ff", offset: 0.8 },
+            { backgroundColor: "var(--mewiki-ui-info-soft)", offset: 0 },
+            { backgroundColor: "var(--mewiki-ui-info-soft)", offset: 0.8 },
             { backgroundColor: "transparent", offset: 1 },
           ],
           { duration: 1500, easing: "ease" },
@@ -968,7 +969,7 @@ export default function ResearchNotebook({
     if (settingsBusy || workspace.switching || pendingDeleteNote) return;
     if (settingsSection) closeSettings();
     if (aiPlacement.mode === 'right') { setOutlineCollapsed(false); setAiDockActive(true); }
-    setAiOpen(true);
+    setAiPanelVisibility('visible');
     setAiActivation({ id: crypto.randomUUID() });
   };
   const attachAiSelection = (selection: AiTextSelection, anchor: AiPanelActivation['anchor']) => {
@@ -977,7 +978,7 @@ export default function ResearchNotebook({
     const id = crypto.randomUUID();
     setAiSelectionRequest({ id, selection });
     setAiActivation({ id, anchor });
-    setAiOpen(true);
+    setAiPanelVisibility('visible');
     if (aiPlacement.mode === 'right') { setOutlineCollapsed(false); setAiDockActive(true); }
   };
   const sendBlockToAi = (blockId: string, anchor: DOMRect) => {
@@ -986,9 +987,9 @@ export default function ResearchNotebook({
       attachAiSelection(createAiBlockSelection(library.controller.getSnapshot().notebook, workspace.profile.id, note.id, blockId), anchor);
     } catch (error) { setImportError(error instanceof Error ? error.message : String(error)); }
   };
-  const closeAiPanel = () => {
+  const hideAiPanel = () => {
     if (aiPlacement.mode === 'right') setOutlineCollapsed(aiPlacement.outlineCollapsed);
-    setAiOpen(false);
+    setAiPanelVisibility('hidden');
     setAiSelectionRequest(undefined);
     requestAnimationFrame(() => {
       if (aiToggleRef.current?.getClientRects().length && !aiToggleRef.current.closest('[inert]')) aiToggleRef.current.focus({ preventScroll: true });
@@ -1905,9 +1906,9 @@ export default function ResearchNotebook({
         onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
       >
         {sidebarCollapsed ? (
-          <PanelLeftOpen size={15} />
+          <ChevronsRight size={16} aria-hidden="true" />
         ) : (
-          <PanelLeftClose size={15} />
+          <ChevronsLeft size={16} aria-hidden="true" />
         )}
       </button>
   );
@@ -1920,7 +1921,7 @@ export default function ResearchNotebook({
       title={outlineCollapsed ? t`展开${rightPanelLabel}` : t`收起${rightPanelLabel}`}
       aria-expanded={!outlineCollapsed} aria-controls={aiDocked && aiDockSelected ? 'mewiki-ai-floating-panel' : 'research-note-outline'}
       onClick={() => { restoreOutlineToggleFocus.current = true; setOutlineCollapsed(current => !current); }}>
-      {outlineCollapsed ? <PanelRightOpen size={15} /> : <PanelRightClose size={15} />}
+      {outlineCollapsed ? <ChevronsLeft size={16} aria-hidden="true" /> : <ChevronsRight size={16} aria-hidden="true" />}
     </button>;
 
   const compactActions: ResearchNoteMenuAction[] = compactHeader
@@ -2099,6 +2100,14 @@ export default function ResearchNotebook({
     ].map(tab => ({ ...tab, controls: 'research-note-outline' })) : []),
     ...(aiDocked ? [{ id: 'ai' as const, label: t('智能助理'), icon: <Sparkles size={18} aria-hidden="true" />, controls: 'mewiki-ai-floating-panel' }] : []),
   ];
+  const collapsedRightTabs = rightRibbonTabs.map(tab => {
+    if (tab.id === 'ai') return { ...tab, elementId: 'mewiki-ai-sidebar-tab', controls: 'mewiki-ai-floating-content' };
+    if (tab.id === 'recipe' || (tab.id === 'backlinks' && symbolBacklinksAvailable)) {
+      const panel = `research-${symbolBacklinksAvailable ? 'symbol' : 'note'}-${tab.id}`;
+      return { ...tab, elementId: `${panel}-tab`, controls: `${panel}-panel` };
+    }
+    return tab;
+  });
   const selectRightRibbon = (view: RightSidebarView, trigger: HTMLButtonElement) => {
     edgeTrigger.current = trigger;
     setEdgePanel(rightPeek && selectedRightTab === view ? null : { side: 'right', scope: edgeScope });
@@ -2111,9 +2120,10 @@ export default function ResearchNotebook({
   const aiSidebarTabs = <ResearchSidebarTabs className="research-outline-tabs" label={t('笔记右侧面板')} focusGroup="right" selected="ai"
     tabs={rightRibbonTabs.map(tab => tab.id === 'ai' ? { ...tab, elementId: 'mewiki-ai-sidebar-tab', controls: 'mewiki-ai-floating-content' } : tab)}
     onSelect={view => { if (view !== 'ai') { selectRecipePanel(view === 'recipe'); if (view !== 'recipe') setRightContentTab(view); } }} />;
-  const aiPanel = aiOpen ? <AiFloatingPanel key={`ai-floating:${workspace.profile.id}`} libraryId={workspace.profile.id} activation={aiActivation}
+  const aiPanel = aiPanelVisibility !== 'unopened' ? <AiFloatingPanel key={`ai-floating:${workspace.profile.id}`} libraryId={workspace.profile.id} activation={aiActivation}
     onEscape={rightPeek ? () => closeEdgePanel(true) : undefined}
-    docked={aiDocked} tabs={aiSidebarTabs} panelControls={!outlineCollapsed && aiDockSelected ? rightPanelControl : undefined} onDockToggle={toggleAiDock} suspended={!!settingsSection || !!pendingDeleteNote || (aiDocked && (!outlineVisible || !aiDockSelected))}><AiWorkspace readOnly={readOnly} reviewHost={aiReviewHost}
+    docked={aiDocked} ribbonOnly={outlineCollapsed} tabs={aiSidebarTabs} panelControls={!outlineCollapsed && aiDockSelected ? rightPanelControl : undefined} onDockToggle={toggleAiDock} suspended={!aiOpen || !!settingsSection || !!pendingDeleteNote || (aiDocked && (!outlineVisible || !aiDockSelected))}><AiWorkspace readOnly={readOnly} reviewHost={aiReviewHost}
+    panelHidden={!aiOpen} settingsOpen={!!settingsSection} onTaskStatusChange={setAiTaskStatus}
     selectionRequest={aiSelectionRequest}
     onSelectionConsumed={id => setAiSelectionRequest(current => current?.id === id ? undefined : current)}
     onOpenNote={(id, blockId, source) => { if (state.view === 'notes' || state.view === 'foundations') openLinkedNote('primary', id, blockId, source); else openContent({ noteId: id, ...(blockId ? { blockId } : {}) }); }}
@@ -2136,13 +2146,14 @@ export default function ResearchNotebook({
         onChange({ ...state, view: 'maps', theoryMaps: { ...state.theoryMaps, activeMapId: reference.id } });
       }
     }}
-    onClose={closeAiPanel} onSettings={() => openSettings('ai')} /></AiFloatingPanel> : null;
+    onClose={hideAiPanel} onSettings={() => openSettings('ai')} /></AiFloatingPanel> : null;
 
   return (
     <DeviceInspectorModal
       open={state.open}
       title={t('觅维')}
       hideHeader
+      focusContentOnOpen={standalonePage}
       className={isFullPage ? "research-notebook-fullpage" : ""}
       onClose={() =>
         standalonePage ? undefined : onChange({ ...state, open: false })
@@ -2206,19 +2217,63 @@ export default function ResearchNotebook({
                   if (event.target.closest('.research-notebook-sidebar [data-research-choice], .research-dictionary-sidebar [data-research-choice], .theory-document-list-item')) closeEdgePanel();
                 }}
               >
-                <ResearchSidebarTabs className={`research-notebook-mode-tabs${sidebarCollapsed ? ' research-sidebar-ribbon' : ''}`}
-                  label={t('科研笔记视图')} vertical={sidebarCollapsed} selected={sidebarView} expanded={leftPeek ? sidebarView : undefined}
-                  leading={leftPanelControl}
-                  tabs={visibleSidebarModes.map(({ view, label, Icon }) => ({ id: view, label: t(label), icon: <Icon size={18} aria-hidden="true" />,
-                    controls: view === 'symbols' ? 'research-dictionary-sidebar' : view === 'terms' ? 'research-term-dictionary-sidebar' : view === 'maps' ? 'research-theory-sidebar' : view === 'manual' ? 'research-manual-sidebar' : 'research-notebook-sidebar' }))}
-                  onSelect={(view, trigger) => {
-                    edgeTrigger.current = trigger;
-                    if (sidebarCollapsed) setEdgePanel(leftPeek && sidebarView === view ? null : { side: 'left', scope: edgeScope });
-                    browseSidebar(view);
-                  }} />
+                <div className="research-sidebar-navigation">
+                  <ResearchSidebarTabs className={`research-notebook-mode-tabs${sidebarCollapsed ? ' research-sidebar-ribbon' : ''}`}
+                    label={t('科研笔记视图')} vertical={sidebarCollapsed} selected={sidebarView} expanded={leftPeek ? sidebarView : undefined}
+                    tabs={visibleSidebarModes.map(({ view, label, Icon }) => ({ id: view, label: t(label), icon: <Icon size={18} aria-hidden="true" />,
+                      controls: view === 'symbols' ? 'research-dictionary-sidebar' : view === 'terms' ? 'research-term-dictionary-sidebar' : view === 'maps' ? 'research-theory-sidebar' : view === 'manual' ? 'research-manual-sidebar' : 'research-notebook-sidebar' }))}
+                    onSelect={(view, trigger) => {
+                      edgeTrigger.current = trigger;
+                      if (sidebarCollapsed) setEdgePanel(leftPeek && sidebarView === view ? null : { side: 'left', scope: edgeScope });
+                      browseSidebar(view);
+                    }} />
+                  <div
+                    className="research-sidebar-footer"
+                    role="toolbar"
+                    aria-orientation={sidebarCollapsed ? "vertical" : "horizontal"}
+                    aria-label={t("页面设置")}
+                  >
+                    <div className="research-sidebar-account-slot">
+                      <button
+                        type="button"
+                        data-ui="icon-action"
+                        className="research-sidebar-account"
+                        aria-label={t("用户账户")}
+                        title={t("登录功能即将推出")}
+                        disabled
+                      >
+                        <CircleUserRound size={16} aria-hidden="true" />
+                      </button>
+                    </div>
+                    <ResearchFooterQuickSettings scope={JSON.stringify([edgeScope, leftPeek])} disabled={settingsBusy || !!pendingDeleteNote} />
+                    <button
+                      type="button"
+                      data-ui="icon-action"
+                      className="research-notebook-settings"
+                      aria-label={t("应用设置")}
+                      title={
+                        library.error || library.cacheError || t("应用设置")
+                      }
+                      data-testid="research-library-save-status"
+                      data-save-status={library.status}
+                      onClick={() => openSettings(library.error || library.cacheError ? "storage" : "general")}
+                    >
+                      <Settings2 size={16} aria-hidden="true" />
+                      {(library.status === "error" ||
+                        library.status === "conflict" ||
+                        library.cacheError) && (
+                        <span className="research-settings-warning" role="status" aria-label={t("保存异常")} />
+                      )}
+                    </button>
+                    <button type="button" data-ui="icon-action" className="research-sidebar-manual" aria-label={t('使用手册')}
+                      title={manualOpen ? t('关闭使用手册') : t('打开使用手册')} aria-pressed={manualOpen}
+                      onClick={() => { closeEdgePanel(); toggleManual(); }}><BookOpen size={16} aria-hidden="true" /></button>
+                    {leftPanelControl}
+                  </div>
+                </div>
                 {outlineAvailable && outlineCollapsed && <ResearchSidebarTabs className="research-sidebar-ribbon is-right"
-                  label={t('笔记右侧面板')} vertical selected={selectedRightTab} expanded={rightPeek ? selectedRightTab : undefined}
-                  leading={rightPanelControl} tabs={rightRibbonTabs} onSelect={selectRightRibbon} />}
+                  label={t('笔记右侧面板')} vertical focusGroup="right" selected={selectedRightTab} expanded={rightPeek ? selectedRightTab : undefined}
+                  trailing={rightPanelControl} tabs={collapsedRightTabs} onSelect={selectRightRibbon} />}
                 <ResearchSidebarResize />
                 {sidebarView === "manual" && <ResearchManualSidebar state={manualSidebarState} query={manualQuery} onQuery={setManualQuery}
                   onClose={closeManual} onOpenNote={id => applyNavigationChange(patchTheoryMapView(openLibraryNote(manualSidebarState, id, false), { open: false }))} />}
@@ -2776,6 +2831,7 @@ export default function ResearchNotebook({
                     {outlineContentAvailable && (symbolBacklinksAvailable && selectedSymbol ? (
                       <ResearchSymbolBacklinks
                         hidden={aiDocked && aiDockSelected}
+                        ribbonOnly={outlineCollapsed}
                         panelControls={!outlineCollapsed && !(aiDocked && aiDockSelected) ? rightPanelControl : undefined}
                         extraTabs={aiSidebarTab}
                         state={state}
@@ -2789,6 +2845,7 @@ export default function ResearchNotebook({
                     ) : (
                       <ResearchOutline
                         hidden={aiDocked && aiDockSelected}
+                        ribbonOnly={outlineCollapsed}
                         panelControls={!outlineCollapsed && !(aiDocked && aiDockSelected) ? rightPanelControl : undefined}
                         extraTabs={aiSidebarTab}
                         tab={rightContentTab}
@@ -2821,54 +2878,13 @@ export default function ResearchNotebook({
                   </>
                 )}
                 {aiPanel}
-                <div
-                  className="research-sidebar-footer"
-                  role="toolbar"
-                  aria-label={t("页面设置")}
-                >
-                  <div className="research-sidebar-account-slot">
-                    <button
-                      type="button"
-                      data-ui="icon-action"
-                      className="research-sidebar-account"
-                      aria-label={t("用户账户")}
-                      title={t("登录功能即将推出")}
-                      disabled
-                    >
-                      <CircleUserRound size={16} aria-hidden="true" />
-                    </button>
-                  </div>
-                  <ResearchFooterQuickSettings scope={JSON.stringify([edgeScope, leftPeek])} disabled={settingsBusy || !!pendingDeleteNote} />
-                  <button
-                    type="button"
-                    data-ui="icon-action"
-                    className="research-notebook-settings"
-                    aria-label={t("应用设置")}
-                    title={
-                      library.error || library.cacheError || t("应用设置")
-                    }
-                    data-testid="research-library-save-status"
-                    data-save-status={library.status}
-                    onClick={() => openSettings(library.error || library.cacheError ? "storage" : "general")}
-                  >
-                    <Settings2 size={16} aria-hidden="true" />
-                    {(library.status === "error" ||
-                      library.status === "conflict" ||
-                      library.cacheError) && (
-                      <span className="research-settings-warning" role="status" aria-label={t("保存异常")} />
-                    )}
-                  </button>
-                  <button type="button" data-ui="icon-action" className="research-sidebar-manual" aria-label={t('使用手册')}
-                    title={manualOpen ? t('关闭使用手册') : t('打开使用手册')} aria-pressed={manualOpen}
-                    onClick={() => { closeEdgePanel(); toggleManual(); }}><BookOpen size={16} aria-hidden="true" /></button>
-                </div>
               </div>
             </ResearchTagTreeToolbarContext.Provider>
           )}
         </div>
         <AiFloatingLauncher key={`ai-launcher:${workspace.profile.id}`} libraryId={workspace.profile.id} expanded={aiOpen && !settingsSection && !pendingDeleteNote && (!aiDocked || (outlineVisible && aiDockSelected))}
-          hidden={aiDocked && outlineVisible && aiDockSelected && !settingsSection && !pendingDeleteNote} disabled={settingsBusy || workspace.switching || !!pendingDeleteNote} buttonRef={aiToggleRef}
-          onToggle={() => aiOpen && !settingsSection && (!aiDocked || (outlineVisible && aiDockSelected)) ? closeAiPanel() : openAiPanel()} />
+          taskStatus={aiTaskStatus} hidden={aiDocked && outlineVisible && aiDockSelected && !settingsSection && !pendingDeleteNote} disabled={settingsBusy || workspace.switching || !!pendingDeleteNote} buttonRef={aiToggleRef}
+          onToggle={() => aiOpen && !settingsSection && (!aiDocked || (outlineVisible && aiDockSelected)) ? hideAiPanel() : openAiPanel()} />
         <AiSelectionToolbar key={workspace.profile.id} rootRef={readingRail} state={state} libraryId={workspace.profile.id}
           disabled={workspace.switching || library.busy || library.status === 'loading' || !!settingsSection || !showingNotes}
           getState={() => library.controller.getSnapshot().notebook}

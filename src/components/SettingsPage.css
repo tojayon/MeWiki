@@ -10,7 +10,7 @@
   min-height: 0;
   grid-template-columns: 224px minmax(0, 1fr);
   grid-template-rows: 44px minmax(0, 1fr) 34px;
-  background: #fff;
+  background: var(--mewiki-ui-surface);
   color: var(--settings-ink);
   font-size: calc(var(--mewiki-interface-unit, 1px) * 13);
 }
@@ -53,7 +53,7 @@
   border: 1px solid var(--mewiki-ui-field-border);
   border-radius: 4px;
   padding: 0 8px;
-  background: #fff;
+  background: var(--mewiki-ui-surface);
   color: var(--settings-muted);
 }
 .mewiki-settings-search input { flex: 1; width: 0; min-width: 0; border: 0; padding: 0; background: transparent; color: var(--settings-ink); font: inherit; outline: none; }
@@ -88,6 +88,7 @@
 .mewiki-settings-group > header p { margin: 5px 0 0; color: var(--settings-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); line-height: 1.6; }
 .mewiki-settings-group-body { min-width: 0; }
 .mewiki-setting-row { display: flex; min-width: 0; min-height: 58px; align-items: center; justify-content: space-between; gap: 24px; padding: 12px 0; }
+.mewiki-appearance-row { margin-bottom: 20px; }
 .mewiki-setting-row + .mewiki-setting-row,
 .mewiki-setting-row + #setting-panels,
 .mewiki-setting-link + .mewiki-setting-link,
@@ -96,11 +97,11 @@
 .mewiki-setting-link > span { display: grid; min-width: 0; gap: 5px; }
 .mewiki-setting-row strong, .mewiki-setting-link strong { color: var(--settings-ink); font-size: calc(var(--mewiki-interface-unit, 1px) * 13); font-weight: 550; }
 .mewiki-setting-row small, .mewiki-setting-link small { color: var(--settings-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); line-height: 1.7; }
-.mewiki-settings-page select { max-width: 100%; min-height: 34px; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 5px 30px 5px 10px; background: #fff; color: var(--settings-ink); font: inherit; }
+.mewiki-settings-page select { max-width: 100%; min-height: 34px; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 5px 30px 5px 10px; background: var(--mewiki-ui-surface); color: var(--settings-ink); font: inherit; }
 .mewiki-setting-row select { flex: 0 0 auto; min-width: 126px; }
 .mewiki-setting-switch { cursor: pointer; }
-.mewiki-setting-switch input { position: relative; width: 34px; height: 20px; flex: 0 0 34px; margin: 0; appearance: none; border: 1px solid #7d8ba0; border-radius: 12px; background: #8290a2; cursor: pointer; }
-.mewiki-setting-switch input::after { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; content: ""; transform: translateX(0); transition: transform 150ms ease; }
+.mewiki-setting-switch input { position: relative; width: 34px; height: 20px; flex: 0 0 34px; margin: 0; appearance: none; border: 1px solid var(--mewiki-ui-field-border); border-radius: 12px; background: var(--mewiki-ui-muted); cursor: pointer; }
+.mewiki-setting-switch input::after { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--mewiki-ui-paper); content: ""; transform: translateX(0); transition: transform 150ms ease; }
 .mewiki-setting-switch input:checked { border-color: var(--settings-accent); background: var(--settings-accent); }
 .mewiki-setting-switch input:checked::after { transform: translateX(14px); }
 .mewiki-settings-hint { display: flex; align-items: start; gap: 7px; margin: 0; color: var(--settings-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); line-height: 1.8; }
@@ -132,11 +133,11 @@
 .mewiki-settings-page .mewiki-plugin-row { padding: 18px 0; }
 .mewiki-settings-page .mewiki-plugin-row h3 small { margin-left: 5px; color: var(--settings-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); font-weight: 400; }
 .mewiki-settings-page .research-storage-error { margin-top: 20px; }
-.mewiki-settings-page .research-storage-error > button { display: block; margin-top: 10px; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 6px 10px; background: #fff; color: var(--mewiki-ui-secondary); font: inherit; }
+.mewiki-settings-page .research-storage-error > button { display: block; margin-top: 10px; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 6px 10px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-secondary); font: inherit; }
 .mewiki-settings-operation { margin-top: 20px; border-radius: 4px; padding: 12px; background: var(--mewiki-ui-info-soft); color: var(--mewiki-ui-info); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
 .mewiki-settings-results ul { margin: 0; padding: 0; list-style: none; }
 .mewiki-settings-results li + li { border-top: 1px solid var(--settings-line); }
-.mewiki-settings-results li > button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 20px; border: 0; border-radius: 4px; padding: 20px 12px; background: #fff; color: var(--mewiki-ui-accent); text-align: left; font: inherit; }
+.mewiki-settings-results li > button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 20px; border: 0; border-radius: 4px; padding: 20px 12px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-accent); text-align: left; font: inherit; }
 .mewiki-settings-results li > button:hover { background: var(--mewiki-ui-selected); }
 .mewiki-settings-results li > button > div { display: grid; gap: 6px; }
 .mewiki-settings-results strong { color: var(--settings-ink); font-size: calc(var(--mewiki-interface-unit, 1px) * 14); font-weight: 600; }
@@ -144,22 +145,22 @@
 .mewiki-settings-results p { margin: 0; color: var(--settings-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 13); line-height: 1.7; }
 .mewiki-settings-empty { display: grid; justify-items: center; gap: 12px; padding: 60px 12px; text-align: center; color: var(--settings-muted); }
 .mewiki-settings-empty h3 { margin: 0; font-size: calc(var(--mewiki-interface-unit, 1px) * 16); font-weight: 550; color: var(--settings-ink); }
-.mewiki-settings-empty button { margin-top: 8px; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 8px 14px; background: #fff; color: #27476e; font: inherit; }
+.mewiki-settings-empty button { margin-top: 8px; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 8px 14px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-secondary); font: inherit; }
 .mewiki-settings-about { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; align-items: center; padding: 6px 0 30px; }
 .mewiki-settings-app-icon { display: block; width: 60px; height: 60px; grid-row: span 2; border-radius: 4px; }
 .mewiki-settings-about h3 { margin: 0 0 5px; font-size: calc(var(--mewiki-interface-unit, 1px) * 22); font-weight: 650; }
 .mewiki-settings-about span { color: var(--settings-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
 .mewiki-settings-about p { grid-column: 2; margin: 0; color: var(--settings-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 13); }
-.mewiki-setting-link { display: flex; width: 100%; align-items: center; gap: 14px; border: 0; padding: 15px 0; background: #fff; color: var(--settings-muted); font: inherit; text-align: left; }
+.mewiki-setting-link { display: flex; width: 100%; align-items: center; gap: 14px; border: 0; padding: 15px 0; background: var(--mewiki-ui-surface); color: var(--settings-muted); font: inherit; text-align: left; }
 .mewiki-setting-link > span { flex: 1; }
-.mewiki-setting-link:hover { background: #f7f9fc; }
+.mewiki-setting-link:hover { background: var(--mewiki-ui-hover); }
 .mewiki-setting-row > a { display: flex; align-items: center; gap: 4px; color: var(--settings-accent); }
 .mewiki-settings-local-note { display: flex; align-items: flex-start; gap: 12px; color: var(--settings-muted); }
 .mewiki-settings-local-note p { margin: 0; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); line-height: 1.8; }
-.mewiki-settings-footer { display: flex; grid-column: 1 / -1; min-width: 0; align-items: center; justify-content: space-between; gap: 20px; border-top: 1px solid var(--settings-line); padding: 0 18px; background: #fbfcfe; color: var(--settings-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
+.mewiki-settings-footer { display: flex; grid-column: 1 / -1; min-width: 0; align-items: center; justify-content: space-between; gap: 20px; border-top: 1px solid var(--settings-line); padding: 0 18px; background: var(--mewiki-ui-sidebar); color: var(--settings-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
 .mewiki-settings-footer > span { display: flex; min-width: 0; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mewiki-settings-footer > :last-child { display: block; text-align: right; }
-.mewiki-settings-footer [data-save-status="error"], .mewiki-settings-footer [data-save-status="conflict"] { color: #a12035; }
+.mewiki-settings-footer [data-save-status="error"], .mewiki-settings-footer [data-save-status="conflict"] { color: var(--mewiki-ui-danger); }
 .mewiki-settings-mobile-nav { display: none; }
 @media (max-width: 900px) {
   .mewiki-settings-page { grid-template-columns: 200px minmax(0, 1fr); }
@@ -172,7 +173,7 @@
   .mewiki-settings-back { width: 32px; flex: 0 0 32px; justify-content: center; padding: 0; }
   .mewiki-settings-back span, .mewiki-settings-sidebar { display: none; }
   .mewiki-settings-search { width: auto; flex: 1; max-width: 340px; }
-  .mewiki-settings-mobile-nav { display: flex; align-items: center; gap: 14px; border-bottom: 1px solid var(--settings-line); padding: 10px 16px; background: #f8fafc; }
+  .mewiki-settings-mobile-nav { display: flex; align-items: center; gap: 14px; border-bottom: 1px solid var(--settings-line); padding: 10px 16px; background: var(--mewiki-ui-sidebar); }
   .mewiki-settings-mobile-nav label { flex: 0 0 auto; color: var(--settings-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
   .mewiki-settings-mobile-nav select { flex: 1; min-width: 0; min-height: 38px; }
   .mewiki-settings-content-inner { padding: 24px 16px 40px; }

@@ -82,6 +82,7 @@ function blockText(block: ResearchNotebookBlock): string {
   switch (block.type) {
     case "paragraph": case "heading": case "markdown": case "callout": return block.text;
     case "list": return block.items.join("\n");
+    case "flow": return block.steps.map(step => step.text).join("\n\n");
     case "evidence": return block.note ?? "";
     case 'noteEmbed': return `引用笔记内容 · ${block.sourceTitle || '来源笔记'}`;
     default: return "";
@@ -93,7 +94,7 @@ export function buildResearchNoteBacklinks(notes: readonly ResearchNote[], targe
     const block = flattenResearchBlocks(note.blocks).find(block => {
       if (block.type === 'noteEmbed') return block.sourceNoteId === targetId;
       // List items are rendered independently, so definitions and code cannot spill between items.
-      const texts = block.type === "list" ? block.items : [block.type === "heading" ? `${"#".repeat(block.level)} ${block.text}` : blockText(block)];
+      const texts = block.type === "list" ? block.items : block.type === "flow" ? block.steps.map(step => step.text) : [block.type === "heading" ? `${"#".repeat(block.level)} ${block.text}` : blockText(block)];
       return texts.some(text => researchTextNoteLinks(text).includes(targetId));
     });
     return block ? [{ noteId: note.id, blockId: block.id, excerpt: blockText(block).replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").slice(0, 140) }] : [];

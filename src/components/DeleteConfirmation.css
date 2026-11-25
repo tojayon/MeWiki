@@ -4,16 +4,16 @@
   max-height: calc(100dvh - 32px);
   margin: auto;
   padding: 20px;
-  border: 1px solid #c8d3e1;
+  border: 1px solid var(--mewiki-ui-border);
   border-radius: 4px;
-  background: #fff;
-  color: #182b43;
+  background: var(--mewiki-ui-surface);
+  color: var(--mewiki-ui-ink);
   color-scheme: light;
-  box-shadow: 0 18px 60px #10243a33;
+  box-shadow: 0 18px 60px var(--mewiki-ui-shadow);
   overflow: auto;
 }
 .delete-confirmation::backdrop {
-  background: #10243a55;
+  background: var(--mewiki-ui-backdrop);
 }
 .delete-confirmation header {
   display: flex;
@@ -40,16 +40,16 @@
 .delete-confirmation footer button {
   min-height: 34px;
   padding: 6px 16px;
-  border: 1px solid #b8c8dc;
+  border: 1px solid var(--mewiki-ui-field-border);
   border-radius: 4px;
-  background: #fff;
-  color: #223a56;
+  background: var(--mewiki-ui-surface);
+  color: var(--mewiki-ui-ink);
   cursor: pointer;
   font: inherit;
   font-size: calc(var(--mewiki-interface-unit, 1px) * 13);
 }
 .delete-confirmation footer .delete-confirmation-submit {
-  border-color: #b43e42;
-  background: #b43e42;
-  color: #fff;
+  border-color: var(--mewiki-ui-danger-solid);
+  background: var(--mewiki-ui-danger-solid);
+  color: var(--mewiki-ui-on-danger);
 }

@@ -17,6 +17,27 @@ function fixture() {
 }
 
 describe('Agent native domain edits', () => {
+  it('reviews a flow change with stable step and edge IDs and validates it before saving', () => {
+    const state = fixture();
+    const note = state.notes.find(item => item.id === 'fixture-definition')!;
+    const steps = [
+      { id: 'collect', title: '收集', text: '保存来源', x: 0, y: 0 },
+      { id: 'review', title: '复核', text: '', x: 412, y: 0 },
+    ];
+    const edge = { id: 'submit', source: 'collect', sourcePort: 'right', target: 'review', targetPort: 'left', label: '提交' } as const;
+    const insert = createNativeProposal(state, 'a', { action: 'block-insert', noteId: note.id, blockType: 'flow', fields: { title: '复核流程', steps, edges: [edge] } });
+    const inserted = applyNativeProposal(state, insert, 'a').state;
+    const block = inserted.notes.find(item => item.id === note.id)!.blocks.find(item => item.type === 'flow')!;
+    const layout = [{ direction: 'rows' }, { stepId: 'review' }, { stepId: 'collect' }];
+    const update = createNativeProposal(inserted, 'a', { action: 'block-update', noteId: note.id, blockId: block.id, fields: { layout, edges: [{ ...edge, label: '资料齐全' }] } });
+    const saved = applyNativeProposal(inserted, update, 'a').state;
+    expect(saved.notes.find(item => item.id === note.id)!.blocks.find(item => item.id === block.id)).toMatchObject({
+      type: 'flow', steps, layout, edges: [{ ...edge, label: '资料齐全' }],
+    });
+    expect(restoreNativeEffects(saved, nativeEditEffects(inserted, saved)).notes).toEqual(inserted.notes);
+    expect(() => prepareNativeEdit(inserted, { action: 'block-update', noteId: note.id, blockId: block.id, fields: { steps: steps.slice(0, 1) } })).toThrow(/连接点/);
+  });
+
   it('updates nested rendered content and tab names without replacing sibling IDs', () => {
     const state = fixture(), saved = JSON.stringify(state);
     const edit = prepareNativeEdit(state, { action: 'block-update', noteId: 'fixture-definition', blockId: 'inside', fields: { text: '改后的事件说明。' } });

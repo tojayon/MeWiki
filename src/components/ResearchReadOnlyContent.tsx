@@ -45,7 +45,7 @@ export default function ResearchReadOnlyContent({ block, note, state, onOpenNote
   if (block.type === 'callout') return <ResearchCallout block={block} readOnly onPatch={() => {}} />;
   if (block.type === 'media') return <ResearchMediaBlock block={block} readOnly onPatch={() => {}} />;
   if (block.type === 'bookmark') return <ResearchBookmarkBlock block={block} readOnly onPatch={() => {}} />;
-  if (isResearchRichBlock(block)) return <ResearchRichBlock block={block} readOnly onPatch={() => {}} />;
+  if (isResearchRichBlock(block)) return <ResearchRichBlock block={block} readOnly staticView={staticView} onPatch={() => {}} />;
   if (block.type === 'external') return <ExternalContentCard block={block} readOnly />;
   if (block.type === 'evidence') return <article className="research-evidence-block"><strong>{block.runTitle}</strong><span>t = {block.time.toFixed(6)} s</span>{block.note && <ResearchMathText text={block.note} />}</article>;
   const renderChildren = renderBlocks ?? (blocks => <div className="research-reference-blocks">{blocks.map(child => <div className="research-reference-item" key={child.id} data-referenced-block-id={child.id}>

@@ -131,7 +131,7 @@ describe('native AI task loop', () => {
       onDraft: value => { if (value) drafts.push(value); },
       complete: async (request, callbacks) => {
         const turn = calls++;
-        if (turn === 32) {
+        if (turn === 64) {
           expect(request.tools).toEqual([]);
           expect(request.messages.at(-1)?.content).toContain('不要再调用工具');
           callbacks.onTool({ key: 'forbidden-summary-draft', name: 'propose_note', arguments: '{"operation":"create","title":"禁止迟到","content":"不能生成' });
@@ -141,31 +141,34 @@ describe('native AI task loop', () => {
         const args = turn === 0 ? { operation: 'create', title: '待审阅草稿', content: '已有建议内容。' } : { query: `检索 ${turn}` };
         return { message: { role: 'assistant', content: '', toolCalls: [{ id: `turn-${turn}`, name, arguments: JSON.stringify(args) }] }, usage: { inputTokens: 1, outputTokens: 1 } };
       } });
-    expect(calls).toBe(33);
+    expect(calls).toBe(65);
     expect(result.proposals).toHaveLength(1);
     expect(result.output).toContain('已达到任务执行预算');
     expect(result.output).toContain('请审阅已有结果');
     expect(result.output).toContain('已完成当前部分');
-    expect(result.tools).toHaveLength(32);
-    expect(result.usage).toEqual({ inputTokens: 33, outputTokens: 33 });
+    expect(result.tools).toHaveLength(64);
+    expect(result.usage).toEqual({ inputTokens: 65, outputTokens: 65 });
     expect(drafts).toEqual([]);
   });
 
-  it('stops at forty tools, pairs all tool replies, and cannot execute additional summary calls', async () => {
+  it('executes a large tool batch and pairs the results before summarizing at the task budget', async () => {
     const context = createAiToolContext(createNotebookFixture(), 'a', ['fixture-definition']);
     let calls = 0;
     const result = await runAiTask({ context, providerId: 'provider', prompt: '批量调研', signal: new AbortController().signal,
       complete: async request => {
         const turn = calls++;
-        if (turn === 5) {
+        if (turn === 1) {
           expect(request.tools).toEqual([]);
-          expect(request.messages.filter(message => message.role === 'tool')).toHaveLength(40);
+          const assistant = request.messages.find(message => message.role === 'assistant');
+          expect(request.messages.filter(message => message.role === 'tool').map(message => message.toolCallId)).toEqual(assistant?.toolCalls?.map(call => call.id));
+          expect(assistant?.toolCalls).toHaveLength(96);
           return { message: { role: 'assistant', content: '本次先到这里。' }, usage: { inputTokens: 1, outputTokens: 1 } };
         }
-        return { message: { role: 'assistant', content: '', toolCalls: Array.from({ length: 8 }, (_, index) => ({ id: `batch-${turn}-${index}`, name: 'list_notes', arguments: JSON.stringify({ query: `唯一检索 ${turn}-${index}` }) })) }, usage: { inputTokens: 1, outputTokens: 1 } };
+        return { message: { role: 'assistant', content: '', toolCalls: Array.from({ length: 96 }, (_, index) => ({ id: `batch-${index}`, name: 'list_notes', arguments: JSON.stringify({ query: `唯一检索 ${index}` }) })) }, usage: { inputTokens: 1, outputTokens: 1 } };
       } });
-    expect(calls).toBe(6);
-    expect(result.tools).toHaveLength(40);
+    expect(calls).toBe(2);
+    expect(result.tools).toHaveLength(96);
+    expect(result.output).toContain('本次先到这里。');
     expect(result.output).toContain('任务执行预算');
   });
 
@@ -177,18 +180,21 @@ describe('native AI task loop', () => {
         const turn = calls++;
         if (!request.tools?.length) {
           const replies = request.messages.filter(message => message.role === 'tool');
-          expect(replies).toHaveLength(41);
-          expect(replies.at(-1)).toMatchObject({ toolCallId: 'batch-5-1' });
+          expect(replies).toHaveLength(97);
+          expect(replies.at(-1)).toMatchObject({ toolCallId: 'batch-2-1' });
           expect(JSON.parse(replies.at(-1)!.content)).toMatchObject({ error: expect.stringContaining('工具调用数量') });
           return { message: { role: 'assistant', content: '已停止读取。' }, usage: { inputTokens: 0, outputTokens: 0 } };
         }
-        const count = turn < 4 ? 8 : turn === 4 ? 7 : 2;
+        const count = [48, 47, 2][turn];
         return { message: { role: 'assistant', content: '', toolCalls: Array.from({ length: count }, (_, index) => ({ id: `batch-${turn}-${index}`, name: 'list_notes', arguments: JSON.stringify({ query: `检索 ${turn}-${index}` }) })) }, usage: { inputTokens: 0, outputTokens: 0 } };
       } });
-    expect(calls).toBe(7);
-    expect(result.tools.filter(tool => tool === 'list_notes')).toHaveLength(40);
-    expect(result.tools).toHaveLength(40);
-    expect(readAiSession('a', { getItem: () => JSON.stringify({ ...createAiSession('a'), ...result, status: 'complete' }) }).tools).toEqual(result.tools);
+    expect(calls).toBe(4);
+    expect(result.output).toContain('已停止读取。');
+    expect(result.tools).toEqual(Array<string>(96).fill('list_notes'));
+    const session = readAiSession('a', { getItem: () => JSON.stringify({ ...createAiSession('a'), ...result, status: 'complete' }) });
+    expect(session.tools).toEqual(result.tools);
+    expect(session.steps).toEqual(result.steps);
+    expect(session.metrics).toEqual(result.metrics);
   });
 
   it('stops before sending an oversized context and retains already published suggestions', async () => {

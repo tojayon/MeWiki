@@ -1,6 +1,7 @@
 import fontCss from '@fontsource-variable/noto-sans-sc/index.css?inline';
 import { drawingSvg, mermaidSourceError, normalizeDiagramBlock, type ResearchDiagramBlock } from '../domain/researchDiagram.ts';
 import { publicationChartSvg } from '../domain/publicationVisual.ts';
+import { renderMermaidDiagram } from '../styles/mermaidAppearance.ts';
 import type { ResearchDatasetBlock } from '../domain/researchDataset.ts';
 import { mediaAssetIdPattern, type ResearchMediaSource } from '../domain/researchMedia.ts';
 import { imageHeaderInfo } from '../domain/researchMediaFormats.ts';
@@ -156,19 +157,17 @@ export async function renderPublicationVisual(block: ResearchDiagramBlock | Rese
   if (valid.mode === 'drawing') return svgPng(drawingSvg(valid.strokes, valid.title), signal);
   const sourceError = mermaidSourceError(valid.code); if (sourceError) throw new Error(sourceError);
   if (!valid.code.trim()) throw new Error('流程图尚未填写内容，请检查后再导出。');
-  const { default: mermaid } = await import('mermaid'); signal.throwIfAborted();
-  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, htmlLabels: false, fontFamily: 'Noto Sans SC Variable, sans-serif', theme: 'base', flowchart: { htmlLabels: false }, sequence: { useMaxWidth: false } });
   const id = `publication-${crypto.randomUUID().replaceAll('-', '')}`;
   const fontStyle = document.createElement('style');
   fontStyle.textContent = await embeddedFontCss(valid.code, signal);
   document.head.appendChild(fontStyle);
   try {
     await document.fonts.load('16px "Noto Sans SC Variable"', valid.code); signal.throwIfAborted();
-    const result = await mermaid.render(id, valid.code); signal.throwIfAborted();
+    const result = await renderMermaidDiagram(id, valid.code, 'paper', signal); signal.throwIfAborted();
     return await svgPng(result.svg, signal);
   } catch (cause) {
     if (signal.aborted) throw abortError();
     if (cause instanceof Error && !cause.message.toLowerCase().includes('parse')) throw cause;
     throw new Error('流程图无法生成图片，请检查语法后重试。');
-  } finally { fontStyle.remove(); document.getElementById(`d${id}`)?.remove(); }
+  } finally { fontStyle.remove(); }
 }

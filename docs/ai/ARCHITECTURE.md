@@ -1,5 +1,9 @@
 # MeWiki Agent 维护约定
 
+## 流程块
+
+`flow` 是原生正文块。可读投影包含步骤全文和有方向的关系。原生块字段支持 `title`、`steps`、`layout`、`edges` 和归属分区。布局是分割树的前序数组，`{"direction":"columns"}` 表示左右，`{"direction":"rows"}` 表示上下，每个分割后紧接两个子布局，叶子用 `{"stepId":"…"}` 引用已存在的步骤。更新数组时整体替换，新增或删除步骤时同步更新布局，保留未编辑步骤与连线的稳定 ID。领域校验核对每张卡恰好出现在一个位置、连接点有效且端点存在。工具和建议使用现有的完整读取、基线、审阅、保存与撤回流程。操作见[AI 工作区手册](../wiki/22-ai-workspace.md)。
+
 ## 请求与配置持久化适配
 
 AI 字段契约使用 `fieldValidation.ts` 将受信任的 schema 子集转换为普通闭包，覆盖工具参数、原生建议及会话快照恢复；不在浏览器执行 `eval` 或 `Function`。保留对象字段白名单、必填、枚举、嵌套结构、数值和 Unicode 长度上限，遇到新增且未支持的 schema 关键词拒绝编译，避免静默放宽权限。`nativeSchema.test.ts` 对照原 Ajv 行为，并在禁用动态求值时验证工具调用；宿主可以保持严格 CSP。
@@ -58,7 +62,7 @@ AI 字段契约使用 `fieldValidation.ts` 将受信任的 schema 子集转换�
 
 - `server/aiProviderStore.ts`：多服务配置、revision 乐观锁、密钥保存。默认 `.mewiki/ai-services.json`；隔离设置使用 `<MEWIKI_RESEARCH_SETTINGS>.ai-services.json`。Windows DPAPI 通过 stdin 调用，其他平台限制文件权限。密钥缺省保留、空串清除，切换 origin 不自动沿用密钥。
 - `server/aiTransport.ts`、`aiServicePlugin.ts`、`src/ai/client.ts`：三种明确协议、受限请求和 NDJSON 流。只允许本机同源及 `X-MeWiki-Request: ai`，拒绝上游重定向，错误不回显上游正文或密钥。设置可在不同库共用，任务资料和会话按库隔离。
-- `src/ai/runner.ts`、`tools.ts`、`readable.ts`：冻结本次资料快照和授权 ID，通过单一注册表发送说明、发现能力和执行工具。最多 32 轮工具交互、40 次调用、每轮 8 个工具及 20 项建议，读取与上下文另有字符上限。预算用尽后尝试一次 `tools: []` 的正文总结，不执行额外工具；无进展停止规则见下文。取消后再次检查信号，拒绝迟到工具。文档内容只作为资料，不能扩大权限。
+- `src/ai/runner.ts`、`tools.ts`、`readable.ts` 冻结本次资料快照和授权 ID，通过单一注册表发送说明、发现能力和执行工具。每段最多 64 轮工具交互、96 次调用及 20 项建议。一轮可用完整调用预算，`limits.ts` 统一传输、执行和会话恢复的限制。大型批次超出剩余调用预算时，为未执行项返回对应的预算错误，保持调用与结果配对。读取与上下文也有字符上限。预算用尽后尝试一次 `tools: []` 的正文总结。取消后再次检查信号，拒绝迟到工具。文档内容只作为资料，不能扩大权限。
 - `src/ai/proposals.ts`、`session.ts`、`AiWorkspace.tsx`：建议不写入资料；用户点击应用或撤回后重新检查库 ID、基线和保存状态，使用 controller 提交。会话逐字段校验、限制大小、按库存储，恢复运行态为中断态。
 
 `types.ts` 是传输的共享边界，不依赖 React。Responses 使用 `store:false` 和 `reasoning.encrypted_content`，加密推理续接字段仅在同一任务的内存消息中传递，不显示、不写历史或笔记。自然语言历史保留完整的 user/assistant 文本，模型另用有界摘录和近期对话，不复用旧工具调用配对；每条历史的 `contextKey` 绑定服务 ID/地址/协议、模型、授权笔记 ID 集合、选区、材料及可选引用／规则快照的 SHA-256，只发送与本次相同的历史，无标记的旧历史仅显示。
@@ -109,7 +113,7 @@ AI 字段契约使用 `fieldValidation.ts` 将受信任的 schema 子集转换�
 
 runner 对完整参数规范化缓存成功读取，分页参数变化仍执行；建议每次先经注册表权限与字段校验，再复用相同调用或跨旧／原生工具的等价文字修改。读取仍返回原文，建议尚未保存。连续三轮全为重复／失败调用或耗尽预算均进入一次正文收尾，返回 finishReason=stalled／budget，UI 显示 partial；正常结束为 complete。收尾失败保留结果，取消传播 AbortError。超过总调用数的同批请求有配对错误回复，不计为已执行工具，保持单段 tools／activity 的 40 条边界。
 
-`checkpoint.ts` 定义 v1 有界接续记录，绑定库、原 user ID、scopeKey；只存成功只读工具参数（最新 40 条）、本任务建议 ID 和最多 6000 字的公开输出摘要，总量不超过 40000 字符。不持久工具输出、模型私有推理或权限标志。完整工具批次后更新，坏可选字段只丢 checkpoint。`continueAiChatTask()` 仅响应 partial 的显式点击，和失败重试共用原服务／模型／范围／选区／材料／基线核对；UI 请求前重读设置。runner 通过原执行器重放本地读取恢复读取状态并计入当前段读取预算，按最多 8 项一批重建成配对工具消息，使用通用字符调用 ID；随后发送公开摘要、读取结果与已有建议说明。请求前同时检查字符与 128 条消息上限，为下一完整工具批次及收尾留空间，超限改为 partial 而非服务错误。相同建议先验证再复用，不更改历史归属。每段重新计数和记录用量，整会话仍限 40 建议。刷新不自动调用模型，新提问／消息分支清除旧 checkpoint。实现与验收见[接续计划](../plans/2026-11-14-ai-collaboration-reliability.md)、`continuation.test.ts`、`e2e/ai-reliability.spec.ts`。
+`checkpoint.ts` 定义 v1 有界接续记录，绑定库、原 user ID、scopeKey；只存成功只读工具参数（最新 40 条）、本任务建议 ID 和最多 6000 字的公开输出摘要，总量不超过 40000 字符。不持久工具输出、模型私有推理或权限标志。完整工具批次后更新，坏可选字段只丢 checkpoint。`continueAiChatTask()` 仅响应 partial 的显式点击，和失败重试共用原服务／模型／范围／选区／材料／基线核对；UI 请求前重读设置。runner 通过原执行器重放本地读取恢复读取状态并计入当前段读取预算，按最多 8 项一批重建成配对工具消息，使用通用字符调用 ID；随后发送公开摘要、读取结果与已有建议说明。每次请求前检查 400000 字符和 384 条消息的上限，超限时保留已完成结果并进入 partial。相同建议先验证再复用，不更改历史归属。每段重新计数和记录用量，整会话仍限 40 建议。刷新不自动调用模型，新提问／消息分支清除旧 checkpoint。实现与验收见[接续计划](../plans/2026-11-14-ai-collaboration-reliability.md)、`continuation.test.ts`、`e2e/ai-reliability.spec.ts`。
 
 旧文字与原生操作使用相同的字段依赖和语义比较，不因 JSON 字段顺序误报冲突，也不依赖批准历史为独立手改授权。`ensureAiTheoryMaps` 为未初始化的系统地图提供稳定投影，读取、生成、审阅及批准共用。地图撤回保留当前导航，只有本次改变的路径参与回退；effects 继续保存 v1 完整快照，兼容此前记录。
 
@@ -143,7 +147,7 @@ AI 不需要在每次颜色或排版微调时改工具。必须跟进的是它�
 
 嵌入时占用既有第三网格列，共用右栏宽度与分割线；44px 标题栏和 `ResearchOutline`／`ResearchSymbolBacklinks` 提供相同工具标签，选中 AI 时隐藏大纲区域，切走仅 suspended 聊天。收起开关位于嵌入标题栏第一位，收起后移到右侧 ribbon 第一位；收起与换标签不触发 dispose，正文和审阅顶栏不重复放置。气泡恢复聊天并激活输入，嵌入显示时隐藏气泡避免重叠。切回浮窗恢复此前大纲开关和浮窗几何。嵌入不消费选区矩形，不改变工具、权限或批准保存；窄屏使用既有右栏抽屉，中央审阅保留其交互，可按需收起以查看完整建议。专项为 `e2e/ai-docking.spec.ts`。
 
-浮窗尺寸位置使用独立的 `mewiki:library:<编码 ID>:ai-floating-panel:v1` 浏览器偏好，坏值回退；原 `ai-panel-open` 键继续兼容。选区只额外传临时矩形与独立 activation ID，不写进会话或笔记，父级消费选区请求后仍保留本次激活位置。从选区唤起时重新避让，边缘气泡唤起使用最近位置；两者都聚焦输入，suspended 期间延后消费 activation。ResizeObserver、窗口及 visualViewport 变化保持可达。底栏收起隐藏整行与间距并关闭附属菜单，聊天、输入、任务和中央预览保留；点击气泡关闭整窗才卸载并执行原 dispose，中断、保存、拒绝迟到输出。设置页面显示时隐藏浮窗，不自动中断，AI 服务设置入口仍按原规则先关闭。测试见 `aiFloatingPanelLayout.test.ts`、`e2e/ai-floating-panel.spec.ts` 与完整 AI 回归。
+浮窗尺寸位置使用独立的 `mewiki:library:<编码 ID>:ai-floating-panel:v1` 浏览器偏好，坏值回退；原 `ai-panel-open` 键继续兼容。选区只额外传临时矩形与独立 activation ID，不写进会话或笔记，父级消费选区请求后仍保留本次激活位置。从选区唤起时重新避让，边缘气泡唤起使用最近位置；两者都聚焦输入，suspended 期间延后消费 activation。ResizeObserver、窗口及 visualViewport 变化保持可达。底栏收起隐藏整行与间距并关闭附属菜单，聊天、输入、任务和中央预览保留；点击气泡隐藏整窗时保留已挂载的对话和请求，并退出中央修改预览。设置页面显示时挂起浮窗，AI 服务设置入口仍按原规则先结束当前任务，返回后重新读取服务设置。测试见 `aiFloatingPanelLayout.test.ts`、`e2e/ai-floating-panel.spec.ts` 与完整 AI 回归。
 
 `AiFloatingLauncher` 位于笔记 dialog 中、隐藏的笔记 shell 外，替代原底栏 AI 图标。62×56px 可见命中区贴视口左右边，伪元素绘制 124×56px 白色圆角胶囊及阴影，外半由窗口裁切，40px 头像完整留在可见半侧。入口常驻设置和各工作区，点击开关整窗；设置页先走 `closeSettings()` 返回并打开笔记中的 AI。`SettingsPage.onBusyChange` 同步现有库管理与存储 busy，加上切库和删除确认状态禁用入口，不能绕过离开限制。关闭聊天将焦点还给气泡。气泡偏好 `mewiki:library:<编码 ID>:ai-launcher:v1` 保存 version、left/right edge 和 0–1 高度比例，viewport 缩放仅投影；5px 阈值区分拖动与点击，拖动结束吸附最近边并抑制误点击，支持方向键及 Shift。位置几何与校验集中在 `aiFloatingPanelLayout.ts`。浮窗直接使用 `aiFloatingBounds()` 的 dialog／visualViewport 交集，拖动、缩放、恢复四边均零外边距，不扣除气泡空间；入口 z-index 34 高于浮窗的 30，重叠时仍可操作。删除仅为避让而存在的 launcherEdge 状态传递，入口换边不投影或挤动面板；气泡自身胶囊留白和高度比例兼容。当前修正见[零边距计划](../plans/2026-11-14-ai-floating-panel-flush-edges.md)，此前设计见[视觉与入口计划](../plans/2026-11-13-ai-floating-launcher.md)及[半露胶囊计划](../plans/2026-11-13-ai-footer-capsule.md)。
 
@@ -167,7 +171,7 @@ AI 回复与未归档的流式输出复用 `ResearchMarkdown`，支持 GFM、代
 
 每轮以图标头像和 MeWiki 深色徽标开头，实际服务／模型放在徽标 tooltip；工具记录位于正文前，建议位于正文后。会话 v1 的助手消息可选 `activity: { tools, proposalIds }` 保存逐轮归属，建议实体和应用状态仍只有原会话数组一份。开始请求即追加助手占位消息，progress 同步正文和活动，确保工具尚未产出正文时也能正确归属完整建议；停止、刷新和关闭沿用既有代次与中断规则。恢复时活动数据独立校验、过滤未知和重复建议引用，坏活动不能丢弃有效消息；旧会话和历史裁剪后失去所属消息的建议保留在前方“历史建议”，不猜测归属。runner 继续只向模型发送角色与正文，不发送展示元数据。实施与回归见[逐轮答复设计](../plans/2026-11-12-ai-conversation-turns.md)、`session.test.ts` 和 `e2e/ai-conversation.spec.ts`。
 
-切换大纲、反向链接或配方不改变悬浮聊天的显示或任务状态。折叠底栏仍挂载 `AiWorkspace`；气泡关闭时沿用 `dispose` 中止请求、拒绝迟到工具并保存中断会话，重新打开读取本库记录。来源点击只打开笔记，不主动关闭聊天。Escape 由内部菜单或中央审阅处理，浮窗阻断其向笔记 dialog 冒泡；普通外部点击不改变打开状态。此布局变更不修改工具契约、发送范围或资料保存规则。
+切换大纲、反向链接或配方不改变悬浮聊天的显示或任务状态。折叠底栏仍挂载 `AiWorkspace`；气泡隐藏保留同一实例。离开页面或切库卸载时沿用 `dispose` 中止请求、拒绝迟到工具并保存中断会话。气泡根据当前任务状态显示进行中图标，并为面板不可见期间结束的任务显示可点击提醒，重新显示聊天后清除。来源点击只打开笔记，不主动关闭聊天。Escape 由内部菜单或中央审阅处理，浮窗阻断其向笔记 dialog 冒泡；普通外部点击不改变打开状态。此布局变更不修改工具契约、发送范围或资料保存规则。
 
 ## 中间差异审阅
 

@@ -92,7 +92,7 @@ test('collapses only the footer and toggles the full chat from the edge capsule'
   expect((await form.boundingBox())!.height).toBe(originalForm.height);
   await expect(ai.getByRole('button', { name: '对话历史', exact: true })).toHaveAttribute('aria-expanded', 'false');
   await ai.getByRole('button', { name: '收起底部导航栏', exact: true }).click();
-  await entry.click(); await expect(ai).toHaveCount(0); await expect(entry).toHaveAttribute('aria-expanded', 'false');
+  await entry.click(); await expect(ai).toBeHidden(); await expect(entry).toHaveAttribute('aria-expanded', 'false');
   await entry.click(); await expect(input).toHaveValue('底栏隐藏后仍保留');
   await ai.getByRole('button', { name: '展开底部导航栏', exact: true }).click(); await expect(ai.getByRole('button', { name: '对话历史', exact: true })).toBeVisible();
 });
@@ -120,7 +120,7 @@ test('docks a white capsule half outside either window edge while keeping its av
     });
     const insets = [avatar.x + ink.left - rect.x, avatar.y + ink.top - rect.y, rect.x + rect.width - avatar.x - ink.right, rect.y + rect.height - avatar.y - ink.bottom];
     expect(Math.max(...insets) - Math.min(...insets)).toBeLessThanOrEqual(1);
-    await entry.click(); await expect(page.getByTestId('mewiki-ai-workspace')).toBeVisible(); await entry.click(); await expect(page.getByTestId('mewiki-ai-workspace')).toHaveCount(0);
+    await entry.click(); await expect(page.getByTestId('mewiki-ai-workspace')).toBeVisible(); await entry.click(); await expect(page.getByTestId('mewiki-ai-workspace')).toBeHidden();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath(`ai-capsule-${edge}.png`) });
   }
@@ -159,10 +159,10 @@ test('keeps an edge entry available after closing or collapsing navigation and r
   await ai.getByLabel('任务要求', { exact: true }).fill('从气泡继续的草稿');
   await ai.getByRole('button', { name: '收起底部导航栏', exact: true }).click();
   await expect(ai.getByLabel('任务要求', { exact: true })).toBeVisible();
-  await entry.click(); await expect(ai).toHaveCount(0); await entry.click(); await expect(ai.getByLabel('任务要求', { exact: true })).toHaveValue('从气泡继续的草稿');
+  await entry.click(); await expect(ai).toBeHidden(); await entry.click(); await expect(ai.getByLabel('任务要求', { exact: true })).toHaveValue('从气泡继续的草稿');
   await expect(ai.getByLabel('任务要求', { exact: true })).toBeFocused();
   await page.getByTestId('mewiki-ai-launcher').click();
-  await expect(ai).toHaveCount(0); await expect(entry).toBeVisible(); await expect(entry).toBeFocused();
+  await expect(ai).toBeHidden(); await expect(entry).toBeVisible(); await expect(entry).toBeFocused();
   await openSettingsSection(page, 'general'); await expect(entry).toBeVisible(); await entry.click();
   await expect(page.getByTestId('mewiki-settings-page')).toBeHidden();
   await expect(ai).toBeVisible(); await expect(ai.getByLabel('任务要求', { exact: true })).toHaveValue('从气泡继续的草稿');
@@ -272,7 +272,7 @@ test('opens beside the source selection and repositions a panel with collapsed f
   await page.screenshot({ path: info.outputPath('ai-floating-selection.png') });
 });
 
-test('keeps a task running while footer navigation is collapsed and restores it after closing with the capsule', async ({ page }) => {
+test('keeps a task running with the footer collapsed and leaves the launcher clear after a visible completion', async ({ page }) => {
   await setup(page); const ai = await openAi(page); let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/mewiki/ai/chat', async route => { await pending; await route.fulfill({ contentType: 'application/x-ndjson', body: JSON.stringify({ type: 'done', result: { message: { role: 'assistant', content: '收起期间已完成' }, usage: { inputTokens: 1, outputTokens: 1 } } }) + '\n' }).catch(() => {}); });
@@ -293,7 +293,8 @@ test('keeps a task running while footer navigation is collapsed and restores it 
   await expect(ai.getByLabel('任务要求', { exact: true })).toBeVisible();
   await ai.getByRole('button', { name: '展开底部导航栏', exact: true }).click();
   await expect(ai.getByText('收起期间已完成', { exact: true })).toBeVisible();
-  await page.getByTestId('mewiki-ai-launcher').click(); await expect(ai).toHaveCount(0);
+  const entry = page.getByTestId('mewiki-ai-launcher');
+  await entry.click(); await expect(ai).toBeHidden(); await expect(entry).not.toContainText('AI 已完成');
   await openAi(page); await expect(ai.getByText('收起期间已完成', { exact: true })).toBeVisible();
 });
 
@@ -324,7 +325,7 @@ for (const english of [false, true]) test(`moves and resizes flush to every edge
     await drag(entry, capsule.x + capsule.width / 2, capsule.y + capsule.height / 2 - 40);
     expect((await entry.boundingBox())!.y).toBeCloseTo(capsule.y - 40, 1);
     expect(await ai.boundingBox()).toEqual(fullFrame); await expect(entry).toHaveAttribute('aria-expanded', 'true');
-    await entry.click(); await expect(ai).toHaveCount(0); await openAi(page, english);
+    await entry.click(); await expect(ai).toBeHidden(); await openAi(page, english);
     expect(await ai.boundingBox()).toEqual(fullFrame);
   }
   await page.reload(); await expect(ai).toBeVisible(); expect(await ai.boundingBox()).toEqual(fullFrame);

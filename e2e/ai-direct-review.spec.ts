@@ -114,8 +114,8 @@ test('keeps a single tab container and a usable split comparison on a narrow Eng
   await page.setViewportSize({ width: 390, height: 740 });
   await page.getByRole('button', { name: 'Collapse note left panel', exact: true }).click();
   await ai.getByRole('button', { name: 'Collapse AI workspace', exact: true }).click();
-  await expect(page.locator('.research-notebook-mode-tabs').getByRole('button').first()).toHaveAccessibleName('Expand note left panel');
-  await expect(page.locator('.research-sidebar-ribbon.is-right').getByRole('button').first()).toHaveAccessibleName('Expand AI workspace');
+  await expect(page.locator('.research-sidebar-footer .research-notebook-sidebar-toggle')).toHaveAccessibleName('Expand note left panel');
+  await expect(page.locator('.research-sidebar-ribbon.is-right .research-outline-toggle')).toHaveAccessibleName('Expand AI workspace');
   await expect(review.getByRole('tablist')).toHaveCount(1);
   const block = review.locator('[data-review-block-id="direct-child"]');
   for (const name of ['Accept this change', 'Reject this change', 'Adjust this change']) await expect(block.getByRole('button', { name, exact: true })).toBeInViewport();

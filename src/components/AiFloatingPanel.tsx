@@ -10,8 +10,8 @@ export interface AiPanelActivation { id: string; anchor?: AiPanelBounds }
 type Gesture = { id: number; kind: 'move' | AiResizeEdge; x: number; y: number; frame: AiPanelFrame };
 const edges: AiResizeEdge[] = ['n', 'e', 's', 'w', 'ne', 'nw', 'se', 'sw'];
 
-export default function AiFloatingPanel({ libraryId, activation, suspended, docked = false, tabs, panelControls, onDockToggle, onEscape, children }: {
-  libraryId: string; activation?: AiPanelActivation; suspended?: boolean; docked?: boolean; tabs?: ReactNode; panelControls?: ReactNode; onDockToggle?: () => void; onEscape?: () => void; children: ReactNode;
+export default function AiFloatingPanel({ libraryId, activation, suspended, docked = false, ribbonOnly, tabs, panelControls, onDockToggle, onEscape, children }: {
+  libraryId: string; activation?: AiPanelActivation; suspended?: boolean; docked?: boolean; ribbonOnly?: boolean; tabs?: ReactNode; panelControls?: ReactNode; onDockToggle?: () => void; onEscape?: () => void; children: ReactNode;
 }) {
   const locale = useLocale();
   const edgeLabels = { n: t('调整AI 面板上边缘'), e: t('调整AI 面板右边缘'), s: t('调整AI 面板下边缘'), w: t('调整AI 面板左边缘'),
@@ -163,16 +163,16 @@ export default function AiFloatingPanel({ libraryId, activation, suspended, dock
       // Nested menus handle Escape first; a temporary sidebar may then dismiss itself.
       if (event.key === 'Escape') { if (!event.defaultPrevented) onEscape?.(); event.preventDefault(); event.stopPropagation(); }
     }}>
-    <header className="mewiki-ai-floating-toolbar">
+    {(!docked || !ribbonOnly) && <header className="mewiki-ai-floating-toolbar">
       {docked ? tabs : <button type="button" className="mewiki-ai-floating-move" aria-label={t('移动AI 面板')} title={t('拖动或使用方向键移动AI 面板')} {...pointerHandlers}
         onPointerDown={event => begin(event, 'move')} onKeyDown={event => keyboard(event, 'move')}><AiMascot size={22} /><span>{t('觅维 智能助理')}</span></button>
       }
       {onDockToggle && <button type="button" data-ui="icon-action" className="mewiki-ai-dock-toggle" aria-label={docked ? t('切换为浮窗') : t('嵌入右侧栏')} title={docked ? t('切换为浮窗') : t('嵌入右侧栏')} onClick={onDockToggle}>
         {docked ? <PanelsTopLeft size={15} /> : <PanelRightDashed size={15} />}
       </button>}
-      {docked && panelControls}
-    </header>
+    </header>}
     <div id="mewiki-ai-floating-content" className="mewiki-ai-floating-content" role={docked ? 'tabpanel' : undefined} aria-labelledby={docked ? 'mewiki-ai-sidebar-tab' : undefined}>{children}</div>
+    {docked && panelControls && <footer className="research-right-sidebar-footer">{panelControls}</footer>}
     {!docked && edges.map(edge => <button key={edge} type="button" className="mewiki-ai-floating-resize" data-ai-resize-edge={edge}
       aria-label={edgeLabels[edge]} title={t('拖动或使用方向键调整AI 面板大小')} {...pointerHandlers}
       onPointerDown={event => begin(event, edge)} onKeyDown={event => keyboard(event, edge)} />)}

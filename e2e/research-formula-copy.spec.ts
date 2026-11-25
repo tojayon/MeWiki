@@ -164,7 +164,7 @@ test("uses the same unframed icon style without overlapping the other formula ac
     formulaBox.y + formulaBox.height,
   );
   await actions[0].hover();
-  await expect(actions[0]).toHaveCSS("color", "rgb(0, 0, 0)");
+  await expect(actions[0]).toHaveCSS("color", "rgb(36, 40, 46)");
   await expect(actions[0]).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
 

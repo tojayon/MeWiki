@@ -34,11 +34,13 @@
 .mewiki-ai-floating-resize:is([data-ai-resize-edge=ne], [data-ai-resize-edge=sw]) { cursor: nesw-resize; }
 .mewiki-ai-floating-resize:is([data-ai-resize-edge=nw], [data-ai-resize-edge=se]) { cursor: nwse-resize; }
 @media (pointer: coarse) { .mewiki-ai-floating-content { padding-inline: 8px; } .mewiki-ai-floating-resize:is([data-ai-resize-edge=n], [data-ai-resize-edge=s]) { height: 8px; } .mewiki-ai-floating-resize:is([data-ai-resize-edge=e], [data-ai-resize-edge=w]) { width: 8px; } }
-:root .mewiki-ai-dock-toggle[data-ui="icon-action"][aria-label] { --action-size: 24px; --action-ink: inherit; --action-accent: inherit; --action-hover: #ffffff24; position: absolute; right: 6px; top: 2px; }
-.mewiki-ai-floating-panel[data-placement=right] { position: relative; z-index: 6; grid-column: 3; grid-row: 1 / -1; left: auto; top: auto; transform: translateZ(0); border: 0; border-left: 1px solid var(--mewiki-ui-border); border-radius: 0; box-shadow: none; }
-.mewiki-ai-floating-panel[data-placement=right] > .mewiki-ai-floating-toolbar { flex-basis: 44px; height: 44px; gap: 8px; border-bottom: 1px solid var(--mewiki-ui-border); padding: 0 8px 0 0; background: var(--mewiki-ui-surface, #fff); color: #26354b; font-size: calc(var(--mewiki-interface-unit, 1px) * 13); }
+:root .mewiki-ai-dock-toggle[data-ui="icon-action"][aria-label] { --action-size: 24px; --action-ink: inherit; --action-accent: inherit; --action-hover: var(--mewiki-ui-inverse-hover); position: absolute; right: 6px; top: 2px; }
+.mewiki-ai-floating-panel[data-placement=right] { position: relative; z-index: 6; grid-column: 3; grid-row: 1 / -1; left: auto; top: auto; transform: translateZ(0); border: 0; border-radius: 0; box-shadow: none; }
+.mewiki-ai-floating-panel[data-placement=right] > .mewiki-ai-floating-toolbar { flex-basis: 44px; height: 44px; gap: 8px; padding: 0 8px 0 0; font-size: calc(var(--mewiki-interface-unit, 1px) * 13); }
+.mewiki-ai-floating-panel[data-placement=right],
+.mewiki-ai-floating-panel[data-placement=right] .mewiki-ai-floating-content > .mewiki-ai-workspace { background: var(--mewiki-ui-surface); }
 .mewiki-ai-floating-panel[data-placement=right] .research-outline-tabs { flex: 1 1 auto; }
-:root .mewiki-ai-floating-panel[data-placement=right] .mewiki-ai-dock-toggle[data-ui="icon-action"][aria-label] { --action-size: 28px; --action-hover: #e9edf2; position: static; flex: 0 0 28px; }
+:root .mewiki-ai-floating-panel[data-placement=right] .mewiki-ai-dock-toggle[data-ui="icon-action"][aria-label] { --action-size: 28px; position: static; flex: 0 0 28px; }
 @container research-notebook (max-width: 999px) {
-  .mewiki-ai-floating-panel[data-placement=right] { position: absolute; grid-column: 1 / -1; top: 44px; right: 0; bottom: 42px; width: min(var(--research-outline-width, 300px), calc(100% - 44px)); border-block: 1px solid var(--mewiki-ui-border); box-shadow: -6px 0 18px #1735561a; }
+  .mewiki-ai-floating-panel[data-placement=right] { position: absolute; grid-column: 1 / -1; top: 44px; right: 0; bottom: 42px; width: min(var(--research-outline-width, 300px), calc(100% - 44px)); box-shadow: -6px 0 18px var(--mewiki-ui-shadow); }
 }

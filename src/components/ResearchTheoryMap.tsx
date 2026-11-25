@@ -1,4 +1,5 @@
 import { useLocale } from "../i18n/react.ts";
+import { useResolvedAppearance } from "../state/appearance.ts";
 import { t, localizeError } from "../i18n/locale.ts";
 import ExternalContentCard from '../integrations/ExternalContentCard.tsx';
 import ResearchSelectionField from './ResearchSelectionField.tsx';
@@ -111,9 +112,9 @@ type FlowEdge = Edge<
   "theory"
 >;
 const colors = {
-  derivation: "#1d4ed8",
-  assumption: "#b9530b",
-  adaptation: "#bc2342",
+  derivation: "var(--mewiki-ui-accent)",
+  assumption: "var(--mewiki-ui-warning)",
+  adaptation: "var(--mewiki-ui-danger)",
 };
 const relationLabel = (kind: TheoryRelation["kind"]) =>
   t(theoryRelationKinds.find((item) => item.value === kind)!.label);
@@ -659,6 +660,7 @@ function TheoryMapCanvas({
   toolbarContainer?: HTMLElement | null;
 }) {
   useLocale();
+  const appearance = useResolvedAppearance();
   const stateRef = useRef(state);
   const confirmDelete = useDeleteConfirmation();
   useLayoutEffect(() => {
@@ -815,12 +817,12 @@ function TheoryMapCanvas({
       },
       markerEnd: {
         type: MarkerType.ArrowClosed,
-        color: content.error ? "#b91c1c" : colors[content.kind],
+        color: content.error ? "var(--mewiki-ui-danger)" : colors[content.kind],
         width: 16,
         height: 16,
       },
       style: {
-        stroke: content.error ? "#b91c1c" : colors[content.kind],
+        stroke: content.error ? "var(--mewiki-ui-danger)" : colors[content.kind],
         strokeWidth: 1.8,
         ...(content.kind === "assumption" ? { strokeDasharray: "6 4" } : {}),
       },
@@ -1041,6 +1043,7 @@ function TheoryMapCanvas({
         <div className="theory-map-canvas" ref={canvasRef}>
           <ReactFlow<FlowNode, FlowEdge>
             key={key}
+            colorMode={appearance}
             nodes={nodes}
             edges={edges}
             nodeTypes={nodeTypes}

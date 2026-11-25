@@ -4,17 +4,12 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Poin
 import { ArrowUpRight, Braces, Circle, Download, Maximize2, Minus, Pencil, Redo2, Settings2, Square, Type, Undo2 } from "lucide-react";
 import { DRAWING_HEIGHT, DRAWING_WIDTH, MAX_DIAGRAM_CODE, MAX_DRAWING_STROKES, MAX_STROKE_POINTS, drawingSvg, mermaidSourceError, normalizeDiagramBlock, researchDiagramTemplates, type ResearchDiagramBlock as DiagramBlock, type ResearchDrawingPoint, type ResearchDrawingStroke, type ResearchDrawingTool } from "../domain/researchDiagram.ts";
 import { useResearchContentLibrary } from "../state/ResearchContentLibraryContext.ts";
+import { useResolvedAppearance } from '../state/appearance.ts';
+import { renderMermaidDiagram } from '../styles/mermaidAppearance.ts';
 import { fitDiagramSvgViewport, sanitizeDiagramSvg } from "./researchDiagramSvg.ts";
 import ResearchDiagramViewer from "./ResearchDiagramViewer.tsx";
 import "./ResearchDiagramBlock.css";
 
-let mermaidLoader: Promise<typeof import("mermaid")["default"]> | undefined;
-function loadMermaid() {
-  return mermaidLoader ??= import("mermaid").then(({ default: mermaid }) => {
-    mermaid.initialize({ startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, htmlLabels: false, fontFamily: "system-ui, sans-serif", theme: "base", flowchart: { htmlLabels: false, useMaxWidth: true }, sequence: { useMaxWidth: true }, themeVariables: { primaryColor: "#eef4fd", primaryTextColor: "#19314f", primaryBorderColor: "#7e9fc8", lineColor: "#41658d", secondaryColor: "#fff4e6", tertiaryColor: "#f4f7fc", fontFamily: "system-ui, sans-serif" } });
-    return mermaid;
-  }).catch(cause => { mermaidLoader = undefined; throw cause; });
-}
 const message = (cause: unknown) => cause instanceof Error ? cause.message : String(cause);
 const filename = (title: string) => (title.trim() || t("绘图")).replace(/[<>:"/\\|?*]/g, "_").replace(/\p{Cc}/gu, "_").slice(0, 100);
 function downloadSvg(svg: string, title: string) {
@@ -42,13 +37,14 @@ const tools = [
 
 export default function ResearchDiagramBlock({ block, readOnly = false, onPatch }: { block: DiagramBlock; readOnly?: boolean; onPatch: (patch: Partial<DiagramBlock>) => void }) {
   useLocale();
+  const appearance = useResolvedAppearance();
   const library = useResearchContentLibrary();
   const canEdit = !readOnly && !library.busy && library.status !== "loading";
   const [settings, setSettings] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(true);
   const [preview, setPreview] = useState<{ key: string; svg?: string; error?: string }>();
   const [tool, setTool] = useState<ResearchDrawingTool>("pen");
-  const [color, setColor] = useState("#1754a1");
+  const [color, setColor] = useState("#01357c");
   const [width, setWidth] = useState(3);
   const [draft, setDraft] = useState<ResearchDrawingStroke>();
   const [textEntry, setTextEntry] = useState<{ at: ResearchDrawingPoint; value: string; source: string }>();
@@ -61,7 +57,7 @@ export default function ResearchDiagramBlock({ block, readOnly = false, onPatch 
   const latest = useRef({ block, canEdit, onPatch });
   const operation = useRef(0);
   const componentId = useId().replace(/[^a-z0-9]/gi, "");
-  const previewKey = JSON.stringify([block.id, block.code]);
+  const previewKey = JSON.stringify([block.id, block.code, appearance]);
   const visiblePreview = preview?.key === previewKey ? preview : undefined;
   const sourceError = mermaidSourceError(block.code);
   const historyKey = useMemo(() => JSON.stringify(block.strokes), [block.strokes]);
@@ -87,12 +83,12 @@ export default function ResearchDiagramBlock({ block, readOnly = false, onPatch 
     const token = ++operation.current;
     if (block.mode !== "mermaid" || sourceError || !block.code.trim()) return;
     let cancelled = false;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
       void (async () => {
         try {
-          const mermaid = await loadMermaid();
           if (cancelled || token !== operation.current) return;
-          const result = await mermaid.render(`research-diagram-${componentId}-${token}`, block.code);
+          const result = await renderMermaidDiagram(`research-diagram-${componentId}-${token}`, block.code, appearance, controller.signal);
           if (!cancelled && token === operation.current) setPreview({ key: previewKey, svg: sanitizeDiagramSvg(result.svg) });
         } catch (cause) {
           if (!cancelled && token === operation.current) {
@@ -102,8 +98,8 @@ export default function ResearchDiagramBlock({ block, readOnly = false, onPatch 
         }
       })();
     }, 300);
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [block.mode, block.code, block.id, componentId, previewKey, sourceError]);
+    return () => { cancelled = true; controller.abort(); clearTimeout(timer); };
+  }, [appearance, block.mode, block.code, block.id, componentId, previewKey, sourceError]);
   useEffect(() => () => { drawing.current = undefined; }, [block.id, block.mode, canEdit, library.directory]);
 
   const commit = (stroke: ResearchDrawingStroke) => {

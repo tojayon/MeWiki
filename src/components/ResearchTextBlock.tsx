@@ -21,6 +21,7 @@ interface TextBlockProps {
   headings?: readonly ResearchOutlineHeading[];
   onChange: (text: string, focusOnCancel?: HTMLElement) => boolean | void;
   onComplete?: () => void;
+  markdownParagraphs?: boolean;
 }
 
 export default function ResearchTextBlock(props: TextBlockProps) {
@@ -30,7 +31,7 @@ export default function ResearchTextBlock(props: TextBlockProps) {
   return table ? <ResearchTableBlock value={value} model={table} label={props.label} headings={props.headings} onChange={props.onChange} onComplete={props.onComplete} /> : <SourceTextBlock {...props} />;
 }
 
-function SourceTextBlock({ value, label, readOnly = false, kind = "paragraph", placeholder, headings, onChange, onComplete }: TextBlockProps) {
+function SourceTextBlock({ value, label, readOnly = false, kind = "paragraph", placeholder, headings, onChange, onComplete, markdownParagraphs = false }: TextBlockProps) {
   useLocale();
   const [editing, setEditing] = useState(false);
   const ref = useRef<ResearchReferenceEditorHandle>(null);
@@ -43,7 +44,7 @@ function SourceTextBlock({ value, label, readOnly = false, kind = "paragraph", p
   const editorSource = kind === "list" ? researchListEditorSource(source) : source;
   const hint = placeholder ?? draft.placeholder;
   const initialSource = useRef(editorSource);
-  const plainText = useMemo(() => kind !== "list" && isPlainResearchText(source), [kind, source]);
+  const plainText = useMemo(() => kind !== "list" && !(markdownParagraphs && /\n[ \t]*\n/.test(source)) && isPlainResearchText(source), [kind, markdownParagraphs, source]);
   const rendered = !readOnly && draft.empty && hint ? <p><span className="research-text-placeholder">{hint}</span></p> : kind === "list" ? <ul className="research-note-read-list">
     {source.split("\n").map((item, index) => <li key={index}><ResearchMathText text={item} /></li>)}
   </ul> : plainText ? <p>{source}</p> : <ResearchMarkdown text={source} headings={headings} />;

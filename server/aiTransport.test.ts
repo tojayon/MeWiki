@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
-import { completeAi, listAiModels, testAiConnection } from './aiTransport.ts';
+import { checkedAiChatInput, completeAi, listAiModels, testAiConnection } from './aiTransport.ts';
 import type { AiMessage } from '../src/ai/types.ts';
 
 const provider = { id: 'sample', name: '虚构服务', baseUrl: 'http://127.0.0.1:9876/v1', protocol: 'openai-chat' as const, model: 'sample-model', apiKey: 'fictional-private-key' };
@@ -12,6 +12,19 @@ function stream(events: unknown[]) {
   return new Response(new ReadableStream({ start(controller) { for (let at = 0; at < bytes.length; at += 7) controller.enqueue(bytes.slice(at, at + 7)); controller.close(); } }), { headers: { 'Content-Type': 'text/event-stream' } });
 }
 describe('AI protocol transport', () => {
+  it('streams a large batch and accepts the complete batch and results as follow-up history', async () => {
+    const calls = Array.from({ length: 97 }, (_, index) => ({ index, id: `batch-${index}`, function: { name: 'list_notes', arguments: '{}' } }));
+    const fetchBatch = (count: number) => async () => stream([{ choices: [{ delta: { tool_calls: calls.slice(0, count) }, finish_reason: 'tool_calls' }] }, '[DONE]']);
+    const streamed = new Map<string, string>();
+    const onTool = ({ key, arguments: delta }: { key: string; arguments: string }) => streamed.set(key, (streamed.get(key) ?? '') + delta);
+    const result = await completeAi(provider, { messages }, { fetch: fetchBatch(96), onTool });
+    expect(result.message.toolCalls).toHaveLength(96);
+    expect([...streamed.values()]).toEqual(result.message.toolCalls!.map(call => call.arguments));
+    const history: AiMessage[] = [...messages, ...Array<AiMessage>(30).fill({ role: 'user', content: '历史问题' }), result.message,
+      ...result.message.toolCalls!.map(({ id }) => ({ role: 'tool' as const, toolCallId: id, content: '{}' }))];
+    expect(checkedAiChatInput({ messages: history }).messages).toEqual(history);
+    await expect(completeAi(provider, { messages }, { fetch: fetchBatch(97) })).rejects.toThrow('AI 一次返回的工具调用过多。');
+  });
   it.each(['openai-chat', 'openai-responses', 'anthropic'] as const)('emits bounded tool argument deltas before %s finishes', async protocol => {
     let controller!: ReadableStreamDefaultController<Uint8Array>;
     const encode = (event: unknown) => new TextEncoder().encode('data: ' + (typeof event === 'string' ? event : JSON.stringify(event)) + '\n\n');

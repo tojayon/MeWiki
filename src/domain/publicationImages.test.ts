@@ -22,6 +22,16 @@ it('collects local image occurrences in notebook order, including hidden tabs an
   expect(collectPublicationImages(value, 'n')).toEqual(images);
   expect(JSON.stringify(value)).toBe(frozen);
 });
+it('finds local images inside each workflow step with its own Markdown definitions', () => {
+  const value = state(note('n', [{ id: 'flow', type: 'flow', title: '复核', steps: [
+    { id: 'one', title: '取材', x: 0, y: 0, text: '![原图][photo]\n\n[photo]: webbench-asset:' + assetId },
+    { id: 'two', title: '核对', x: 400, y: 0, text: '![复核图][photo]\n\n[photo]: webbench-asset:' + otherId },
+  ], edges: [] }]));
+  expect(collectPublicationImages(value, 'n')).toMatchObject([
+    { name: '原图', source: { assetId }, location: ['n', '复核', '取材'] },
+    { name: '复核图', source: { assetId: otherId }, location: ['n', '复核', '核对'] },
+  ]);
+});
 it('bounds circular references and never scans other notes or arbitrary attachment links', () => {
   const value = state(note('n', [
     { id: 'loop', type: 'noteEmbed', sourceNoteId: 'n', blockIds: ['loop'] },

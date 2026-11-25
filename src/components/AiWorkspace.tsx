@@ -94,9 +94,10 @@ function latestChange(changes: AiChange[], change: AiChange): boolean {
   return changes.findLast(item => item.target === change.target && item.targetId === change.targetId)?.proposalId === change.proposalId;
 }
 
-export default function AiWorkspace({ client = localAiClient, readOnly, reviewHost, reviewControls, reviewActions, onClose, onSettings, onOpenNote, onOpenReference, selectionRequest, onSelectionConsumed }: {
+export default function AiWorkspace({ client = localAiClient, readOnly, reviewHost, reviewControls, reviewActions, panelHidden = false, settingsOpen = false, onTaskStatusChange, onClose, onSettings, onOpenNote, onOpenReference, selectionRequest, onSelectionConsumed }: {
   client?: AiClient;
   readOnly: boolean; reviewHost: HTMLElement | null; reviewControls?: ReactNode; reviewActions?: ReactNode; onClose: () => void; onSettings: () => void;
+  panelHidden?: boolean; settingsOpen?: boolean; onTaskStatusChange?: (status: AiSession['status']) => void;
   onOpenNote: (noteId: string, blockId?: string, source?: HTMLElement) => void;
   onOpenReference?: (reference: AiObjectReference) => void;
   selectionRequest?: { id: string; selection: AiTextSelection };
@@ -115,6 +116,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
   const reviewLocation = JSON.stringify([library.notebook.view, library.notebook.activeNoteId, library.notebook.activeSymbolId, library.notebook.activeTermId, library.notebook.theoryMaps?.activeMapId]);
   const reviewLocationRef = useRef(reviewLocation);
   const [session, setSession] = useState(() => restoreSession(libraryId));
+  useEffect(() => { onTaskStatusChange?.(session.status); }, [onTaskStatusChange, session.status]);
   const sessionRef = useRef(session);
   const [savedConversations, setSavedConversations] = useState<AiSession[]>([]);
   const [activePanel, setActivePanel] = useState<'history' | 'usage' | 'model' | 'quick' | 'memory' | 'references' | 'skills' | 'help' | null>(null);
@@ -165,6 +167,15 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
   const liveFollow = useRef(false);
   const draftRef = useRef<AiProposal | null>(null);
   const lastGenerated = useRef<AiProposal | null>(null);
+  const [previousPanelHidden, setPreviousPanelHidden] = useState(panelHidden);
+  if (previousPanelHidden !== panelHidden) {
+    setPreviousPanelHidden(panelHidden);
+    if (panelHidden) {
+      setPreviewSelection(null); setLiveFollowing(false);
+      setActivePanel(null); setMaterialPreview(null); setClearing(false);
+    }
+  }
+  useLayoutEffect(() => { if (panelHidden) liveFollow.current = false; }, [panelHidden]);
   const previewId = previewSelection?.location === reviewLocation ? previewSelection.id : null;
   if (previewSelection && previewSelection.location !== reviewLocation) {
     setPreviewSelection(null); setLiveFollowing(false); setLiveDraft(null);
@@ -267,18 +278,19 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
   }, [copied]);
 
   useEffect(() => {
+    if (settingsOpen) return;
     const abort = new AbortController();
     void client.getAiSettings(abort.signal).then(value => {
       if (!mounted.current || abort.signal.aborted) return;
       const selected = value.providers.find(item => item.id === value.defaultProviderId) ?? value.providers[0];
-      setSettings(value); setProviderId(selected?.id ?? ''); setModel(selected?.model ?? '');
+      setSettings(value); setSettingsError(''); setProviderId(selected?.id ?? ''); setModel(selected?.model ?? '');
     }).catch(cause => {
       if (mounted.current && !abort.signal.aborted) setSettingsError(errorMessage(cause));
     }).finally(() => { if (mounted.current && !abort.signal.aborted) setSettingsLoading(false); });
     return () => {
       abort.abort();
     };
-  }, [settingsAttempt, client]);
+  }, [settingsAttempt, client, settingsOpen]);
 
   const provider = settings?.providers.find(item => item.id === providerId);
   const running = session.status === 'running';

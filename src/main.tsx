@@ -11,7 +11,9 @@ import "./components/WorkspaceModal.css";
 import "./ui-controls.css";
 import './ui-surfaces.css';
 import { documentContentCss } from './styles/documentTheme.ts';
+import { initializeAppearance } from './state/appearance.ts';
 
+initializeAppearance();
 const documentStyle = document.createElement('style');
 documentStyle.id = 'mewiki-document-theme';
 documentStyle.textContent = documentContentCss;

@@ -2,9 +2,9 @@
   width: min(860px, calc(100vw - 32px)); max-width: calc(100vw - 32px);
   max-height: min(84dvh, calc(100dvh - 32px)); padding: 0; overflow: hidden;
   border: 1px solid var(--mewiki-ui-border); border-radius: 4px;
-  background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); box-shadow: 0 14px 44px #17203326;
+  background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); box-shadow: 0 14px 44px var(--mewiki-ui-shadow);
 }
-.device-record-modal::backdrop { background: #17203355; }
+.device-record-modal::backdrop { background: var(--mewiki-ui-backdrop); }
 .device-record-modal-header {
   position: sticky; top: 0; z-index: 2; display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
@@ -14,4 +14,5 @@
 .device-modal-header-center { justify-self: center; min-width: 0; max-width: min(52vw, 520px); overflow: hidden; color: var(--mewiki-ui-muted); text-overflow: ellipsis; white-space: nowrap; }
 .device-record-modal-header > .icon-button { justify-self: end; }
 .device-record-modal-content { max-height: calc(min(84dvh, 100dvh - 32px) - 45px); overflow: auto; padding: 8px 10px 12px; overscroll-behavior: contain; }
-.device-record-modal small { color: #33465f; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); overflow-wrap: anywhere; }
+.device-record-modal-content[autofocus]:focus { outline: none; }
+.device-record-modal small { color: var(--mewiki-ui-secondary); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); overflow-wrap: anywhere; }

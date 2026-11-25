@@ -5,7 +5,7 @@
 .mewiki-interface-font-detail { display: grid; gap: 8px; padding: 0 0 12px; color: var(--settings-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); line-height: 1.7; }
 .mewiki-interface-font-detail:empty { display: none; }
 .mewiki-interface-font-detail p { margin: 0; overflow-wrap: anywhere; }
-.mewiki-interface-font-detail .mewiki-interface-font-error { color: #a12035; }
+.mewiki-interface-font-detail .mewiki-interface-font-error { color: var(--mewiki-ui-danger); }
 .mewiki-font-size-setting { border-top: 1px solid var(--mewiki-ui-divider); }
 .mewiki-font-size-control { display: flex; align-items: center; gap: 6px; max-width: 100%; }
 .mewiki-font-size-control select { width: 160px; min-width: 0; }

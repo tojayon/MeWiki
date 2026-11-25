@@ -162,7 +162,7 @@ test('retains central rendered review and approve/undo while docking and resizin
   await page.setViewportSize({ width: 390, height: 620 });
   await page.getByRole('button', { name: '收起笔记左侧面板', exact: true }).click();
   await expect(ai).toBeVisible(); await expect(ai).not.toHaveAttribute('inert');
-  await expect(ai.locator('header .research-outline-toggle')).toBeVisible();
+  await expect(ai.locator(':scope > footer .research-outline-toggle')).toBeVisible();
   await ai.getByRole('button', { name: '收起AI 工作区', exact: true }).click();
   await expect(ai).toBeHidden();
   await expect(review.getByRole('button', { name: '返回编辑', exact: true })).toBeInViewport();
@@ -189,7 +189,7 @@ test('restores a previously visible outline when undocking', async ({ page }) =>
   await expect(page.locator('#research-note-outline')).toBeHidden();
   await ai.getByRole('button', { name: '切换为浮窗', exact: true }).click();
   await expect(page.locator('#research-note-outline')).toBeVisible();
-  await expect(page.locator('#research-note-outline header').getByRole('button').first()).toHaveAccessibleName('收起文章大纲');
+  await expect(page.locator('#research-note-outline > footer .research-outline-toggle')).toHaveAccessibleName('收起文章大纲');
 });
 
 test('keeps a newly docked chat and its panel switch usable during narrow central review', async ({ page }) => {
@@ -205,13 +205,14 @@ test('keeps a newly docked chat and its panel switch usable during narrow centra
   await expect(ai).toBeVisible(); await expect(ai).not.toHaveAttribute('inert');
   await ai.getByRole('button', { name: '收起AI 工作区', exact: true }).click();
   const ribbon = page.locator('.research-sidebar-ribbon.is-right');
-  await expect(ribbon.getByRole('button').first()).toBeFocused();
+  const expand = ribbon.locator('.research-outline-toggle');
+  await expect(expand).toBeFocused();
   await ribbon.getByRole('tab', { name: '智能助理', exact: true }).click();
   await expect(ai).toBeVisible();
   await page.keyboard.press('Escape'); await expect(ai).toBeHidden();
-  await ribbon.getByRole('button').first().click(); await expect(ai).toBeVisible();
+  await expand.click(); await expect(ai).toBeVisible();
   await ai.getByRole('button', { name: '收起AI 工作区', exact: true }).click();
   await review.getByRole('button', { name: '返回编辑', exact: true }).click();
-  await ribbon.getByRole('button').first().click();
+  await expand.click();
   await expect(ai).toBeVisible(); await expect(ai).not.toHaveAttribute('inert');
 });

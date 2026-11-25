@@ -115,14 +115,14 @@ test('keeps language choices correct after visiting full settings and closes the
   await expect(card).toBeHidden();
 });
 
-test('returns focus to the collapsed sidebar switch after changing libraries in its temporary card', async ({ page }) => {
+test('returns focus to the ribbon library button after switching libraries while collapsed', async ({ page }) => {
   const { panel, footer } = await setup(page);
   await panel.getByRole('button', { name: '收起笔记左侧面板', exact: true }).click();
-  await panel.locator('.research-notebook-mode-tabs').getByRole('tab', { name: '研究记录', exact: true }).click();
+  await expect(panel.locator('#research-notebook-sidebar')).toBeHidden();
   await footer.locator('.mewiki-library-switcher').click();
   await page.getByRole('dialog', { name: '切换资料库', exact: true }).getByRole('button', { name: '切换到另一资料库', exact: true }).click();
   await expect(panel.getByLabel('笔记标题', { exact: true })).toHaveValue('另一库的独立笔记');
-  await expect(panel.getByRole('button', { name: '展开笔记左侧面板', exact: true })).toBeFocused();
+  await expect(footer.locator('.mewiki-library-switcher')).toBeFocused();
   await expect(page.locator('.mewiki-footer-quick-panel')).toHaveCount(0);
 });
 

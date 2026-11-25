@@ -130,6 +130,16 @@ AI 原位置逐项审阅：`AiInlineSuggestion` 在块／标签／属性附近�
 
 `npm run dev` 提供开发服务器；`npm run build` 生成正式资源，`npm start` 启动包含本地 API 的预览服务。完整应用依赖 Node 服务，不能只发布静态页面替代。贡献流程见[贡献指南](../CONTRIBUTING.md)，开源准备见[材料目录](open-source/README.md)。
 
+### 构建 Windows 桌面安装包
+
+在 Windows x64 上准备 Node.js、Rust 的 `x86_64-pc-windows-msvc` 工具链，以及带 Windows SDK 的 Visual Studio C++ 构建工具。执行 `npm ci` 和 `npm run desktop:build`。Tauri 生成按当前用户安装的 NSIS `.exe`，默认位于 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`。可通过 `CARGO_TARGET_DIR` 指定产物目录。
+
+`scripts/prepare-desktop.mjs` 构建前端和独立启动入口，从锁文件准备运行依赖，并核验随包 Node.js 的完整性。`server/localServicePlugins.ts` 是源码版与桌面服务的共同 API 入口。桌面窗口待服务确认监听后才打开，弹出的同源觅维窗口共享 WebView2 环境和独立会话。没有向网页开放 Tauri 命令，外部网页交给系统浏览器。图文导出仍由本机 Edge 执行。
+
+Windows 应用窗口、任务栏、快捷方式及安装器使用 `src-tauri/mewiki.ico`。它由 `npm run brand:generate` 从圆角矩形图标生成，覆盖常用 Windows 缩放尺寸。托盘入口接入时也使用同一图标资源。
+
+桌面验收使用虚构资料和独立目录。启动安装后的 `mewiki.exe --port 5290 --data-dir <绝对路径>` 可同时隔离服务、资料设置和窗口缓存。验收覆盖目录授权、笔记保存与恢复、PDF 与媒体、图文导出及下载、AI 服务和嵌入协议。安装器升级或卸载后核对用户指定的资料库。公开分发前按[发行检查清单](open-source/RELEASE_CHECKLIST.md)审阅二进制许可证与签名。
+
 ## 品牌标志与应用图标
 
 品牌 SVG 原件统一保存在 `public/brand/`，文件选择与预览见 [Logo 与应用图标](BRANDING.md)。导航、设置和关于页使用黑底方形 M；笔画按方形重新延展，左下和右侧延伸至画幅外，不能复用圆形版的截断弧线收尾。`mewiki-app-icon.svg` 是方形笔画的单一来源，圆角、白底、透明前景和 App PNG 均由它生成；圆角版对背景与笔画整体裁切。浏览器标签页与中英文 README 使用圆形 Logo，由 `mewiki-mark.svg` 去除外围留白，派生 `public/mewiki.svg`、透明 `mewiki-favicon-{16,32,48}.png` 与 ICO。`index.html` 的 SVG、PNG、ICO 版本参数一同更新以刷新缓存。180px 主屏幕图标和 `manifest.webmanifest` 的 192/512px 图标继续使用满版方形，源图不预裁切系统圆角。
@@ -147,6 +157,8 @@ AI 原位置逐项审阅：`AiInlineSuggestion` 在块／标签／属性附近�
 ## 流程图放大预览
 
 查看入口位于 `ResearchDiagramBlock.tsx`，点击图形或工具栏放大图标打开 `ResearchDiagramViewer.tsx`；草图只由工具栏打开，保留画布绘制事件。流程图从已挂载且校准完整边界的 SVG 生成独立图片，避免重复 Mermaid 元素 ID 与样式；草图共用 `drawingSvg()` 的矢量输出。查看器以原始 SVG 尺寸加视图变换连续缩放和自由平移，不做栅格快照；滚轮监听明确非 passive，围绕指针缩放，Pointer Events 捕获鼠标及触屏单指／双指手势。几何逻辑和窗口中心保持在 `researchDiagramViewport.ts`，视图范围为原始尺寸的 0.0001%–6400%，全图拟合独立计算，重新打开重置。适应状态随窗口变化重新拟合，手动操作后只保持当前视图中心。
+
+原生 `flow` 正文块的分割树由 `researchFlow.ts` 管理。一个位置可以递归分成左右或上下两个子位置，布局的叶子以稳定 ID 指向步骤。旧位置坐标用于推导初始布局。步骤复用 Callout 的外观和原正文编辑器，自然撑开页面。组件按渲染后的卡片边界更新 SVG 连线，窄栏按文档顺序重排并重算锚点。正文序列化将完整模型放在兼容 Markdown 块快照内，并提供可读关系文本；资料库 JSON schema、AI 字段契约、图文导出正文和步骤图片来源逐一接入。手册见[流程块](wiki/14-diagrams.md#流程块)，回归覆盖领域模型、备份、Agent 审阅建议、刷新恢复、双向关系、窄屏及图文导出。
 
 外层沿用常驻 `DeviceInspectorModal`，通过 `open` 控制原生关闭及焦点恢复，并用组件唯一 ID 关联名称；查看器自己提供单行 44px 图标工具栏。开窗时只阻断 Escape 冒泡，保留原生 cancel，避免在 AI 审阅内连带退出外层。内容、模式或库上下文变化丢弃快照；界面状态不进入资料或 Agent 工具。相邻回归在 `researchDiagramViewport.test.ts`、`e2e/research-rich-content.spec.ts` 和 `e2e/ai-workspace.spec.ts`，操作见[绘图手册](wiki/14-diagrams.md#放大查看)。
 
@@ -170,7 +182,7 @@ AI 原位置逐项审阅：`AiInlineSuggestion` 在块／标签／属性附近�
 
 ## 应用设置页
 
-界面外壳颜色共用 `--mewiki-ui-*`，`ui-surfaces.css` 只覆盖工作区与设置、词典、地图、AI、导出面板的指定控件，不使用通配选择器改写正文、画布对象、审阅状态或导出成品。常规帮助使用 `UiInfo.tsx/.css`，沿用 `useFormulaPopover` 的原生顶层定位与关闭流程。设置页、词典和导出帮助的 Escape、外部关闭、焦点恢复、中英文和窄屏回归见 `e2e/ui-clarity.spec.ts`；重要费用、发送范围、校验及保存状态不可默认折叠。
+界面颜色统一定义在 `src/styles/appearance.css`，从 MeGit 色卡按语义映射，不引用其源码或运行时资源。`appearance.ts` 管理本机浏览器级“跟随系统／浅色／深色”偏好，通过根属性与系统媒体查询即时切换，修改在同源窗口同步，不进入资料库或备份。普通控件、正文、地图和 AI 审阅引用统一颜色；Mermaid 全局配置按次串行初始化，界面和出图互不串色。导出操作页面跟随主题，原生捕获在 `data-mewiki-paper` 内隔离界面色，模板、PDF 原页和用户已保存配色保持独立。相关验收见 `e2e/ui-clarity.spec.ts`、`e2e/document-surfaces.spec.ts`；帮助入口继续复用 `UiInfo.tsx`。
 
 `SettingsPage.tsx` 提供统一的应用内设置视图，URL 使用 `?page=settings&section=general` 等分类。`settingsNavigation.ts` 负责进入、返回和搜索；URL 保留资料库、宿主入口、嵌入参数及正文定位。浏览器历史导航继续固定当前窗口资料库。
 
@@ -383,11 +395,11 @@ Playwright 的异常传输会丢失自定义属性，渲染器必须显式返回
 
 维护入口为 [Agent 架构约定](ai/ARCHITECTURE.md)，用户操作见 [AI 工作区手册](wiki/22-ai-workspace.md)。`src/ai/tools.ts` 的单一注册表负责工具 schema、能力发现和执行；`readable.ts` 对已知正文做受限投影，不能使用包含备份 JSON 的序列化器向模型提供资料。`proposals.ts` 复用原生领域操作并验证基线，工作区只在用户点击后通过现有 controller 保存。
 
-同一笔记的旧文字与原生建议经 `proposalGroup.ts` 累积为整篇差异，预览与批准共用原始基线预检和顺序组合；中央顶部一次应用整页，修改附近及悬浮聊天均可逐项操作。统一 renderer 只显示一套可切换标签栏，手选保留在预览内，显式选择建议重新定位到具体页与块。无效果项由会话 v1 可选 `mergedIds` 标记，不生成空撤回记录。runner 正常工具交互最多 32 轮、40 次调用／20 项建议，预留一次无工具总结；相同读取缓存、重复改写去重与连续三轮无进展停止均不能省略权限校验。维护和回归见[整篇统一审阅计划](plans/2026-11-12-ai-note-review-unified.md)。
+同一笔记的旧文字与原生建议经 `proposalGroup.ts` 累积为整篇差异，预览与批准共用原始基线预检和顺序组合；中央顶部一次应用整页，修改附近及悬浮聊天均可逐项操作。统一 renderer 只显示一套可切换标签栏，手选保留在预览内，显式选择建议重新定位到具体页与块。无效果项由会话 v1 可选 `mergedIds` 标记，不生成空撤回记录。`limits.ts` 在执行器、传输和会话恢复间统一 64 轮、96 次调用的预算，模型一轮可用完整调用预算。每段最多 20 项建议和一次无工具总结。相同读取缓存、重复改写去重与连续三轮无进展停止均不能省略权限校验。维护和回归见[整篇统一审阅计划](plans/2026-11-12-ai-note-review-unified.md)。
 
 原生工具契约 v3 在 `nativeSchema.ts` 定义字段，`nativeTools.ts` 共用 schema、授权和完整读取检查，`nativeEdits.ts` / `nativeProposals.ts` 负责纯领域转换、基线与副作用。块清单保留容器及标签路径，`read_block` 定位具体子块；笔记正文、块清单和 `{metadata,theory}` 属性文档分别分页，连续读完后才允许整篇操作。中央 `AiNativeProposalReview` 默认用原生块与语义字段显示红删绿增，复杂结构完整到达后展示，字符串更新可通过共享权限校验逐步预览。新增内容类型与动作有穷尽检查，新增字段仍须主动维护投影、schema、领域转换、恢复和审阅。详见[原生操作计划](plans/2026-11-12-ai-native-editing.md)。
 
-AI 工作区使用独立悬浮面板，与大纲、反向链接及变量配方分别显示。移动、调整大小、收起与右侧标签切换保留草稿和运行任务；明确关闭才卸载中断。底栏或正文选区均可唤起，无原生大纲的视图也可使用。布局维护见[悬浮面板计划](plans/2026-11-13-ai-floating-panel.md)，测试覆盖正文操作、选区避让、窗口／键盘视口恢复、窄屏、任务生命周期和来源对照。
+AI 工作区使用独立悬浮面板，与大纲、反向链接及变量配方分别显示。移动、调整大小、隐藏面板与右侧标签切换保留草稿和运行任务。气泡隐藏后暂停中央跟随，任务结束时在气泡旁提醒；切库或卸载沿用原取消流程。底栏或正文选区均可唤起，无原生大纲的视图也可使用。布局维护见[悬浮面板计划](plans/2026-11-13-ai-floating-panel.md)，测试覆盖正文操作、选区避让、窗口／键盘视口恢复、窄屏、任务生命周期和来源对照。
 
 对话工作区采用固定底部输入区与独立历史滚动，模型 / 服务设置收在向上展开的 details 菜单，范围选择与发送 / 停止保持在底部。输入法确认不发送；回复期间保留下一条草稿；只在用户跟随最新消息时滚动。布局验收见[对话工作区计划](plans/2026-11-12-ai-chat-workspace.md)，不修改资料或会话版本。
 

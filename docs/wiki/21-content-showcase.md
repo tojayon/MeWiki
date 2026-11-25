@@ -288,6 +288,35 @@ $$
 }
 ```
 
+## 流程块
+
+左侧的“整理材料”与右侧的两个步骤并列，右栏内再上下摆放“复核依据”和“补充来源”。卡片里的说明可直接阅读，箭头表达提交、条件分支和返回。复制本篇后，可用卡片工具继续分割、交换位置或改写步骤正文。
+
+```mewiki-block
+{
+  "id": "manual-showcase:flow",
+  "type": "flow",
+  "title": "研究材料复核",
+  "layout": [
+    {"direction": "columns"},
+    {"stepId": "collect"},
+    {"direction": "rows"},
+    {"stepId": "review"},
+    {"stepId": "supplement"}
+  ],
+  "steps": [
+    {"id": "collect", "title": "整理材料", "text": "记录数据的**来源、版本和适用条件**。\n\n- 保存原始记录。\n- 标记待核对的假设。"},
+    {"id": "review", "title": "复核依据", "text": "检查 $y=ax+b$ 的参数是否来自同一批数据。依据齐全时，记录结论及其适用范围。"},
+    {"id": "supplement", "title": "补充来源", "text": "把缺失的出处或补充实验写入记录，随后重新提交复核。"}
+  ],
+  "edges": [
+    {"id": "submit", "source": "collect", "sourcePort": "right", "target": "review", "targetPort": "left", "label": "提交复核"},
+    {"id": "missing", "source": "review", "sourcePort": "bottom", "target": "supplement", "targetPort": "top", "label": "缺少来源"},
+    {"id": "resubmit", "source": "supplement", "sourcePort": "left", "target": "review", "targetPort": "bottom", "label": "补充完成"}
+  ]
+}
+```
+
 ## 流程图
 
 Mermaid 源码会转换为图形。点击下方流程图或工具栏的放大图标，可在独立矢量画布中用滚轮缩放、拖动平移；点击“适应画布”返回全图，按 Esc 关闭。下面的流程仅由本地文字和图形组成，可以在副本的编辑模式查看或修改源码。

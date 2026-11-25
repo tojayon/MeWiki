@@ -359,6 +359,8 @@ function blockText(block: ResearchNotebookBlock): string {
       return block.text;
     case "list":
       return block.items.join("\n");
+    case "flow":
+      return block.steps.map(step => step.text).join("\n\n");
     case "evidence":
       return block.note ?? "";
     default:

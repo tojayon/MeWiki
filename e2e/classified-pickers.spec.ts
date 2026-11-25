@@ -160,6 +160,10 @@ test('uses classified note and symbol tables for inline insertion with visible-r
   await picker.screenshot({ path: info.outputPath('classified-inline-note.png') });
   await picker.getByRole('button', { name: '收起标签 控制', exact: true }).click();
   await editor.press('ArrowDown');
+  const keyboardTarget = picker.locator('[data-keyboard-target]');
+  await expect(keyboardTarget).toHaveCount(1);
+  await expect(keyboardTarget).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  expect(await keyboardTarget.evaluate(node => getComputedStyle(node, '::before').content)).toBe('""');
   await editor.press('Enter');
   await expectEditorSource(editor, /#research-note\/source/);
   await editor.fill('$');
@@ -202,8 +206,15 @@ test('allows multiple map members through the shared classified table', async ({
   const dialog = page.getByRole('dialog', { name: '新建地图', exact: true });
   await dialog.getByLabel('地图名称', { exact: true }).fill('分类选择测试');
   await expect(dialog.locator('.research-note-tree')).toBeVisible();
-  await dialog.getByRole('option', { name: '状态理论', exact: true }).first().click();
-  for (const option of await dialog.getByRole('option', { name: '状态理论', exact: true }).all()) await expect(option).toHaveAttribute('aria-selected', 'true');
+  const options = dialog.getByRole('option', { name: '状态理论', exact: true });
+  await options.first().hover();
+  await expect(options.first()).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await options.first().click();
+  for (const option of await options.all()) {
+    await expect(option).toHaveAttribute('aria-selected', 'true');
+    await expect(option).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    expect(await option.evaluate(node => getComputedStyle(node, '::before').content)).toBe('""');
+  }
   await dialog.getByRole('option', { name: '输入理论', exact: true }).click();
   await dialog.getByRole('button', { name: '保存地图文档', exact: true }).click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mewiki:research-notebook')!).theoryMaps.documents.find((item: { title: string }) => item.title === '分类选择测试')?.noteIds)).toEqual(['source', 'other']);

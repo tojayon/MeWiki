@@ -8,6 +8,8 @@
     "start": "vite preview --host 127.0.0.1 --port 5280 --strictPort",
     "dev": "vite --host 127.0.0.1 --port 5280 --strictPort",
     "build": "tsc -b && vite build",
+    "desktop:prepare": "node scripts/prepare-desktop.mjs",
+    "desktop:build": "tauri build --target x86_64-pc-windows-msvc --bundles nsis --ci",
     "lint": "oxlint",
     "preview": "vite preview --host 127.0.0.1 --port 5280 --strictPort",
     "test": "vitest run",
@@ -65,6 +67,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",
+    "@tauri-apps/cli": "2.12.6",
     "@types/katex": "^0.16.8",
     "@types/mdast": "^4.0.4",
     "@types/node": "^24.13.3",

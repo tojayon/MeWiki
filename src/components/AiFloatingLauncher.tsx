@@ -1,14 +1,26 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+import { Check, CircleAlert, LoaderCircle } from 'lucide-react';
+import type { AiSession } from '../ai/session.ts';
 import { t } from '../i18n/locale.ts';
 import { useLocale } from '../i18n/react.ts';
 import { aiFloatingBounds, placeAiLauncher, readAiLauncherPosition, snapAiLauncher, type AiPanelFrame } from './aiFloatingPanelLayout.ts';
 import './AiFloatingLauncher.css';
 import AiMascot from './AiMascot.tsx';
 
-export default function AiFloatingLauncher({ libraryId, expanded, disabled, hidden, buttonRef, onToggle }: {
-  libraryId: string; expanded: boolean; disabled?: boolean; hidden?: boolean; buttonRef: RefObject<HTMLButtonElement | null>; onToggle: () => void;
+export default function AiFloatingLauncher({ libraryId, expanded, taskStatus, disabled, hidden, buttonRef, onToggle }: {
+  libraryId: string; expanded: boolean; taskStatus: AiSession['status']; disabled?: boolean; hidden?: boolean; buttonRef: RefObject<HTMLButtonElement | null>; onToggle: () => void;
 }) {
   useLocale();
+  const feedbackId = useId();
+  const [notification, setNotification] = useState({ status: taskStatus, unread: false });
+  if (notification.status !== taskStatus || (expanded && notification.unread)) {
+    setNotification({ status: taskStatus, unread: !expanded && notification.status === 'running' });
+  }
+  const outcome = notification.unread && (taskStatus === 'complete' || taskStatus === 'partial' || taskStatus === 'error') ? taskStatus : undefined;
+  const running = taskStatus === 'running';
+  const feedback = running ? t('AI 正在工作') : outcome === 'complete' ? t('AI 已完成')
+    : outcome === 'partial' ? t('AI 部分完成') : outcome === 'error' ? t('AI 任务失败') : '';
+  const toggleHint = t('显示或隐藏 AI。拖动或使用方向键移动入口');
   const key = `mewiki:library:${encodeURIComponent(libraryId)}:ai-launcher:v1`;
   const [position, setPosition] = useState(() => {
     try { return readAiLauncherPosition(JSON.parse(localStorage.getItem(key) ?? 'null')) ?? { edge: 'right' as const, ratio: .72 }; }
@@ -83,8 +95,14 @@ export default function AiFloatingLauncher({ libraryId, expanded, disabled, hidd
       : snapAiLauncher({ ...frame.current, y: frame.current.y + (event.key === 'ArrowUp' ? -1 : 1) * (event.shiftKey ? 40 : 10) }, aiFloatingBounds(event.currentTarget));
     setPosition(next);
   };
-  return <button ref={buttonRef} type="button" className="mewiki-ai-launcher" data-testid="mewiki-ai-launcher" data-edge={position.edge} aria-label={t('AI 工作区')} hidden={hidden}
-    title={t('打开或关闭 AI；拖动或使用方向键移动入口')} aria-haspopup="dialog" aria-expanded={expanded} aria-controls={expanded ? 'mewiki-ai-floating-panel' : undefined} disabled={disabled}
+  return <><button ref={buttonRef} type="button" className="mewiki-ai-launcher" data-testid="mewiki-ai-launcher" data-edge={position.edge} aria-label={t('AI 工作区')} hidden={hidden}
+    title={feedback || toggleHint} aria-describedby={feedback ? feedbackId : undefined} aria-haspopup="dialog" aria-expanded={expanded} aria-controls={expanded ? 'mewiki-ai-floating-panel' : undefined} disabled={disabled}
     onPointerDown={start} onPointerMove={move} onPointerUp={event => end(event)} onPointerCancel={event => end(event, true)} onLostPointerCapture={event => end(event, true)}
-    onKeyDown={keyboard} onClick={event => { if (event.detail && suppressClick.current) { suppressClick.current = false; return; } onToggle(); }}><AiMascot size={40} /></button>;
+    onKeyDown={keyboard} onClick={event => { if (event.detail && suppressClick.current) { suppressClick.current = false; return; } onToggle(); }}>
+    <AiMascot size={40} />
+    {running && <span className="mewiki-ai-launcher-working" aria-hidden="true"><LoaderCircle size={12} /></span>}
+    {outcome && <span className="mewiki-ai-launcher-result" data-outcome={outcome} aria-hidden="true">
+      {outcome === 'complete' ? <Check size={14} /> : <CircleAlert size={14} />}{feedback}
+    </span>}
+  </button><span id={feedbackId} className="visually-hidden" role="status">{hidden ? '' : feedback}</span></>;
 }

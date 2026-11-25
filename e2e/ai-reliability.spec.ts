@@ -136,21 +136,26 @@ test('continues a budget-limited task after refresh, retains the draft and sugge
     const request = route.request().postDataJSON(); const current = turn++;
     let message: AiMessage;
     if (stage) message = stage++ === 1 ? { role: 'assistant', content: '', toolCalls: [tool('propose_note', replacement), tool('propose_note', { operation: 'replace-text', noteId, blockId: 'manual', content: '剩余的第二项建议。' })] } : { role: 'assistant', content: '剩余任务已完成。' };
-    else message = !request.tools?.length ? { role: 'assistant', content: '已完成第一项，还需整理第二项。' }
-      : { role: 'assistant', content: '', toolCalls: [current === 0 ? tool('read_note', { noteId }) : current === 1 ? tool('propose_note', replacement) : tool('list_notes', { query: `读取${current}` })] };
+    else if (!request.tools?.length) message = { role: 'assistant', content: '已完成第一项，还需整理第二项。' };
+    else {
+      const firstSteps = current === 0 ? [tool('read_note', { noteId }), tool('propose_note', replacement)] : [];
+      const searches = Array.from({ length: 48 - firstSteps.length }, (_, index) => tool('list_notes', { query: `读取${current}-${index}` }));
+      message = { role: 'assistant', content: '', toolCalls: [...firstSteps, ...searches] };
+    }
     return route.fulfill({ contentType: 'application/x-ndjson', body: done(message) });
   });
   const input = ai.getByLabel('任务要求', { exact: true });
   await input.fill('逐段整理这篇笔记'); await ai.getByRole('button', { name: '发送消息', exact: true }).click();
   const resume = ai.getByRole('button', { name: '继续剩余任务', exact: true }); await expect(resume).toBeVisible();
-  expect(turn).toBe(33); expect((await savedSession(page)).status).toBe('partial');
+  expect(turn).toBe(3); expect((await savedSession(page)).status).toBe('partial');
   await input.fill('下一问尚未发送'); await page.reload(); await expect(resume).toBeVisible();
+  expect((await savedSession(page)).history.at(-1)?.activity?.steps).toHaveLength(96);
   await page.screenshot({ path: info.outputPath('partial-task-resume.png') });
   stage = 1; await resume.click(); await expect(ai.getByText('剩余任务已完成。', { exact: true })).toBeVisible();
   const session = await savedSession(page); expect(session.status).toBe('complete'); expect(session.checkpoint).toBeUndefined();
   expect(session.proposals).toHaveLength(2); expect(session.history.filter(message => message.role === 'user')).toHaveLength(1);
   expect(session.history.filter(message => message.role === 'assistant').map(message => message.activity?.proposalIds.length)).toEqual([1, 1]);
-  expect(session.usageHistory).toHaveLength(2); expect(session.usageHistory!.map(item => item.inputTokens)).toEqual([66, 4]);
+  expect(session.usageHistory).toHaveLength(2); expect(session.usageHistory!.map(item => item.inputTokens)).toEqual([6, 4]);
   await expect(input).toHaveValue('下一问尚未发送'); expect((await savedNote(page)).blocks[0].text).toBe('保留。重复词。中间。重复词。结尾。');
 });
 

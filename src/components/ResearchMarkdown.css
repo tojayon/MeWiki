@@ -3,7 +3,7 @@
 .research-heading-number { color: inherit; font-variant-numeric: tabular-nums; }
 .research-markdown [data-outline-id] { scroll-margin-block: 12px; outline: none; }
 .research-markdown [data-outline-id] { border-radius: 4px; }
-.research-markdown a:hover { color: #0b3599; }
+.research-markdown a:hover { color: var(--mewiki-ui-secondary); }
 /* Inline references also render in read-only lists without a Markdown wrapper. */
 :root :is(.research-dictionary-term-reference, .research-dictionary-symbol-reference) {
   display: inline;
@@ -20,15 +20,15 @@
   cursor: default;
 }
 :root :is(.research-dictionary-term-reference, .research-dictionary-symbol-reference):is(:hover, :focus-visible) { cursor: help; }
-:root .research-dictionary-term-reference:is(:hover, :focus-visible) { color: #1547c0; text-decoration: underline dotted; text-underline-offset: 3px; }
+:root .research-dictionary-term-reference:is(:hover, :focus-visible) { color: var(--mewiki-ui-accent); text-decoration: underline dotted; text-underline-offset: 3px; }
 :root .research-dictionary-term-reference { white-space: normal; overflow-wrap: anywhere; word-break: normal; box-decoration-break: slice; -webkit-box-decoration-break: slice; }
 :root .research-dictionary-symbol-reference:is(:hover, :focus-visible) { text-decoration: underline dashed; text-underline-offset: 3px; }
-.research-dictionary-term-reference.is-missing, .research-dictionary-symbol-reference.is-missing { color: #9a5a22; text-decoration: underline wavy; text-decoration-thickness: 1px; }
-.research-code-toolbar { display: flex; min-height: 27px; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid #30363d; padding: 1px 6px 1px 10px; font-size: calc(var(--mewiki-interface-unit, 1px) * 11); line-height: 1.4; }
+.research-dictionary-term-reference.is-missing, .research-dictionary-symbol-reference.is-missing { color: var(--mewiki-ui-warning); text-decoration: underline wavy; text-decoration-thickness: 1px; }
+.research-code-toolbar { display: flex; min-height: 27px; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--mewiki-ui-muted); padding: 1px 6px 1px 10px; font-size: calc(var(--mewiki-interface-unit, 1px) * 11); line-height: 1.4; }
 .research-code-toolbar > span { display: inline-flex; align-items: center; gap: 7px; }
-.research-code-toolbar > span > svg { color: #7ee787; }
-:root .research-markdown .research-code-copy[data-ui="icon-action"][aria-label] { --action-size: 22px; --action-ink: #9da7b3; --action-accent: #fff; --action-hover: #30363d; }
-.research-markdown-image-placeholder { display: inline-block; padding-block: 6px; color: #52627a; font-size: calc(var(--mewiki-document-unit, 1px) * 13); }
+.research-code-toolbar > span > svg { color: var(--mewiki-ui-success); }
+:root .research-markdown .research-code-copy[data-ui="icon-action"][aria-label] { --action-size: 22px; --action-ink: var(--mewiki-ui-muted); --action-accent: var(--mewiki-ui-ink); --action-hover: var(--mewiki-ui-accent); }
+.research-markdown-image-placeholder { display: inline-block; padding-block: 6px; color: var(--mewiki-ui-placeholder); font-size: calc(var(--mewiki-document-unit, 1px) * 13); }
 .research-note-block .research-markdown[data-plain-text="true"] { min-height: 1lh; white-space: pre-wrap; }
 .research-note-block .research-markdown[data-plain-text="true"] > p { margin: 0; white-space: inherit; }
 .research-note-block .research-markdown[data-plain-text="true"] > p::after { content: "\200b"; }

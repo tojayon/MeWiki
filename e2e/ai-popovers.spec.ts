@@ -62,6 +62,8 @@ for (const english of [false, true]) for (const viewport of [{ width: 1440, heig
 });
 
 for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 320 }]) test(`anchors editor panels with a local backdrop and retains drafts at ${viewport.width}px`, async ({ page }, info) => {
+  const dark = viewport.width === 390;
+  await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' });
   await page.setViewportSize(viewport); const ai = await setup(page);
   const prompt = ai.getByLabel('任务要求', { exact: true }); await prompt.fill('保留聊天草稿');
   for (const [name, selector, field] of [
@@ -71,7 +73,7 @@ for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 320 
     const trigger = ai.getByRole('button', { name, exact: true }); await trigger.click();
     const panel = ai.locator(selector), backdrop = ai.locator('.mewiki-ai-popover-backdrop');
     await expectAnchored(panel, trigger, ai); await expect(backdrop).toBeVisible();
-    await expect(panel).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(panel).toHaveCSS('background-color', dark ? 'rgb(29, 32, 36)' : 'rgb(255, 255, 255)');
     await expect(panel.locator('header')).toHaveCSS('background-color', 'rgb(36, 40, 46)');
     await panel.getByLabel(field, { exact: true }).fill('编辑草稿保留');
     const cover = (await backdrop.boundingBox())!, bounds = (await ai.boundingBox())!;

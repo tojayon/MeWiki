@@ -9,7 +9,9 @@ import { browserMediaStore } from "../state/researchMediaStorage.ts";
 import { refreshResearchMediaAsset, useResearchMediaSource } from "./useResearchMediaSource.ts";
 import "./ResearchDatasetBlock.css";
 
-const colors = ["#1547c0", "#d1522a", "#398356", "#8a4fa0", "#b17a15", "#227b90", "#bf4669", "#606c2f", "#685aaa", "#7b503a"];
+const seriesRoles = ['graph-0', 'graph-1', 'graph-2', 'warning', 'danger', 'info', 'secondary'] as const;
+const paperChart = { surface: '#ffffff', ink: '#24282e', secondary: '#495569', border: '#d9e1eb', 'field-border': '#b3c2d8', 'graph-0': '#01357c', 'graph-1': '#0076aa', 'graph-2': '#4a7411', warning: '#865710', danger: '#b6354b', info: '#005d86' };
+const chartColor = (role: keyof typeof paperChart) => `var(--mewiki-ui-${role}, ${paperChart[role]})`;
 const PAGE_ROWS = 20;
 const formatNumber = (value: number) => value !== 0 && (Math.abs(value) >= 1_000_000 || Math.abs(value) < 0.001) ? value.toExponential(2) : Number(value.toPrecision(4)).toString();
 const sourceKey = (block: DatasetBlock) => JSON.stringify(block.source ?? null);
@@ -89,15 +91,15 @@ function DatasetChartView({ block, svgRef }: { block: DatasetBlock; svgRef: Reac
   const pointPath = (x: number, y: number) => `M${(x - 2).toFixed(2)},${y.toFixed(2)}a2,2 0 1,0 4,0a2,2 0 1,0 -4,0`;
   const labelX = (value: number) => numericX ? formatNumber(value) : block.rows[Math.max(0, Math.min(block.rows.length - 1, Math.round(value)))]?.[chart.x] ?? "";
   return <>
-    <div className="research-dataset-chart-scroll"><svg ref={svgRef} viewBox={`0 0 ${width} ${height}`} className="research-dataset-chart" role="img" aria-label={t("数据图表")} xmlns="http://www.w3.org/2000/svg" style={{ background: "#ffffff", color: "#152944", fontFamily: "Arial, 'Microsoft YaHei', sans-serif", fontSize: 12 }}>
+    <div className="research-dataset-chart-scroll"><svg ref={svgRef} viewBox={`0 0 ${width} ${height}`} className="research-dataset-chart" role="img" aria-label={t("数据图表")} xmlns="http://www.w3.org/2000/svg" style={{ background: chartColor("surface"), color: chartColor("ink"), fontFamily: "Arial, 'Microsoft YaHei', sans-serif", fontSize: 12 }}>
       <title>{block.title || t("数据图表")}</title>
-      <rect width={width} height={height} fill="#fff" />
-      {series.map((item, index) => <g key={item.column}><line x1={left + index % 3 * 220} x2={left + index % 3 * 220 + 18} y1={16 + Math.floor(index / 3) * 19} y2={16 + Math.floor(index / 3) * 19} stroke={colors[index % colors.length]} strokeWidth={3} /><text x={left + index % 3 * 220 + 24} y={20 + Math.floor(index / 3) * 19} fill="#152944">{item.label.slice(0, 22)}<title>{item.label}</title></text></g>)}
-      {ys.ticks.map((tick, index) => <g key={`y${index}`}><line x1={left} x2={right} y1={tick.at} y2={tick.at} stroke="#dde5ef" /><text x={left - 8} y={tick.at + 4} textAnchor="end" fill="#4a5d74">{formatNumber(tick.value)}</text></g>)}
-      {xs.ticks.map((tick, index) => <g key={`x${index}`}><line x1={tick.at} x2={tick.at} y1={top} y2={bottom} stroke="#eef2f7" /><text x={tick.at} y={bottom + 21} textAnchor="middle" fill="#4a5d74">{labelX(tick.value).slice(0, 14)}<title>{labelX(tick.value)}</title></text></g>)}
-      <path d={`M${left},${top}V${bottom}H${right}`} fill="none" stroke="#526780" />
+      <rect width={width} height={height} fill={chartColor("surface")} />
+      {series.map((item, index) => <g key={item.column}><line x1={left + index % 3 * 220} x2={left + index % 3 * 220 + 18} y1={16 + Math.floor(index / 3) * 19} y2={16 + Math.floor(index / 3) * 19} stroke={chartColor(seriesRoles[index % seriesRoles.length])} strokeWidth={3} /><text x={left + index % 3 * 220 + 24} y={20 + Math.floor(index / 3) * 19} fill={chartColor("ink")}>{item.label.slice(0, 22)}<title>{item.label}</title></text></g>)}
+      {ys.ticks.map((tick, index) => <g key={`y${index}`}><line x1={left} x2={right} y1={tick.at} y2={tick.at} stroke={chartColor("field-border")} /><text x={left - 8} y={tick.at + 4} textAnchor="end" fill={chartColor("secondary")}>{formatNumber(tick.value)}</text></g>)}
+      {xs.ticks.map((tick, index) => <g key={`x${index}`}><line x1={tick.at} x2={tick.at} y1={top} y2={bottom} stroke={chartColor("border")} /><text x={tick.at} y={bottom + 21} textAnchor="middle" fill={chartColor("secondary")}>{labelX(tick.value).slice(0, 14)}<title>{labelX(tick.value)}</title></text></g>)}
+      <path d={`M${left},${top}V${bottom}H${right}`} fill="none" stroke={chartColor("secondary")} />
       {series.map((item, index) => {
-        const color = colors[index % colors.length];
+        const color = chartColor(seriesRoles[index % seriesRoles.length]);
         let previousRow = -2;
         const path = item.points.map(point => {
           const x = xs.at(point.x), y = ys.at(point.y);
@@ -113,7 +115,7 @@ function DatasetChartView({ block, svgRef }: { block: DatasetBlock; svgRef: Reac
         }).join("");
         return <g key={item.column}><path data-dataset-series={item.column} d={path} fill={chart.kind === "line" ? "none" : color} stroke={chart.kind === "line" ? color : "none"} strokeWidth={2}><title>{item.label} · {item.points.length.toLocaleString()}  {t("个点")}</title></path>{chart.kind === "line" && <path d={item.points.map(point => pointPath(xs.at(point.x), ys.at(point.y))).join("")} fill={color} />}</g>;
       })}
-      <text x={(left + right) / 2} y={height - 12} textAnchor="middle" fill="#152944">{block.columns[chart.x].slice(0, 50)}<title>{block.columns[chart.x]}</title></text>
+      <text x={(left + right) / 2} y={height - 12} textAnchor="middle" fill={chartColor("ink")}>{block.columns[chart.x].slice(0, 50)}<title>{block.columns[chart.x]}</title></text>
     </svg></div>
     {skipped > 0 && <p className="research-dataset-status" role="status">{t("已跳过")} {skipped.toLocaleString()}  {t("个空值或非数值项；折线在缺失处断开。")}</p>}
   </>;

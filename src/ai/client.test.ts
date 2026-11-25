@@ -69,8 +69,22 @@ describe('AI streaming client', () => {
     const updates: unknown[] = [];
     await completeAi(request, { onTool: value => updates.push(value) });
     expect(updates).toEqual([update, { ...update, reset: true }, update]);
-    vi.stubGlobal('fetch', async () => response(Array.from({ length: 21 }, (_, index) => ({ ...update, key: String(index), arguments: '' }))));
-    await expect(completeAi(request)).rejects.toThrow(/长度/);
+  });
+  it('accepts streamed tool calls up to the task budget', async () => {
+    const toolCalls = Array.from({ length: 97 }, (_, index) => ({ id: `batch-${index}`, name: 'list_notes', arguments: '{}' }));
+    const response = (count: number) => {
+      const batch = toolCalls.slice(0, count);
+      const events = batch.map(({ id: key, ...call }) => ({ type: 'tool', update: { key, ...call } }));
+      const done = { type: 'done', result: { message: { role: 'assistant', content: '', toolCalls: batch }, usage: { inputTokens: 1, outputTokens: 1 } } };
+      return new Response([...events, done].map(event => JSON.stringify(event)).join('\n'));
+    };
+    vi.stubGlobal('fetch', async () => response(96));
+    const onTool = vi.fn();
+    const request = { providerId: 'a', messages: [] };
+    expect((await completeAi(request, { onTool })).message.toolCalls).toEqual(toolCalls.slice(0, 96));
+    expect(onTool).toHaveBeenCalledTimes(96);
+    vi.stubGlobal('fetch', async () => response(97));
+    await expect(completeAi(request)).rejects.toThrow('AI 一次返回的工具调用过多。');
   });
   it('decodes split UTF-8 NDJSON and requires an explicit completed result', async () => {
     const encoded = new TextEncoder().encode('{"type":"text","text":"中文"}\n{"type":"done","result":{"message":{"role":"assistant","content":"中文"},"usage":{"inputTokens":3,"outputTokens":2}}}\n');

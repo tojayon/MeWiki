@@ -2,11 +2,31 @@
   --research-right-column: 44px;
   --research-right-ribbon: 44px;
 }
+.research-notebook-mode-tabs,
+.research-sidebar-ribbon,
+.research-sidebar-navigation,
+.research-note-outline > header,
+.mewiki-ai-floating-panel[data-placement=right] > .mewiki-ai-floating-toolbar {
+  background: var(--mewiki-ui-surface);
+  color: var(--mewiki-ui-ink);
+}
+.research-sidebar-navigation { display: contents; }
+.research-notebook-layout.is-sidebar-collapsed > .research-sidebar-navigation {
+  display: flex;
+  z-index: 8;
+  grid-column: 1;
+  grid-row: 1 / -1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  box-shadow: 1px 0 0 var(--mewiki-ui-field-border);
+}
 :root .research-notebook-layout .research-sidebar-ribbon {
   display: flex;
   z-index: 8;
   box-sizing: border-box;
-  grid-column: 1;
   grid-row: 1 / -1;
   flex-direction: column;
   align-items: center;
@@ -14,53 +34,79 @@
   min-width: 0;
   min-height: 0;
   width: 44px;
-  padding: 4px 0;
+  padding-block: 4px;
+  padding-inline: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: 0;
-  border-right: 1px solid var(--mewiki-ui-border, #d3ddea);
-  background: var(--mewiki-ui-surface-muted, #f7f9fc);
+  scrollbar-width: none;
+}
+:root .research-sidebar-navigation > .research-sidebar-ribbon {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+.is-sidebar-collapsed .research-sidebar-navigation > .research-sidebar-footer {
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 4px;
+  margin-block-start: auto;
+  padding: 0 0 4px;
+}
+.is-sidebar-collapsed .research-sidebar-account-slot {
+  display: flex;
+  order: 1;
+  flex: 0 0 auto;
+  min-width: 0;
+  align-self: center;
 }
 :root .research-notebook-layout .research-sidebar-ribbon.is-right {
   grid-column: 3;
-  border-right: 0;
-  border-left: 1px solid var(--mewiki-ui-border, #d3ddea);
+  box-shadow: -1px 0 0 var(--mewiki-ui-field-border);
 }
 :root .research-sidebar-panel-toggle[data-ui=icon-action][aria-label] {
   --action-size: 28px;
-  --action-ink: #172033;
-  --action-accent: #172033;
-  --action-hover: #e9edf2;
   flex: 0 0 28px;
   align-self: center;
   border: 0;
   border-radius: 4px;
   padding: 0;
 }
+:root :is(.research-sidebar-panel-toggle, .mewiki-ai-floating-panel[data-placement=right] .mewiki-ai-dock-toggle)[data-ui=icon-action][aria-label] {
+  --action-ink: inherit;
+  --action-accent: inherit;
+  --action-hover: transparent;
+  transition: none;
+}
+:root :is(.research-sidebar-panel-toggle, .mewiki-ai-floating-panel[data-placement=right] .mewiki-ai-dock-toggle)[data-ui=icon-action][aria-label]:active:not(:disabled) {
+  filter: none;
+}
 .research-note-outline > header > .research-outline-tabs { flex: 1 1 auto; }
-:root .research-sidebar-ribbon > .research-sidebar-panel-toggle[data-ui=icon-action][aria-label] { --action-size: 36px; flex-basis: 36px; }
-:root .research-notebook-layout .research-sidebar-ribbon > button {
-  display: inline-flex;
-  flex: 0 0 36px;
+:root .research-sidebar-footer > .research-sidebar-panel-toggle[data-ui=icon-action][aria-label] { margin-inline-start: auto; }
+:root .is-sidebar-collapsed .research-sidebar-footer > .research-sidebar-panel-toggle[data-ui=icon-action][aria-label] {
+  align-self: flex-end;
+  margin-inline-end: 4px;
+}
+:root .research-sidebar-ribbon.is-right > .research-sidebar-panel-toggle[data-ui=icon-action][aria-label] {
+  align-self: flex-start;
+  margin-block-start: auto;
+  margin-inline-start: 4px;
+}
+.research-right-sidebar-footer {
+  display: flex;
+  box-sizing: border-box;
+  flex: 0 0 42px;
+  min-width: 0;
   align-items: center;
-  justify-content: center;
+  gap: 8px;
+  padding-inline: 4px 8px;
+  background: var(--mewiki-ui-surface);
+  color: var(--mewiki-ui-ink);
+  font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
+}
+.research-right-sidebar-footer > span { min-width: 0; color: var(--mewiki-ui-muted); }
+.research-right-sidebar-footer:not(:has(.research-sidebar-panel-toggle)) { padding-inline-start: 12px; }
+:root .research-sidebar-ribbon > button[role=tab] {
+  flex: 0 0 36px;
   width: 36px;
-  height: 36px;
-  min-height: 36px;
-  border: 0;
-  border-radius: 4px;
-  padding: 0;
-  background: transparent;
-  color: var(--mewiki-ui-muted, #52627a);
-  cursor: pointer;
-}
-:root .research-notebook-layout .research-sidebar-ribbon > button:hover {
-  background: var(--mewiki-ui-hover, #e9edf2);
-  color: var(--mewiki-ui-ink, #172033);
-}
-:root .research-notebook-layout .research-sidebar-ribbon > button[aria-expanded=true] {
-  background: var(--mewiki-ui-selected, #eaf0ff);
-  color: var(--mewiki-ui-accent, #1547c0);
 }
 .research-notebook-layout[data-left-peek] :is(.research-notebook-sidebar, .research-dictionary-sidebar),
 .research-notebook-layout[data-right-peek] :is(.research-note-outline, .mewiki-ai-floating-panel[data-placement=right]) {
@@ -71,33 +117,18 @@
   box-sizing: border-box;
   top: 0;
   min-width: 0;
-  border: 1px solid var(--mewiki-ui-border, #d3ddea);
-  border-radius: 4px;
-  box-shadow: 0 4px 18px #1720331c;
+  box-shadow: 0 4px 18px var(--mewiki-ui-shadow);
 }
 .research-notebook-layout.is-sidebar-collapsed[data-left-peek] :is(.research-notebook-sidebar, .research-dictionary-sidebar) {
   display: flex;
   left: 44px;
   right: auto;
-  bottom: 42px;
-  width: min(var(--research-sidebar-preferred-width, 300px), calc(100% - 44px - var(--research-right-ribbon, 0px)));
-  border-bottom: 0;
-  border-radius: 4px 4px 0 0;
-}
-.research-notebook-layout.is-sidebar-collapsed[data-left-peek] .research-sidebar-footer {
-  position: absolute;
-  display: flex;
-  z-index: 7;
-  grid-column: 1 / -1;
-  grid-row: 1 / -1;
-  box-sizing: border-box;
-  left: 44px;
   bottom: 0;
+  border-right: 1px solid var(--mewiki-ui-field-border);
   width: min(var(--research-sidebar-preferred-width, 300px), calc(100% - 44px - var(--research-right-ribbon, 0px)));
-  height: 42px;
-  border: 1px solid var(--mewiki-ui-border, #d3ddea);
-  border-radius: 0 0 4px 4px;
-  box-shadow: 0 8px 18px #17203314;
+}
+:root .research-notebook-layout > :is(.research-note-outline, .mewiki-ai-floating-panel[data-placement=right]) {
+  border-left: 1px solid var(--mewiki-ui-field-border);
 }
 .research-notebook-layout[data-right-peek] :is(.research-note-outline, .mewiki-ai-floating-panel[data-placement=right]) {
   left: auto;
@@ -109,4 +140,62 @@
 .research-sidebar-footer [data-ui=icon-action] { flex: 0 0 28px; --action-size: 28px; }
 @container research-notebook (max-width: 719px) {
   .research-sidebar-footer { gap: 2px; padding-inline: 4px; }
+}
+.research-sidebar-footer[aria-orientation=horizontal] { container: research-sidebar-footer / inline-size; }
+@container research-sidebar-footer (max-width: 220px) {
+  .research-sidebar-account-slot { flex-basis: 0; min-width: 0; }
+  :root :is(.research-sidebar-footer, .research-sidebar-account-slot) > button[data-ui=icon-action][aria-label] {
+    --action-size: min(28px, calc((100cqi - 12px) / 7));
+    flex-basis: var(--action-size);
+  }
+}
+
+:is(
+  .research-notebook-sidebar > :is(nav, .research-classified-list),
+  .research-dictionary-sidebar .research-classified-list,
+  .research-note-outline > nav,
+  .research-symbol-backlinks-content,
+  .research-outline-recipe-panel :is(.recipe-panel-body, .recipe-tree-viewport),
+  .mewiki-ai-floating-panel[data-placement=right] :is(.mewiki-ai-history, .mewiki-ai-task-form, .mewiki-ai-task-form textarea, .mewiki-ai-composer-content, .mewiki-ai-object-context, .mewiki-ai-material-list)
+) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--mewiki-ui-scrollbar) transparent;
+  scrollbar-gutter: stable;
+}
+
+:is(.research-notebook-sidebar > .research-classified-list, .research-dictionary-sidebar .research-classified-list) {
+  padding-inline-end: 4px;
+  padding-block-end: 6px;
+}
+
+:is(.theory-document-sidebar > nav, .research-note-outline > nav, .research-symbol-backlinks-content) {
+  overflow-x: hidden;
+  padding-inline-end: 8px;
+}
+
+.mewiki-ai-floating-panel[data-placement=right] .mewiki-ai-history { padding-inline-end: 6px; }
+
+:is(
+  .research-outline-tabs,
+  .research-dictionary-sidebar .research-symbol-entry-formula,
+  .research-symbol-backlink-result,
+  .research-outline-recipe-panel :is(.recipe-variable-math, .recipe-equation > div),
+  .mewiki-ai-floating-panel[data-placement=right] .mewiki-ai-sources > div
+) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--mewiki-ui-scrollbar) transparent;
+}
+
+:is(.research-outline-tabs, .research-symbol-backlink-result) { overflow-y: hidden; }
+:is(.research-dictionary-sidebar .research-symbol-entry-formula, .research-symbol-backlink-result) { padding-block-end: 5px; }
+
+:is(.research-notebook-sidebar, .research-dictionary-sidebar) .research-classified-list .research-note-tree {
+  min-width: calc((var(--research-note-tree-depth) - 1) * var(--research-tag-vertical-width) + var(--research-tag-horizontal-width) + 64px);
+}
+
+@container research-tag-tree (max-width: 220px) {
+  :is(.research-notebook-sidebar, .research-dictionary-sidebar) .research-classified-list .research-note-tree {
+    --research-tag-vertical-width: clamp(22px, 8cqi, 48px);
+    --research-tag-horizontal-width: clamp(58px, 23cqi, 156px);
+  }
 }

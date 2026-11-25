@@ -44,7 +44,7 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
     element.scrollIntoView({ block: "center", inline: "nearest" });
     // A restored location must not steal focus from the saved active pane.
     if (target) element.focus({ preventScroll: true });
-    const animation = element.animate([{ backgroundColor: "#dce9ff" }, { backgroundColor: "#dce9ff", offset: 0.8 }, { backgroundColor: "transparent" }], { duration: 1500 });
+    const animation = element.animate([{ backgroundColor: "var(--mewiki-ui-info-soft)" }, { backgroundColor: "var(--mewiki-ui-info-soft)", offset: 0.8 }, { backgroundColor: "transparent" }], { duration: 1500 });
     return () => animation.cancel();
   }, [effectiveTarget, note.id, target]);
   const render = (block: ResearchNotebookBlock): ReactNode => <section key={block.id} className={`research-note-block is-${block.type}`} data-block-id={block.id} tabIndex={-1}>

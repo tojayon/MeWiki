@@ -11,10 +11,10 @@ import { defaultPublicationTexture } from '../src/domain/publicationTextures.ts'
 const code = '// Clear on any background\nconst message = "Hello, MeWiki";\nconsole.log(message);';
 test.beforeEach(async () => { await rm(process.env.MEWIKI_EXPORT_E2E_SETTINGS || '.mewiki/media-e2e-settings.json', { force: true }); });
 
-async function seed(page: Page) {
+async function seed(page: Page, withCharts = false) {
   await page.goto('/');
   await expect(page.getByLabel('笔记标题', { exact: true })).toBeVisible();
-  await page.evaluate(code => {
+  await page.evaluate(({ code, withCharts }) => {
     const state = JSON.parse(localStorage.getItem('mewiki:research-notebook')!);
     state.notes = [{ id: 'surfaces', title: '纹理上的清晰内容', library: 'research', createdAt: '2026-11-12', updatedAt: '2026-11-12', blocks: [
       { id: 'surface-table', type: 'markdown', kind: 'table', text: '| **内容** [链接](https://example.com) | 说明 |\n| --- | --- |\n| 表格正文 | 白色底层 |\n| 行内 `code` | 清晰阅读 |' },
@@ -28,11 +28,15 @@ async function seed(page: Page) {
         { id: 'inside-dark-table', type: 'markdown', kind: 'table', text: '| 内容 |\n| --- |\n| **深色标签页表格** [链接](https://example.com) |' },
       ] }] },
     ] }];
+    if (withCharts) state.notes[0].blocks.push(
+      { id: 'surface-chart', type: 'dataset', title: '测量图', columns: ['时间', '测量'], rows: [['0', '1'], ['1', '2']], chart: { kind: 'line', x: 0, ys: [1] } },
+      { id: 'surface-diagram', type: 'diagram', mode: 'mermaid', code: 'flowchart LR\n A[开始] --> B[完成]', strokes: [] },
+    );
     state.activeNoteId = 'surfaces'; state.view = 'notes';
     localStorage.setItem('mewiki:research-notebook', JSON.stringify(state));
     localStorage.setItem('mewiki:research-notebook-mode', 'read');
     localStorage.setItem('mewiki:plugins:v1', JSON.stringify({ 'org.mewiki.social-export': 'enabled' }));
-  }, code);
+  }, { code, withCharts });
   await page.reload();
   return page.getByTestId('research-notebook');
 }
@@ -63,21 +67,21 @@ test('keeps reading tables, data cells and quotations opaque above a patterned p
   await page.addStyleTag({ content: '.research-notebook-editor { background: repeating-linear-gradient(45deg,#ffd6e0 0 12px,#d6efff 12px 24px) !important; }' });
   await expect(notebook.locator('[data-block-id="surface-table"] .research-markdown-table')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(notebook.locator('[data-block-id="surface-table"] td').first()).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-  await expect(notebook.locator('[data-block-id="surface-table"] .research-markdown-table')).toHaveCSS('border-top-color', 'rgb(23, 52, 84)');
-  await expect(notebook.locator('[data-block-id="surface-table"] td').first()).toHaveCSS('border-bottom-color', 'rgb(23, 52, 84)');
-  await expect(notebook.locator('[data-block-id="surface-table"] td').nth(1)).toHaveCSS('border-left-color', 'rgb(23, 52, 84)');
-  await expect(notebook.locator('[data-block-id="surface-table"] th').first()).toHaveCSS('background-color', 'rgb(23, 52, 84)');
-  await expect(notebook.locator('[data-block-id="surface-table"] th strong')).toHaveCSS('color', 'rgb(248, 251, 255)');
-  await expect(notebook.locator('[data-block-id="surface-table"] th a')).toHaveCSS('color', 'rgb(197, 220, 255)');
+  await expect(notebook.locator('[data-block-id="surface-table"] .research-markdown-table')).toHaveCSS('border-top-color', 'rgb(1, 53, 124)');
+  await expect(notebook.locator('[data-block-id="surface-table"] td').first()).toHaveCSS('border-bottom-color', 'rgb(1, 53, 124)');
+  await expect(notebook.locator('[data-block-id="surface-table"] td').nth(1)).toHaveCSS('border-left-color', 'rgb(1, 53, 124)');
+  await expect(notebook.locator('[data-block-id="surface-table"] th').first()).toHaveCSS('background-color', 'rgb(1, 53, 124)');
+  await expect(notebook.locator('[data-block-id="surface-table"] th strong')).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(notebook.locator('[data-block-id="surface-table"] th a')).toHaveCSS('color', 'rgb(178, 229, 251)');
   await notebook.locator('[data-block-id="surface-table"] th a').hover();
-  await expect(notebook.locator('[data-block-id="surface-table"] th a')).toHaveCSS('color', 'rgb(197, 220, 255)');
+  await expect(notebook.locator('[data-block-id="surface-table"] th a')).toHaveCSS('color', 'rgb(178, 229, 251)');
   await expect(notebook.locator('.research-dataset-table-scroll')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(notebook.locator('.research-dataset-table-scroll td').first()).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-  await expect(notebook.locator('.research-dataset-table-scroll thead th').first()).toHaveCSS('background-color', 'rgb(23, 52, 84)');
-  await expect(notebook.locator('.research-dataset-table-scroll thead th').first()).toHaveCSS('color', 'rgb(248, 251, 255)');
-  await expect(notebook.locator('.research-dataset-table-scroll')).toHaveCSS('border-top-color', 'rgb(23, 52, 84)');
-  await expect(notebook.locator('.research-dataset-table-scroll td').first()).toHaveCSS('border-right-color', 'rgb(23, 52, 84)');
-  await expect(notebook.locator('[data-block-id="surface-quote"] blockquote')).toHaveCSS('background-color', 'rgb(248, 250, 252)');
+  await expect(notebook.locator('.research-dataset-table-scroll thead th').first()).toHaveCSS('background-color', 'rgb(1, 53, 124)');
+  await expect(notebook.locator('.research-dataset-table-scroll thead th').first()).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(notebook.locator('.research-dataset-table-scroll')).toHaveCSS('border-top-color', 'rgb(1, 53, 124)');
+  await expect(notebook.locator('.research-dataset-table-scroll td').first()).toHaveCSS('border-right-color', 'rgb(1, 53, 124)');
+  await expect(notebook.locator('[data-block-id="surface-quote"] blockquote')).toHaveCSS('background-color', 'rgb(242, 244, 247)');
   await expect(notebook.locator('[data-block-id="surface-tabs"] .research-examples')).toHaveCSS('background-color', 'rgb(255, 244, 232)');
   const dark = notebook.locator('[data-block-id="surface-dark-tabs"]');
   await expect(dark.locator('blockquote')).toHaveCSS('background-color', 'rgb(23, 32, 51)');
@@ -92,17 +96,17 @@ test('keeps header editing and keyboard navigation readable on both header and b
   const block = notebook.locator('[data-block-id="surface-table"]');
   await block.locator('th').first().click({ position: { x: 7, y: 7 } });
   const editor = block.getByRole('textbox', { name: '单元格内容', exact: true });
-  await expect(block.locator('th[data-research-table-editing]')).toHaveCSS('background-color', 'rgb(23, 52, 84)');
-  await expect(editor).toHaveCSS('color', 'rgb(248, 251, 255)');
-  await expect(editor).toHaveCSS('caret-color', 'rgb(248, 251, 255)');
+  await expect(block.locator('th[data-research-table-editing]')).toHaveCSS('background-color', 'rgb(1, 53, 124)');
+  await expect(editor).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(editor).toHaveCSS('caret-color', 'rgb(255, 255, 255)');
   await editor.fill('修改后的表头');
   await editor.press('Tab');
   await expect(block.locator('th').nth(1)).toHaveAttribute('data-research-table-editing', 'true');
-  await expect(editor).toHaveCSS('color', 'rgb(248, 251, 255)');
+  await expect(editor).toHaveCSS('color', 'rgb(255, 255, 255)');
   await editor.press('Tab');
   await expect(block.locator('td').first()).toHaveAttribute('data-research-table-editing', 'true');
-  await expect(editor).toHaveCSS('color', 'rgb(37, 54, 77)');
-  await expect(editor).toHaveCSS('caret-color', 'rgb(37, 54, 77)');
+  await expect(editor).toHaveCSS('color', 'rgb(36, 40, 46)');
+  await expect(editor).toHaveCSS('caret-color', 'rgb(36, 40, 46)');
   await editor.fill('修改后的正文');
   await editor.press('Enter');
   await runNotebookAction(notebook, '切换为只读模式');
@@ -139,9 +143,34 @@ test('uses a dark terminal for highlighted, plain and editable code while preser
   await page.screenshot({ path: test.info().outputPath('terminal-editor-phone.png') });
 });
 
-test('keeps native sample and actual image surfaces solid with a visible texture', async ({ page }) => {
+test('adapts live reading tables and charts without repainting custom tabs', async ({ page }, info) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const notebook = await seed(page, true);
+  const table = notebook.locator('[data-block-id="surface-table"]');
+  const data = notebook.locator('[data-block-id="surface-data"]');
+  const chart = notebook.locator('[data-block-id="surface-chart"]');
+  const diagram = notebook.locator('[data-block-id="surface-diagram"] .research-diagram-preview .node rect').first();
+  await expect(table.locator('th').first()).toHaveCSS('background-color', 'rgb(36, 40, 46)');
+  await expect(table.locator('td').first()).toHaveCSS('background-color', 'rgb(29, 32, 36)');
+  await expect(table.locator('th a')).toHaveCSS('color', 'rgb(128, 212, 249)');
+  await expect(data.locator('td').first()).toHaveCSS('background-color', 'rgb(29, 32, 36)');
+  await expect(chart.locator('.research-dataset-chart rect').first()).toHaveCSS('fill', 'rgb(29, 32, 36)');
+  await expect(chart.locator('[data-dataset-series]')).toHaveCSS('stroke', 'rgb(0, 169, 243)');
+  await expect(diagram).toHaveCSS('fill', 'rgb(0, 42, 61)');
+  await expect(notebook.locator('[data-block-id="surface-tabs"] .research-examples')).toHaveCSS('background-color', 'rgb(255, 244, 232)');
+  await expect(notebook.locator('[data-block-id="surface-dark-tabs"] td a')).toHaveCSS('color', 'rgb(21, 71, 192)');
+  await page.screenshot({ path: info.outputPath('dark-reading.png') });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(table.locator('th').first()).toHaveCSS('background-color', 'rgb(1, 53, 124)');
+  await expect(diagram).toHaveCSS('fill', 'rgb(240, 243, 247)');
+});
+
+test('keeps native sample and actual image surfaces solid under the dark interface', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
   await seed(page);
+  await page.evaluate(() => localStorage.setItem('mewiki:appearance', 'dark'));
   const output = await open(page);
+  await expect(output.locator('html')).toHaveAttribute('data-mewiki-theme', 'dark');
   // Keep the chart's 600px reading surface within the exported content width.
   await output.getByLabel('正文字号', { exact: true }).fill('20');
   await output.getByLabel('背景颜色', { exact: true }).fill('#d8e7f6');

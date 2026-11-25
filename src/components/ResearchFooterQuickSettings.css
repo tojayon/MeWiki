@@ -12,7 +12,7 @@
   padding: 0;
   background: var(--mewiki-ui-surface);
   color: var(--mewiki-ui-ink);
-  box-shadow: 0 6px 24px #1720331a;
+  box-shadow: 0 6px 24px var(--mewiki-ui-shadow);
   font: inherit;
   font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
 }
@@ -28,7 +28,7 @@
 .mewiki-footer-quick-plugin > svg { flex: 0 0 16px; color: var(--mewiki-ui-muted); }
 .mewiki-footer-quick-plugin > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .mewiki-footer-quick-plugin > input { flex: 0 0 auto; margin: 0; width: 16px; height: 16px; accent-color: var(--mewiki-ui-accent); }
-.mewiki-footer-quick-content > p[role="alert"] { margin: 4px 8px; color: #a32236; font-size: inherit; line-height: 1.5; overflow-wrap: anywhere; }
+.mewiki-footer-quick-content > p[role="alert"] { margin: 4px 8px; color: var(--mewiki-ui-danger); font-size: inherit; line-height: 1.5; overflow-wrap: anywhere; }
 .mewiki-footer-quick-panel .mewiki-language-settings fieldset { gap: 2px; }
 .mewiki-footer-quick-panel .mewiki-language-settings fieldset label { gap: 9px; border: 0; padding: 8px 10px; }
 .mewiki-footer-quick-panel .mewiki-language-settings fieldset strong { font-size: inherit; font-weight: 500; }

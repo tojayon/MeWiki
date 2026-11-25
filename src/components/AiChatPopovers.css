@@ -25,7 +25,7 @@
 .mewiki-ai-floating-panel [data-ai-popover] > header { flex: 0 0 auto; min-width: 0; border-color: var(--mewiki-ui-border); background: transparent; color: inherit; }
 .mewiki-ai-floating-panel [data-ai-popover] > :is(ol, ul, .mewiki-ai-memory-content, .mewiki-ai-skills-content, .mewiki-ai-product-help-content) { flex: 1 1 auto; min-height: 0; }
 .mewiki-ai-floating-panel [data-ai-popover] button { flex-shrink: 0; }
-:root .mewiki-ai-floating-panel [data-ai-popover] [data-ui="icon-action"][aria-label] { --action-ink: inherit; --action-accent: inherit; --action-hover: #ffffff1f; }
+:root .mewiki-ai-floating-panel [data-ai-popover] [data-ui="icon-action"][aria-label] { --action-ink: inherit; --action-accent: inherit; --action-hover: var(--mewiki-ui-inverse-hover); }
 .mewiki-ai-floating-panel [data-ai-popover="action"] button { background: transparent; color: inherit; }
 .mewiki-ai-floating-panel [data-ai-popover="action"] :is(button:hover, button:focus-visible, button[aria-current=true], [aria-selected=true] > button):not(:disabled) { background: var(--mewiki-ui-hover); color: var(--mewiki-ui-accent); }
 .mewiki-ai-floating-panel [data-ai-popover="action"] :is(small, time, label > span, p, .mewiki-ai-model-scope, header > span, button > svg, header > label > svg) { color: var(--mewiki-ui-muted); }
@@ -35,6 +35,6 @@
 .mewiki-ai-floating-panel [data-ai-popover="action"] :is(.mewiki-ai-usage-list > li, .mewiki-ai-model-scope, .mewiki-ai-product-help-list > li, .mewiki-ai-reference-scope) { border-color: var(--mewiki-ui-border); }
 .mewiki-ai-floating-panel [data-ai-popover="action"] :is(.mewiki-ai-product-help-aliases, .mewiki-ai-product-help-actions, .mewiki-ai-reference-scope > button) { color: var(--mewiki-ui-muted); }
 .mewiki-ai-floating-panel [data-ai-popover="editor"] > header { background: var(--mewiki-ui-inverse-surface); color: var(--mewiki-ui-inverse-ink); }
-.mewiki-ai-floating-panel [data-ai-popover="editor"] > header [data-ui="icon-action"] { --action-hover: #ffffff1f; }
-.mewiki-ai-popover-backdrop { position: fixed; z-index: 8; top: 28px; right: 0; bottom: 0; left: 0; background: #192d451a; backdrop-filter: blur(1px); }
+.mewiki-ai-floating-panel [data-ai-popover="editor"] > header [data-ui="icon-action"] { --action-hover: var(--mewiki-ui-inverse-hover); }
+.mewiki-ai-popover-backdrop { position: fixed; z-index: 8; top: 28px; right: 0; bottom: 0; left: 0; background: var(--mewiki-ui-backdrop); backdrop-filter: blur(1px); }
 .mewiki-ai-floating-panel[data-placement=right] .mewiki-ai-popover-backdrop { top: 44px; }

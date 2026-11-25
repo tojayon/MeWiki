@@ -3,6 +3,7 @@ import type { AiCompletion, AiConnectionTest, AiMessage, AiProtocol, AiToolCall,
 import { checkedResponsesReasoning } from '../src/ai/types.ts';
 import { AiServiceError, type AiProviderSecret } from './aiProviderStore.ts';
 import { aiHttpFailure } from '../src/ai/failures.ts';
+import { AI_MAX_CONTEXT_MESSAGES, AI_MAX_TOOL_CALLS } from '../src/ai/limits.ts';
 
 export interface AiChatInput { messages: AiMessage[]; tools?: AiToolDefinition[]; model?: string }
 export interface AiTransportOptions {
@@ -87,7 +88,7 @@ function chatPayload(provider: AiProviderSecret, input: AiChatInput): Record<str
 
 export function checkedAiChatInput(value: unknown): AiChatInput {
   const body = record(value);
-  if (!Array.isArray(body.messages) || !body.messages.length || body.messages.length > 128) throw new AiServiceError('AI 对话消息数量无效，最多 128 条。');
+  if (!Array.isArray(body.messages) || !body.messages.length || body.messages.length > AI_MAX_CONTEXT_MESSAGES) throw new AiServiceError('AI 对话消息数量无效。');
   const messages = body.messages.map((item): AiMessage => {
     const message = record(item);
     if (!['system', 'user', 'assistant', 'tool'].includes(str(message.role)) || typeof message.content !== 'string' || message.content.length > 262144) throw new AiServiceError('AI 对话消息无效或过长。');
@@ -102,7 +103,7 @@ export function checkedAiChatInput(value: unknown): AiChatInput {
       result.toolCallId = str(message.toolCallId);
     }
     if (message.toolCalls !== undefined) {
-      if (message.role !== 'assistant' || !Array.isArray(message.toolCalls) || message.toolCalls.length > 20) throw new AiServiceError('AI 工具调用无效。');
+      if (message.role !== 'assistant' || !Array.isArray(message.toolCalls) || message.toolCalls.length > AI_MAX_TOOL_CALLS) throw new AiServiceError('AI 工具调用无效。');
       result.toolCalls = message.toolCalls.map((item): AiToolCall => {
         const call = record(item);
         if (!str(call.id) || str(call.id).length > 256 || !/^[a-zA-Z0-9_-]{1,128}$/.test(str(call.name)) || typeof call.arguments !== 'string' || call.arguments.length > 262144) throw new AiServiceError('AI 工具参数无效或过长。');
@@ -260,7 +261,7 @@ function parseEvent(state: StreamState, protocol: AiProtocol, source: string, ap
     }
     if (value.type === 'message_stop') state.complete = true;
   }
-  if (state.calls.size > 20) throw new AiServiceError('AI 一次返回的工具调用过多。');
+  if (state.calls.size > AI_MAX_TOOL_CALLS) throw new AiServiceError('AI 一次返回的工具调用过多。');
 }
 function parseFull(state: StreamState, protocol: AiProtocol, value: unknown) {
   const body = record(value);
@@ -297,7 +298,7 @@ export async function completeAi(provider: AiProviderSecret, input: AiChatInput,
         if (!/^[a-zA-Z0-9_-]{1,128}$/.test(call.name)) continue;
         let entry = toolStreams.find(item => item.source === source || !!call.id && item.callId === call.id);
         if (!entry) {
-          if (toolStreams.length >= 20) throw new AiServiceError('AI 一次返回的工具调用过多。');
+          if (toolStreams.length >= AI_MAX_TOOL_CALLS) throw new AiServiceError('AI 一次返回的工具调用过多。');
           entry = { key: String(toolStreams.length), source, callId: call.id, name: '', arguments: '' }; toolStreams.push(entry);
         }
         if (call.id) entry.callId = call.id;
@@ -352,8 +353,9 @@ export async function completeAi(provider: AiProviderSecret, input: AiChatInput,
       parseFull(state, provider.protocol, value); emit(state.content);
     }
     if (signal.aborted) throw new AiServiceError('AI 请求已取消。');
+    if (state.calls.size > AI_MAX_TOOL_CALLS) throw new AiServiceError('AI 一次返回的工具调用过多。');
     const calls = [...state.calls.values()].map(call => ({ id: hideKey(call.id), name: hideKey(call.name), arguments: hideKey(call.arguments || '{}') }));
-    if (calls.length > 20 || new Set(calls.map(call => call.id)).size !== calls.length || calls.some(call => !call.id || call.id.length > 256 || !/^[a-zA-Z0-9_-]{1,128}$/.test(call.name) || call.arguments.length > 262144)) throw new AiServiceError('AI 返回的工具调用不完整或无效，请重试。', 502);
+    if (new Set(calls.map(call => call.id)).size !== calls.length || calls.some(call => !call.id || call.id.length > 256 || !/^[a-zA-Z0-9_-]{1,128}$/.test(call.name) || call.arguments.length > 262144)) throw new AiServiceError('AI 返回的工具调用不完整或无效，请重试。', 502);
     if (!state.content && !calls.length) throw new AiServiceError('AI 服务未返回文字或工具调用，请检查模型和接口类型。', 502);
     emit('', true);
     // Do not alter signed/encrypted continuation data; reject a credential echo instead.

@@ -1,7 +1,7 @@
 import { useLocale } from "../i18n/react.ts";
 import { t } from "../i18n/locale.ts";
 import { useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from "react";
-import { ArrowDown, ArrowUp, AudioLines, BookOpen, BookmarkPlus, ChartNoAxesCombined, CheckSquare2, Code2, File, FileText, Film, Globe, Heading2, Image, List, ListChecks, ListOrdered, MessageSquare, Minus, MoreVertical, PanelsTopLeft, PencilRuler, Plus, Quote, RefreshCw, Search, Sigma, Sparkles, Square, Table2, Type, X } from "lucide-react";
+import { ArrowDown, ArrowUp, AudioLines, BookOpen, BookmarkPlus, ChartNoAxesCombined, CheckSquare2, Code2, File, FileText, Film, Globe, Heading2, Image, List, ListChecks, ListOrdered, MessageSquare, Minus, MoreVertical, PanelsTopLeft, PencilRuler, Plus, Quote, RefreshCw, Search, Workflow, Sigma, Sparkles, Square, Table2, Type, X } from "lucide-react";
 import type { ResearchContentType } from "../domain/researchNotebook.ts";
 import { theoryAreaLabels, type TheoryContentArea } from "../domain/researchTheorySections.ts";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
@@ -49,6 +49,7 @@ const insertionGroups = () => ([
   ] },
   { name: "数据与绘图", items: [
     { type: "dataset", label: "数据与图表", description: "导入 CSV、Excel 或粘贴数据，绘制折线、散点与柱图", icon: ChartNoAxesCombined },
+    { type: "flow", label: "流程块", description: "在正文里分割步骤卡片并连线", icon: Workflow },
     { type: "diagram", label: "绘图与流程图", description: "手绘草图、流程图、时序图与结构图", icon: PencilRuler },
   ] },
   { name: "研究证据", items: [

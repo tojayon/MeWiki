@@ -74,8 +74,8 @@ test("shows generic sample content and keeps panel switches accessible in a narr
   await page.setViewportSize({ width: 720, height: 900 });
   const header = page.getByRole("toolbar", { name: "笔记管理", exact: true });
   await expect(header.locator(".research-notebook-sidebar-toggle, .research-outline-toggle")).toHaveCount(0);
-  await expect(page.locator(".research-notebook-mode-tabs .research-notebook-sidebar-toggle")).toBeVisible();
-  await expect(page.locator("#research-note-outline header .research-outline-toggle")).toBeVisible();
+  await expect(page.locator(".research-sidebar-footer .research-notebook-sidebar-toggle")).toBeVisible();
+  await expect(page.locator("#research-note-outline > footer .research-outline-toggle")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath("mewiki-examples.png"), fullPage: true });
 });

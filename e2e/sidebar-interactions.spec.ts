@@ -377,7 +377,7 @@ test("focuses workspace and settings searches without extra rings and still filt
   await expect(page.getByTestId("mewiki-settings-page").getByRole("button", { name: /界面语言/ })).toBeVisible();
 });
 
-test("keeps compact settings on the right and reserves account space beside the library switcher", async ({ page }, info) => {
+test("fits the bottom sidebar switch and global actions without horizontal overflow", async ({ page }, info) => {
   await openWorkspace(page);
   const footer = page.getByRole("toolbar", { name: "页面设置", exact: true });
   for (const viewport of [{ width: 1440, height: 760 }, { width: 390, height: 620 }]) {
@@ -387,11 +387,13 @@ test("keeps compact settings on the right and reserves account space beside the 
     await expect(settings).toBeInViewport();
     await expect(library).toBeInViewport();
     const bounds = (await footer.boundingBox())!;
-    const action = (await footer.getByRole('button', { name: '使用手册', exact: true }).boundingBox())!;
-    expect(action.width).toBeLessThan(100);
+    const toggle = footer.getByRole("button", { name: "收起笔记左侧面板", exact: true });
+    await expect(toggle).toBeInViewport();
+    const action = (await toggle.boundingBox())!;
     expect(bounds.x + bounds.width - action.x - action.width).toBeLessThanOrEqual(9);
     const slot = (await footer.locator(".research-sidebar-account-slot").boundingBox())!;
-    expect(slot.width).toBeGreaterThanOrEqual(40);
+    const account = (await footer.getByRole("button", { name: "用户账户", exact: true }).boundingBox())!;
+    expect(slot.width).toBeGreaterThanOrEqual(account.width - 0.5);
     expect(slot.x + slot.width).toBeLessThanOrEqual((await library.boundingBox())!.x);
     expect(await footer.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   }

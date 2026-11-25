@@ -30,6 +30,7 @@
 | 独立圆形标志 | [圆形标志 SVG](../public/brand/mewiki-mark.svg) |
 | 浏览器标签页、README 头图 | [紧凑圆形 SVG](../public/mewiki.svg) · [32px PNG](../public/brand/mewiki-favicon-32.png) · [多尺寸 ICO](../public/favicon.ico) |
 | 手机 App、桌面应用图标源图 | [满版方形 SVG](../public/brand/mewiki-app-icon.svg) · [1024 × 1024 PNG](../public/brand/mewiki-icon-1024.png) |
+| Windows 任务栏、托盘图标规范、快捷方式及安装器 | [圆角矩形多尺寸 ICO](../src-tauri/mewiki.ico) |
 | 网页、介绍页、设计稿 | [圆角图标 SVG](../public/brand/mewiki-app-icon-rounded.svg) |
 | 白底备选图标 | [白底图标 SVG](../public/brand/mewiki-app-icon-light.svg) |
 | 自定义背景或平台合成 | [透明前景 SVG](../public/brand/mewiki-app-icon-foreground.svg) |
@@ -38,7 +39,7 @@
 
 手机应用源图使用不透明的满版方形，由目标平台裁切圆角。圆角 SVG 适合直接展示；透明前景应配深色背景。浏览器标签使用圆形 SVG，并提供带透明四角的 16、32、48 像素 PNG 与多尺寸 ICO；派生时去掉原圆形标志的外围留白，让小尺寸更清晰。主屏幕快捷方式继续使用方形的 180、192、512 像素 PNG。图标内不放文字，名称由应用或系统显示。
 
-觅维与 MeGit 共享系列色卡：深蓝 `#01357C` 用于标志底色和浅色界面的主要操作，亮青 `#00A9F3` 用于 M 的亮色笔画和深色界面的交互强调，标志白为 `#FFFFFF`，品牌绿 `#86D21F` 对应成功状态色阶。浅底上的信息使用深青 `#005D86`，成功文字使用深绿 `#36540C`。中性色、警告和危险沿用同一色卡。应用界面配色集中在 `src/index.css`，图标在本项目内独立维护。
+觅维与 MeGit 共享系列色卡：深蓝 `#01357C` 用于标志底色和浅色界面的主要操作，亮青 `#00A9F3` 用于 M 的亮色笔画和深色界面的交互强调，标志白为 `#FFFFFF`，品牌绿 `#86D21F` 对应成功状态色阶。左右侧栏导航跟随主题主面底，当前标签使用品牌深蓝。浅底上的信息使用深青 `#005D86`，成功文字使用深绿 `#36540C`。警告和危险沿用同一色卡。应用界面配色集中在 `src/styles/appearance.css`，图标在本项目内独立维护。
 
 ## AI 吉祥物
 
@@ -78,7 +79,7 @@ npm run brand:check
 生成脚本使用项目已有的 Sharp 依赖，从四份原件分别生成资源：
 
 - 圆形原件 `public/brand/mewiki-mark.svg`：派生 `public/mewiki.svg`、`mewiki-favicon-{16,32,48}.png`、`public/favicon.ico` 和产品介绍横幅。
-- 方形原件 `public/brand/mewiki-app-icon.svg`：派生圆角、白底和透明前景 SVG、各版 1024px PNG、`mewiki-icon-*.png` 与 `public/apple-touch-icon.png`。圆角版对背景和笔画整体裁切，避免延伸笔画溢出圆角。
+- 方形原件 `public/brand/mewiki-app-icon.svg`：派生圆角、白底和透明前景 SVG、各版 1024px PNG、`mewiki-icon-*.png` 与 `public/apple-touch-icon.png`。圆角版对背景和笔画整体裁切，避免延伸笔画溢出圆角。Windows 圆角 ICO 也从同一圆角版 SVG 生成。
 - 吉祥物原件 `public/brand/mewiki-ai-mascot.svg`：派生 `mewiki-ai-mascot-1024.png`，保持透明背景。应用通过 `AiMascot.tsx` 导入同一 SVG，修改后重新构建，头像随界面代码更新。
 - 大炮原件 `public/brand/mewiki-text-cannon.svg`：派生 `mewiki-text-cannon-1024.png`，保持透明背景与相同画幅。动效分组只在 SVG 原件维护。
 

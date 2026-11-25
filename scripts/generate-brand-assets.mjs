@@ -48,22 +48,29 @@ for (const size of [16, 32, 48]) {
 }
 
 // ICO directories point to PNG frames, supported by current browsers and Windows.
-const frames = [16, 32, 48].map(size => ({ size, data: generated.get(`public/brand/mewiki-favicon-${size}.png`) }));
-const directory = Buffer.alloc(6 + 16 * frames.length);
-directory.writeUInt16LE(1, 2);
-directory.writeUInt16LE(frames.length, 4);
-let offset = directory.length;
-for (const [index, frame] of frames.entries()) {
-  const entry = 6 + index * 16;
-  directory[entry] = frame.size;
-  directory[entry + 1] = frame.size;
-  directory.writeUInt16LE(1, entry + 4);
-  directory.writeUInt16LE(32, entry + 6);
-  directory.writeUInt32LE(frame.data.length, entry + 8);
-  directory.writeUInt32LE(offset, entry + 12);
-  offset += frame.data.length;
+function encodeIco(frames) {
+  const directory = Buffer.alloc(6 + 16 * frames.length);
+  directory.writeUInt16LE(1, 2);
+  directory.writeUInt16LE(frames.length, 4);
+  let offset = directory.length;
+  for (const [index, { size, data }] of frames.entries()) {
+    const entry = 6 + index * 16;
+    directory[entry] = size === 256 ? 0 : size;
+    directory[entry + 1] = directory[entry];
+    directory.writeUInt16LE(1, entry + 4);
+    directory.writeUInt16LE(32, entry + 6);
+    directory.writeUInt32LE(data.length, entry + 8);
+    directory.writeUInt32LE(offset, entry + 12);
+    offset += data.length;
+  }
+  return Buffer.concat([directory, ...frames.map(frame => frame.data)]);
 }
-generated.set('public/favicon.ico', Buffer.concat([directory, ...frames.map(frame => frame.data)]));
+generated.set('public/favicon.ico', encodeIco([16, 32, 48].map(size => ({ size, data: generated.get(`public/brand/mewiki-favicon-${size}.png`) }))));
+const windowsFrames = await Promise.all([16, 20, 24, 32, 40, 48, 64, 128, 256].map(async size => ({
+  size,
+  data: await sharp(rounded).resize(size, size).png().toBuffer(),
+})));
+generated.set('src-tauri/mewiki.ico', encodeIco(windowsFrames));
 
 const template = await readFile(path.join(root, 'scripts/branding/hero-template.svg'), 'utf8');
 const token = '{{MEWIKI_CIRCULAR_MARK}}';

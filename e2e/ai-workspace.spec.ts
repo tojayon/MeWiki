@@ -955,7 +955,7 @@ test('keeps keyboard focus out of the covered workspace and restores its control
   await page.setViewportSize({ width: 390, height: 680 });
   expect(await page.locator('.research-sidebar-footer').evaluate(element => (element as HTMLElement).inert)).toBe(false);
   expect(await page.locator('#research-notebook-sidebar').evaluate(element => (element as HTMLElement).inert)).toBe(false);
-  await expect(page.locator('.research-notebook-mode-tabs .research-notebook-sidebar-toggle')).toBeVisible();
+  await expect(page.locator('.research-sidebar-footer .research-notebook-sidebar-toggle')).toBeVisible();
   for (let i = 0; i < 12; i++) {
     await page.keyboard.press('Tab');
     expect(await page.evaluate(() => !!document.activeElement?.closest('.research-reading-rail, .research-symbol-pane, .research-notebook-editor'))).toBe(false);
@@ -1228,27 +1228,52 @@ for (const view of ['dictionary', 'maps'] as const) test(`opens a floating AI pa
   await expect(ai).toBeVisible();
 });
 
-test('interrupts a running task on explicit floating panel close and restores its record', async ({ page }) => {
+test('continues a task behind the hidden floating panel and notifies the user once the result is ready', async ({ page }, info) => {
   await setup(page);
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
+  let requests = 0;
   await page.route('**/api/mewiki/ai/chat', async route => {
+    const request = ++requests;
     await pending;
-    await route.fulfill({ contentType: 'application/x-ndjson', body: JSON.stringify({ type: 'done', result: { message: { role: 'assistant', content: '收起后迟到的响应', toolCalls: [{ id: 'late', name: 'propose_note', arguments: '{"operation":"create","title":"不应生成","content":"迟到建议"}' }] }, usage: { inputTokens: 1, outputTokens: 1 } } }) + '\n' }).catch(() => {});
+    const message = request === 1
+      ? { role: 'assistant', content: '', toolCalls: [{ id: 'background', name: 'propose_note', arguments: '{"operation":"create","title":"后台建议","content":"等待用户审阅。"}' }] }
+      : { role: 'assistant', content: '后台任务已完成。' };
+    await route.fulfill({ contentType: 'application/x-ndjson', body: JSON.stringify({ type: 'done', result: { message, usage: { inputTokens: 1, outputTokens: 1 } } }) + '\n' });
   });
-  let ai = await openAi(page);
-  await ai.getByLabel('任务要求', { exact: true }).fill('收起侧栏时中断');
+  const ai = await openAi(page), entry = page.getByTestId('mewiki-ai-launcher');
+  const input = ai.getByLabel('任务要求', { exact: true });
+  await input.fill('隐藏面板后继续');
   const sent = page.waitForRequest('**/api/mewiki/ai/chat');
   await ai.getByRole('button', { name: '发送消息', exact: true }).click();
   await sent;
-  await page.getByTestId('mewiki-ai-launcher').click();
-  await expect(ai).toHaveCount(0);
+  await input.fill('保留下一条草稿');
+  await expect(page.getByTestId('mewiki-ai-review')).toBeVisible();
+  await entry.click();
+  await expect(ai).toBeHidden();
+  await expect(page.getByTestId('mewiki-ai-review')).toBeHidden();
+  await expect(page.getByRole('status').filter({ hasText: 'AI 正在工作' })).toHaveCount(1);
+  const working = entry.locator('.mewiki-ai-launcher-working svg');
+  await expect(working).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(working).toHaveCSS('animation-name', 'none');
   release();
-  ai = await openAi(page);
-  await expect(ai.getByText('上次任务已中断，已生成的结果仍可查看。', { exact: true })).toBeVisible();
-  await expect(ai.getByRole('region', { name: '会话记录', exact: true }).getByText('收起侧栏时中断', { exact: true })).toBeVisible();
-  await expect(ai.getByText('收起后迟到的响应', { exact: true })).toHaveCount(0);
-  await expect(ai.getByRole('button', { name: '应用建议', exact: true })).toHaveCount(0);
+  await expect(entry.getByText('AI 已完成', { exact: true })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'AI 已完成' })).toHaveCount(1);
+  await expect(ai).toBeHidden();
+  await expect(entry).toBeFocused();
+  await page.screenshot({ path: info.outputPath('background-task-finished.png') });
+  expect(requests).toBe(2);
+  await entry.click();
+  await expect(ai.getByText('后台任务已完成。', { exact: true })).toBeVisible();
+  await expect(input).toHaveValue('保留下一条草稿');
+  await expect(page.getByTestId('mewiki-ai-review')).toBeHidden();
+  await expandAiProposalCards(ai);
+  await expect(ai.getByText('后台建议', { exact: true })).toBeVisible();
+  await expect(entry).not.toContainText('AI 已完成');
+  await entry.click();
+  await expect(ai).toBeHidden();
+  await expect(entry).not.toContainText('AI 已完成');
 });
 
 test('configures a custom provider, verifies capabilities and keeps keys out of browser persistence', async ({ page }) => {

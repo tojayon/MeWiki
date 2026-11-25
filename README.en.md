@@ -158,6 +158,10 @@ All screenshots use general examples and fictional data. AI demonstrations use p
 
 To use the hosted service, open **[wiki.mecore.cc](https://wiki.mecore.cc)**. The steps below install this repository's local version, which needs no MeAccount account.
 
+Windows x64 supports a Tauri desktop installer. See the [desktop build instructions](docs/DEVELOPMENT.md#构建-windows-桌面安装包) to build it from source and the [quick-start manual](docs/wiki/01-getting-started.md#windows-桌面版) for installation and migration.
+
+### Run from source
+
 Install **Node.js 22.13 or a newer supported release**, npm, and Git.
 
 ```sh

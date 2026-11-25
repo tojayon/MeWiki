@@ -97,6 +97,7 @@ const schema = {
                     "citation",
                     "dataset",
                     "diagram",
+                    "flow",
                     "evidence",
                     "external",
                     "noteEmbed",
@@ -192,6 +193,7 @@ const schema = {
                 requireFor("list", ["items"]),
                 requireFor("formula", ["tex"]),
                 requireFor("callout", ["title", "text", "appearance"]),
+                requireFor("flow", ["title", "steps", "edges"]),
                 requireFor("examples", ["tabs"]),
                 {
                   if: { properties: { type: { const: 'noteEmbed' } }, required: ['type'] },

@@ -7,7 +7,7 @@ import { applyResearchNoteMetadata, getResearchNoteMetadata, noteMetadataKeys, t
 import { addTheoryMapDocument, deleteTheoryMapDocument, ensureTheoryMaps, removeTheoryRelation, saveTheoryRelation, theoryRelationError, updateTheoryMapDocument, type ResearchTheoryMapState, type TheoryDocumentView, type TheoryMapDocument, type TheoryMapWorkspace, type TheoryRelation } from '../domain/researchTheoryMap.ts';
 import { formulaLatexError } from '../domain/formulaLatex.ts';
 import { formulaMetadataError, formulaSourceError, resolveFormulaSource } from '../domain/researchFormulaLinks.ts';
-import { normalizeResearchRichBlock } from '../domain/researchRichContent.ts';
+import { isResearchRichBlock, normalizeResearchRichBlock } from '../domain/researchRichContent.ts';
 import { normalizeMediaBlock } from '../domain/researchMedia.ts';
 import { normalizeBookmarkBlock } from '../domain/researchBookmark.ts';
 import { normalizeNoteEmbed, noteEmbedSelectionError } from '../domain/researchNoteEmbed.ts';
@@ -117,7 +117,7 @@ function guardRemovedContent(before: ResearchNotebookState, after: ResearchNoteb
 function checkedBlock(state: ResearchNotebookState, value: ResearchNotebookBlock, ownerNoteId?: string): ResearchNotebookBlock {
   if (value.type === 'external' || value.type === 'evidence') return value;
   let result: ResearchNotebookBlock = value;
-  if (value.type === 'citation' || value.type === 'dataset' || value.type === 'diagram') result = normalizeResearchRichBlock(value);
+  if (isResearchRichBlock(value)) result = normalizeResearchRichBlock(value);
   else if (value.type === 'media') result = normalizeMediaBlock(value);
   else if (value.type === 'bookmark') result = normalizeBookmarkBlock(value);
   else if (value.type === 'noteEmbed') {
@@ -176,7 +176,9 @@ export function prepareNativeEdit(state: ResearchNotebookState, input: unknown):
     if (type === 'external' || type === 'evidence') fail('外部来源内容由用户通过对应插件插入。');
     validateAiFields(edit.fields, aiBlockFields[type]);
     const initial = type === 'noteEmbed' ? { id: edit.generatedId, type: 'noteEmbed' } : createResearchContentBlock(type === 'media' ? 'image' : type) ?? fail('不支持创建此内容类型。');
-    edit.block = checkedBlock(state, { ...initial, ...edit.fields, id: edit.generatedId } as ResearchNotebookBlock, edit.noteId);
+    const layout = type === 'flow' && Array.isArray(edit.fields.steps) && edit.fields.layout === undefined
+      ? { layout: undefined } : {};
+    edit.block = checkedBlock(state, { ...initial, ...layout, ...edit.fields, id: edit.generatedId } as ResearchNotebookBlock, edit.noteId);
   }
   if (edit.action === 'term-save') {
     validateAiFields(edit.fields, aiTermFields);

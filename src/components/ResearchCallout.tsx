@@ -1,6 +1,6 @@
 import { useLocale } from "../i18n/react.ts";
 import { t } from "../i18n/locale.ts";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { RotateCcw, Settings2, X } from "lucide-react";
 import { defaultCalloutAppearance, normalizeCalloutAppearance, normalizeCalloutColor, type CalloutAppearance, type ResearchCalloutBlock } from "../domain/researchCallout.ts";
 import ResearchTextBlock from "./ResearchTextBlock.tsx";
@@ -74,6 +74,25 @@ function CalloutSettings({ block, trigger, onPatch, onClose }: {
   </div>;
 }
 
+export function ResearchCalloutFrame({ appearance, label, children, overlays }: {
+  appearance: Readonly<CalloutAppearance>;
+  label: ReactNode;
+  children: ReactNode;
+  overlays?: ReactNode;
+}) {
+  const width = appearance.borderWidth;
+  const dasharray = appearance.borderStyle === "dashdot" ? `${7 * width} ${3 * width} ${width} ${3 * width}`
+    : appearance.borderStyle === "dashed" ? `${5 * width} ${3 * width}` : undefined;
+  return <div className="research-callout">
+    <svg className="research-callout-border" aria-hidden="true">
+      <rect x={width / 2} y={width / 2} width={`calc(100% - ${width}px)`} height={`calc(100% - ${width}px)`} rx={Math.max(0, 4 - width / 2)} fill="none" stroke={appearance.borderColor} strokeWidth={width} strokeDasharray={dasharray} />
+    </svg>
+    <span className="research-callout-label" style={{ backgroundColor: appearance.labelBackground, color: appearance.labelColor }}>{label}</span>
+    <div className="research-callout-body">{children}</div>
+    {overlays}
+  </div>;
+}
+
 export default function ResearchCallout({ block, readOnly, onPatch, onComplete }: {
   block: ResearchCalloutBlock;
   readOnly: boolean;
@@ -82,19 +101,11 @@ export default function ResearchCallout({ block, readOnly, onPatch, onComplete }
 }) {
   useLocale();
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
-  const { appearance } = block;
-  const width = appearance.borderWidth;
-  const dasharray = appearance.borderStyle === "dashdot" ? `${7 * width} ${3 * width} ${width} ${3 * width}`
-    : appearance.borderStyle === "dashed" ? `${5 * width} ${3 * width}` : undefined;
   const close = (restoreFocus = false) => { if (restoreFocus) trigger?.focus({ preventScroll: true }); setTrigger(null); };
   return <>
-    <div className="research-callout">
-      <svg className="research-callout-border" aria-hidden="true">
-        <rect x={width / 2} y={width / 2} width={`calc(100% - ${width}px)`} height={`calc(100% - ${width}px)`} rx={Math.max(0, 4 - width / 2)} fill="none" stroke={appearance.borderColor} strokeWidth={width} strokeDasharray={dasharray} />
-      </svg>
-      <span className="research-callout-label" style={{ backgroundColor: appearance.labelBackground, color: appearance.labelColor }}>{block.title || t("提示")}</span>
-      <div className="research-callout-body"><ResearchTextBlock value={block.text} label={t("Callout 正文")} kind="callout" readOnly={readOnly} onChange={(text) => onPatch({ text })} onComplete={onComplete} /></div>
-    </div>
+    <ResearchCalloutFrame appearance={block.appearance} label={block.title || t("提示")}>
+      <ResearchTextBlock value={block.text} label={t("Callout 正文")} kind="callout" readOnly={readOnly} onChange={(text) => onPatch({ text })} onComplete={onComplete} />
+    </ResearchCalloutFrame>
     {!readOnly && <button className="research-callout-settings-button" type="button" data-ui="icon-action" aria-label={t("Callout 设置")} title={t("Callout 设置")} aria-expanded={!!trigger} onClick={(event) => setTrigger(trigger ? null : event.currentTarget)}><Settings2 size={13} /></button>}
     {!readOnly && trigger && <CalloutSettings block={block} trigger={trigger} onPatch={onPatch} onClose={close} />}
   </>;

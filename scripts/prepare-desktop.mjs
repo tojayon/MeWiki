@@ -1,0 +1,99 @@
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'vite';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const workspace = path.join(root, '.mewiki');
+const runtime = path.join(workspace, 'desktop-runtime');
+const nodeVersion = '24.22.3';
+const nodeIntegrity = 'e612af99f626ab415ea225af6bce5c971feb448cb5cae250bb1c3fa50c5f7d9f';
+
+function run(command, args, cwd = root) {
+  const result = spawnSync(command, args, { cwd, stdio: 'inherit', windowsHide: true });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`${command} exited with ${result.status}.`);
+}
+
+async function prepareNode(stage) {
+  const distribution = `node-v${nodeVersion}-win-x64`;
+  const archive = path.join(workspace, `${distribution}.zip`);
+  let bytes = await readFile(archive).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  if (!bytes) {
+    const response = await fetch(`https://nodejs.org/dist/v${nodeVersion}/${distribution}.zip`, { signal: AbortSignal.timeout(120000) });
+    if (!response.ok) throw new Error(`Node.js runtime download failed (${response.status}).`);
+    bytes = Buffer.from(await response.arrayBuffer());
+  }
+  if (createHash('sha256').update(bytes).digest('hex') !== nodeIntegrity) throw new Error('Node.js runtime integrity verification failed.');
+  await writeFile(archive, bytes);
+  await mkdir(path.join(stage, 'node'));
+  run('tar.exe', ['-xf', archive, '-C', path.join(stage, 'node'), '--strip-components', '1', `${distribution}/node.exe`, `${distribution}/LICENSE`]);
+}
+
+async function removeStage(directory) {
+  const info = await lstat(directory).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  if (!info) return;
+  const resolved = await realpath(directory);
+  if (info.isSymbolicLink() || path.dirname(resolved) !== await realpath(workspace) || path.basename(resolved) !== path.basename(directory)) {
+    throw new Error('The MeWiki desktop staging path is outside its build directory.');
+  }
+  await rm(resolved, { recursive: true, force: true });
+}
+
+if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('Build this installer with x64 Node.js on Windows.');
+if (!process.env.npm_execpath) throw new Error('Run npm run desktop:prepare.');
+const npm = process.env.npm_execpath;
+await mkdir(workspace, { recursive: true });
+const stage = await mkdtemp(path.join(workspace, 'desktop-stage-'));
+try {
+  run(process.execPath, [npm, 'run', 'build']);
+  const result = await build({
+    root,
+    configFile: false,
+    publicDir: false,
+    build: {
+      ssr: 'server/desktopService.ts',
+      outDir: stage,
+      emptyOutDir: false,
+      rolldownOptions: { output: { entryFileNames: 'service.mjs' } },
+    },
+  });
+  if (Array.isArray(result) || !('output' in result)) throw new Error('Could not resolve desktop service dependencies.');
+  const packages = new Set(['@fontsource-variable/noto-sans-sc', '@fontsource-variable/noto-serif-sc', 'katex', 'highlight.js']);
+  for (const chunk of result.output) if (chunk.type === 'chunk') {
+    for (const imported of [...chunk.imports, ...chunk.dynamicImports]) {
+      if (!imported.startsWith('node:') && !imported.startsWith('.') && !result.output.some(file => file.fileName === imported)) {
+        packages.add(imported.split('/').slice(0, imported.startsWith('@') ? 2 : 1).join('/'));
+      }
+    }
+  }
+  const lock = JSON.parse(await readFile(path.join(root, 'package-lock.json'), 'utf8'));
+  const dependencies = Object.fromEntries([...packages].map(name => {
+    const locked = lock.packages[`node_modules/${name}`];
+    if (!locked?.version) throw new Error(`Missing locked desktop dependency: ${name}`);
+    return [name, locked.version];
+  }));
+  const manifest = { name: 'mewiki-desktop-runtime', version: lock.version, private: true, type: 'module', dependencies };
+  lock.name = manifest.name;
+  lock.packages[''] = { name: manifest.name, version: manifest.version, dependencies };
+  await writeFile(path.join(stage, 'package.json'), JSON.stringify(manifest));
+  await writeFile(path.join(stage, 'package-lock.json'), JSON.stringify(lock));
+  run(process.execPath, [npm, 'install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], stage);
+  await prepareNode(stage);
+  await cp(path.join(root, 'dist'), path.join(stage, 'dist'), { recursive: true });
+  const plugins = path.join(root, 'plugins');
+  for (const entry of await readdir(plugins, { withFileTypes: true })) if (entry.isDirectory()) {
+    const destination = path.join(stage, 'plugins', entry.name);
+    await mkdir(destination, { recursive: true });
+    await cp(path.join(plugins, entry.name, 'manifest.json'), path.join(destination, 'manifest.json'));
+  }
+  await cp(path.join(root, 'LICENSE'), path.join(stage, 'LICENSE'));
+  await cp(path.join(root, 'THIRD_PARTY_NOTICES.md'), path.join(stage, 'THIRD_PARTY_NOTICES.md'));
+  await cp(path.join(root, 'docs/licenses/THIRD_PARTY_LICENSES.txt'), path.join(stage, 'THIRD_PARTY_LICENSES.txt'));
+  await removeStage(runtime);
+  await rename(stage, runtime);
+} finally {
+  await removeStage(stage);
+}

@@ -9,7 +9,7 @@ import type { ResearchNotebookState } from "../domain/researchNotebook.ts";
 import { Formula } from "./Formula.tsx";
 import "./ResearchOutline.css";
 
-export default function ResearchSymbolBacklinks({ state, entry, onOpenFormula, onClose, recipe, recipeActive = false, onRecipeActiveChange, extraTabs, panelControls, hidden }: {
+export default function ResearchSymbolBacklinks({ state, entry, onOpenFormula, onClose, recipe, recipeActive = false, onRecipeActiveChange, extraTabs, panelControls, hidden, ribbonOnly }: {
   state: ResearchNotebookState;
   entry: ResearchSymbolEntry;
   onOpenFormula: (address: FormulaAddress) => void;
@@ -20,6 +20,7 @@ export default function ResearchSymbolBacklinks({ state, entry, onOpenFormula, o
   extraTabs?: ReactNode;
   panelControls?: ReactNode;
   hidden?: boolean;
+  ribbonOnly?: boolean;
 }) {
   useLocale();
   const definitions = useMemo(() => listFormulaOutputs(state, entry.id), [state, entry.id]);
@@ -33,13 +34,13 @@ export default function ResearchSymbolBacklinks({ state, entry, onOpenFormula, o
     if (event.key !== "Escape") return;
     event.preventDefault(); event.stopPropagation(); onClose();
   }}>
-    <header><ResearchSidebarTabs className="research-outline-tabs" label={t('符号右侧面板')} focusGroup="right"
+    {!ribbonOnly && <header><ResearchSidebarTabs className="research-outline-tabs" label={t('符号右侧面板')} focusGroup="right"
       selected={recipeActive ? 'recipe' : 'backlinks'} trailing={extraTabs}
       tabs={[
         { id: 'backlinks', label: t('反向链接'), icon: <Link2 size={18} aria-hidden="true" />, elementId: 'research-symbol-backlinks-tab', controls: 'research-symbol-backlinks-panel' },
         ...(recipe ? [{ id: 'recipe', label: t('变量配方'), icon: <FlaskConical size={18} aria-hidden="true" />, elementId: 'research-symbol-recipe-tab', controls: 'research-symbol-recipe-panel' }] : []),
       ]} onSelect={next => onRecipeActiveChange?.(next === 'recipe')}
-    />{panelControls}</header>
+    /></header>}
     {recipe && <div id="research-symbol-recipe-panel" className="research-outline-recipe-panel" role="tabpanel" aria-labelledby="research-symbol-recipe-tab" hidden={!recipeActive}>{recipe}</div>}
     <div id="research-symbol-backlinks-panel" className="research-symbol-backlinks-content" role="tabpanel" aria-labelledby="research-symbol-backlinks-tab" hidden={recipeActive}>
       <p className="research-symbol-backlinks-name">{entry.name}</p>
@@ -63,6 +64,9 @@ export default function ResearchSymbolBacklinks({ state, entry, onOpenFormula, o
         </li>)}</ol> : <p className="research-outline-empty">{t("暂无公式使用此符号。")}<span>{t("在笔记公式中引用此符号后，会在这里显示。")}</span></p>}
       </nav>
     </div>
-    {!recipeActive && <footer>{definitions.length}  {t("个定义结果 ·")} {appearances.length}  {t("个引用公式")}</footer>}
+    {(panelControls || !recipeActive) && <footer className="research-right-sidebar-footer">
+      {panelControls}
+      {!recipeActive && <span>{definitions.length} {t("个定义结果 ·")} {appearances.length} {t("个引用公式")}</span>}
+    </footer>}
   </aside>;
 }

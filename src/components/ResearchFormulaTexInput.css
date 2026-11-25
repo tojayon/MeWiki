@@ -4,9 +4,9 @@
   min-width: 0;
   box-sizing: border-box;
   margin-top: 8px;
-  border-top: 1px solid #d3deec;
+  border-top: 1px solid var(--mewiki-ui-border);
   padding-top: 6px;
-  color: #243d5a;
+  color: var(--mewiki-ui-ink);
   font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
 }
 .research-formula-tex-input-heading,
@@ -29,16 +29,16 @@
   width: 100%;
   min-width: 0;
   min-height: 112px;
-  border: 1px solid #aebfd5;
+  border: 1px solid var(--mewiki-ui-field-border);
   border-radius: 4px;
   padding: 8px;
   resize: vertical;
-  background: #fff;
-  color: #172033;
+  background: var(--mewiki-ui-surface);
+  color: var(--mewiki-ui-ink);
   font: calc(var(--mewiki-interface-unit, 1px) * 13)/1.65 Consolas, "Cascadia Code", monospace;
   tab-size: 2;
 }
-.research-formula-tex-input textarea[aria-invalid="true"] { border-color: #b32d3d; }
+.research-formula-tex-input textarea[aria-invalid="true"] { border-color: var(--mewiki-ui-danger-solid); }
 .research-formula-tex-live-preview {
   display: flex;
   min-width: 0;
@@ -48,13 +48,13 @@
   overflow-x: auto;
   padding: 8px;
   box-sizing: border-box;
-  color: #173454;
+  color: var(--mewiki-ui-ink);
   font-size: calc(var(--mewiki-interface-unit, 1px) * 21);
 }
 .research-formula-tex-live-preview > .formula { max-width: 100%; }
 .research-formula-tex-live-preview .katex-display { margin: 0; }
-.research-formula-tex-preview-placeholder { color: #61758d; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
-.research-formula-tex-diagnostic { margin-top: 8px; color: #a52536; line-height: 1.6; }
+.research-formula-tex-preview-placeholder { color: var(--mewiki-ui-placeholder); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
+.research-formula-tex-diagnostic { margin-top: 8px; color: var(--mewiki-ui-danger); line-height: 1.6; }
 .research-formula-tex-diagnostic > button {
   border: 0;
   border-radius: 4px;
@@ -68,21 +68,21 @@
 }
 .research-formula-tex-diagnostic > button:hover { text-decoration: underline; }
 .research-formula-tex-diagnostic pre { margin: 3px 0 0; overflow-x: auto; font: calc(var(--mewiki-interface-unit, 1px) * 12)/1.6 Consolas, "Cascadia Code", monospace; }
-.research-formula-tex-diagnostic mark { border-bottom: 2px solid #b32d3d; background: #ffe6e8; color: #8c1727; }
+.research-formula-tex-diagnostic mark { border-bottom: 2px solid var(--mewiki-ui-danger-solid); background: var(--mewiki-ui-danger-soft); color: var(--mewiki-ui-danger); }
 .research-formula-tex-diagnostic p { margin: 0; }
 .research-formula-tex-input-actions { justify-content: flex-end; margin-top: 8px; }
 .research-formula-tex-input-actions > button {
-  border: 1px solid #1547c0;
+  border: 1px solid var(--mewiki-ui-focus);
   border-radius: 4px;
   padding: 5px 12px;
-  background: #1547c0;
-  color: #fff;
+  background: var(--mewiki-ui-accent);
+  color: var(--mewiki-ui-on-accent);
   font: inherit;
   font-weight: 650;
   cursor: pointer;
 }
-.research-formula-tex-input-actions > button:hover:not(:disabled) { background: #113caa; }
-.research-formula-tex-input-actions > button:disabled { border-color: #c4cfdd; background: #e4eaf3; color: #60738d; cursor: not-allowed; }
+.research-formula-tex-input-actions > button:hover:not(:disabled) { background: var(--mewiki-ui-accent-hover); }
+.research-formula-tex-input-actions > button:disabled { border-color: var(--mewiki-ui-border); background: var(--mewiki-ui-surface-muted); color: var(--mewiki-ui-muted); cursor: not-allowed; }
 @container (max-width: 520px) {
   .research-formula-tex-input-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .research-formula-tex-live-preview { min-height: 80px; }

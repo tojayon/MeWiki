@@ -1,0 +1,30 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "MeWiki",
+  "version": "../package.json",
+  "identifier": "org.mewiki.desktop",
+  "build": {
+    "beforeBuildCommand": "npm run desktop:prepare"
+  },
+  "app": {
+    "windows": [],
+    "security": { "capabilities": [] }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["mewiki.ico"],
+    "license": "MIT",
+    "publisher": "MeWiki",
+    "resources": { "../.mewiki/desktop-runtime/": "runtime/" },
+    "windows": {
+      "webviewInstallMode": { "type": "embedBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["SimpChinese", "English"],
+        "installerIcon": "mewiki.ico",
+        "uninstallerIcon": "mewiki.ico"
+      }
+    }
+  }
+}

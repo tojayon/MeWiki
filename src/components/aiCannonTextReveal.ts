@@ -71,8 +71,8 @@ export function createCannonTextReveal(scroll: HTMLElement, name: string) {
   const highlights = [[name, highlight], [`${name}-removed`, removed], [`${name}-written`, written]] as const;
   const style = document.createElement('style');
   style.textContent = `::highlight(${name}) { color: transparent; background-color: transparent; text-decoration-color: transparent; text-shadow: none; }
-    ::highlight(${name}-removed) { color: #812c36; background-color: #f7cbd0; text-decoration: line-through; text-shadow: none; }
-    ::highlight(${name}-written) { color: #225d38; background-color: #bce4c8; text-decoration: none; text-shadow: none; }`;
+    ::highlight(${name}-removed) { color: var(--mewiki-ui-danger); background-color: var(--mewiki-ui-danger-soft); text-decoration: line-through; text-shadow: none; }
+    ::highlight(${name}-written) { color: var(--mewiki-ui-success); background-color: var(--mewiki-ui-success-soft); text-decoration: none; text-shadow: none; }`;
   if (highlight) {
     document.head.append(style);
     for (const [key, value] of highlights) { value!.priority = 1; CSS.highlights.set(key, value!); }

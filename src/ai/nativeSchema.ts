@@ -1,6 +1,7 @@
 import { compileAiFieldValidator } from './fieldValidation.ts';
 import type { ResearchNotebookBlock } from '../domain/researchNotebook.ts';
 import { formulaOperators } from '../domain/researchDictionary.ts';
+import { flowLimits, flowPorts } from '../domain/researchFlow.ts';
 import { researchMarkdownKinds } from '../domain/researchMarkdown.ts';
 
 export const aiString = { type: 'string', maxLength: 40000 };
@@ -41,6 +42,18 @@ export const aiBlockFields = {
   citation: { title: short, authors: short, year: short, venue: short, doi: short, url: short, notes: aiString, pdf: source, pdfName: short, pdfPage: { type: 'integer', minimum: 1 }, section },
   dataset: { title: short, columns: strings, rows: array(array(aiString), 2000), source, sourceName: short, sheetName: short, chart: aiObject({ kind: enumeration(['line', 'scatter', 'bar']), x: { type: 'integer', minimum: 0 }, ys: array({ type: 'integer', minimum: 0 }, 10) }, ['kind', 'x', 'ys']), section },
   diagram: { title: short, mode: enumeration(['mermaid', 'drawing']), code: aiString, strokes: array(aiObject({ id: short, kind: enumeration(['pen', 'line', 'arrow', 'rect', 'ellipse', 'text']), points: array(position, 4000), color: short, width: number, text: short }, ['id', 'kind', 'points', 'color', 'width']), 500), section },
+  flow: {
+    layout: array(aiObject({ stepId: short, direction: enumeration(['columns', 'rows']) }), flowLimits.steps * 2 - 1),
+    title: { ...short, maxLength: flowLimits.title },
+    steps: array(aiObject({ id: { ...short, maxLength: 160 }, title: { ...short, maxLength: flowLimits.title },
+      text: { ...aiString, maxLength: flowLimits.text }, x: number, y: number,
+      appearance: aiObject({ ...colors(['labelBackground', 'labelColor', 'borderColor']), borderStyle: enumeration(['solid', 'dashed', 'dashdot']), borderWidth: number }),
+    }, ['id', 'title', 'text']), flowLimits.steps),
+    edges: array(aiObject({ id: { ...short, maxLength: 160 }, source: { ...short, maxLength: 160 }, target: { ...short, maxLength: 160 },
+      sourcePort: enumeration(flowPorts), targetPort: enumeration(flowPorts), label: { ...short, maxLength: flowLimits.label } },
+    ['id', 'source', 'target', 'sourcePort', 'targetPort', 'label']), flowLimits.edges),
+    section,
+  },
   noteEmbed: { sourceNoteId: short, blockIds: strings, sourceTitle: short, section },
   external: { note: aiString },
   evidence: { note: aiString },

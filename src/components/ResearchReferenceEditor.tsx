@@ -105,7 +105,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
   const [toolsHost, setToolsHost] = useState<HTMLElement | null>(null);
   const attachRoot = useCallback((element: HTMLDivElement | null) => {
     root.current = element;
-    setToolsHost(element?.classList.contains("research-text-source") ? element.closest<HTMLElement>(".research-note-block") : null);
+    setToolsHost(element?.classList.contains("research-text-source") ? element.closest<HTMLElement>(".research-flow-body, .research-note-block") : null);
   }, []);
   const mount = useRef<HTMLDivElement>(null), sourceInput = useRef<HTMLTextAreaElement>(null), sourceModeRef = useRef(false);
   const [sourceValue, setSourceValue] = useState<string | null>(null);

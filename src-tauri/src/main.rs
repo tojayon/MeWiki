@@ -1,0 +1,286 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+use std::{
+    fs::{self, File},
+    io::{BufRead, BufReader},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use tauri::{
+    webview::{NewWindowFeatures, NewWindowResponse},
+    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry,
+};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+
+const DEFAULT_PORT: u16 = 5280;
+static WINDOW_NUMBER: AtomicUsize = AtomicUsize::new(1);
+
+struct DesktopOptions {
+    port: u16,
+    data_dir: PathBuf,
+}
+
+impl DesktopOptions {
+    fn from_args(data_dir: PathBuf) -> Result<Self, String> {
+        let mut args = std::env::args_os().skip(1);
+        let Some(option) = args.next() else {
+            return Ok(Self {
+                port: DEFAULT_PORT,
+                data_dir,
+            });
+        };
+        // Pair test overrides so an alternate listener never uses the normal desktop profile.
+        let invalid = || "启动参数无效。隔离运行需同时提供 --port 和 --data-dir。".to_owned();
+        if option != "--port" {
+            return Err(invalid());
+        }
+        let port = args
+            .next()
+            .and_then(|value| value.to_str()?.parse::<u16>().ok())
+            .filter(|port| *port != 0 && *port != DEFAULT_PORT)
+            .ok_or_else(invalid)?;
+        if args.next().is_none_or(|option| option != "--data-dir") {
+            return Err(invalid());
+        }
+        let data_dir = PathBuf::from(args.next().ok_or_else(invalid)?);
+        if !data_dir.is_absolute() || args.next().is_some() {
+            return Err(invalid());
+        }
+        Ok(Self { port, data_dir })
+    }
+}
+
+struct DesktopService(Child);
+
+impl DesktopService {
+    fn start(resource_dir: &Path, options: &DesktopOptions) -> Result<Self, String> {
+        let runtime = resource_dir.join("runtime");
+        let settings = options.data_dir.join(".mewiki");
+        fs::create_dir_all(&settings)
+            .map_err(|error| format!("无法创建觅维设置目录。\n{error}"))?;
+        let log_path = settings.join("desktop-service.log");
+        let log =
+            File::create(&log_path).map_err(|error| format!("无法写入启动日志。\n{error}"))?;
+        let mut command = Command::new(runtime.join("node/node.exe"));
+        command
+            .arg(runtime.join("service.mjs"))
+            .arg(&runtime)
+            .arg(options.port.to_string())
+            .current_dir(&runtime)
+            .env_remove("NODE_OPTIONS")
+            .env_remove("NODE_PATH")
+            .env_remove("MEWIKI_PLUGIN_DIRECTORY")
+            .env(
+                "MEWIKI_RESEARCH_SETTINGS",
+                settings.join("research-library-settings.json"),
+            )
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(log);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        let mut service = Self(
+            command
+                .spawn()
+                .map_err(|error| format!("无法启动觅维本地服务。\n{error}"))?,
+        );
+        let output = service.0.stdout.take().ok_or("无法读取觅维启动状态。")?;
+        let (send, receive) = mpsc::channel();
+        thread::spawn(move || {
+            for line in BufReader::new(output).lines().map_while(Result::ok) {
+                if send.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let ready = format!("MEWIKI_READY 127.0.0.1:{}", options.port);
+        match receive.recv_timeout(Duration::from_secs(20)).as_deref() {
+            Ok(line) if line == ready => Ok(service),
+            Ok("MEWIKI_ERROR PORT_IN_USE") => Err(format!("本机端口 {} 已被占用。请关闭正在运行的 MeWiki 源码版或其他占用该端口的程序，再打开觅维。", options.port)),
+            _ => Err(format!("觅维本地服务未能启动。启动日志位于：\n{}", log_path.display())),
+        }
+    }
+}
+
+impl Drop for DesktopService {
+    fn drop(&mut self) {
+        // Closing the pipe also stops the service when Windows terminates the launcher.
+        drop(self.0.stdin.take());
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            match self.0.try_wait() {
+                Ok(Some(_)) => return,
+                Ok(None) => thread::sleep(Duration::from_millis(25)),
+                Err(_) => break,
+            }
+        }
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn native_navigation(url: &Url, port: u16) -> bool {
+    url.as_str() == "about:blank"
+        || (url.scheme() == "http"
+            && url.host_str() == Some("127.0.0.1")
+            && url.port() == Some(port)
+            && url.username().is_empty()
+            && url.password().is_none())
+}
+
+fn open_external(url: &Url) {
+    if matches!(url.scheme(), "http" | "https" | "mailto") {
+        let _ = open::that_detached(url.as_str());
+    }
+}
+
+#[cfg(windows)]
+fn close_native_popup_with_webview(window: &WebviewWindow) -> tauri::Result<()> {
+    use webview2_com::WindowCloseRequestedEventHandler;
+
+    let app = window.app_handle().clone();
+    let label = window.label().to_owned();
+    window.with_webview(move |webview| {
+        // Wry handles window.close() on the WebView container, which is a child of the Tauri window.
+        let handler = WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+            let app = app.clone();
+            let label = label.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Some(window) = app.get_webview_window(&label) {
+                    let _ = window.destroy();
+                }
+            });
+            Ok(())
+        }));
+        unsafe {
+            if let Ok(core) = webview.controller().CoreWebView2() {
+                let _ = core.add_WindowCloseRequested(&handler, &mut Default::default());
+            }
+        }
+    })
+}
+
+fn desktop_window(
+    app: &AppHandle,
+    label: &str,
+    url: Url,
+    options: &DesktopOptions,
+    features: Option<NewWindowFeatures>,
+) -> tauri::Result<WebviewWindow> {
+    let port = options.port;
+    let popup_app = app.clone();
+    let popup_options = DesktopOptions {
+        port,
+        data_dir: options.data_dir.clone(),
+    };
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
+        .title("觅维 · MeWiki")
+        .inner_size(1360.0, 900.0)
+        .min_inner_size(420.0, 360.0)
+        .data_directory(options.data_dir.join("WebView2"))
+        .browser_extensions_enabled(false)
+        .on_navigation(move |url| {
+            if native_navigation(url, port) {
+                return true;
+            }
+            open_external(url);
+            false
+        })
+        .on_new_window(move |url, features| {
+            if !native_navigation(&url, port) {
+                open_external(&url);
+                return NewWindowResponse::Deny;
+            }
+            // Let the caller retain its WindowProxy and per-window session storage.
+            let label = format!(
+                "workspace-{}",
+                WINDOW_NUMBER.fetch_add(1, Ordering::Relaxed)
+            );
+            let blank = Url::parse("about:blank").expect("constant URL");
+            match desktop_window(&popup_app, &label, blank, &popup_options, Some(features)) {
+                Ok(window) => NewWindowResponse::Create { window },
+                Err(_) => NewWindowResponse::Deny,
+            }
+        })
+        .on_document_title_changed(|window, title| {
+            if !title.is_empty() {
+                let _ = window.set_title(&title);
+            }
+        });
+    if let Some(features) = features {
+        let window = builder.window_features(features).build()?;
+        #[cfg(windows)]
+        close_native_popup_with_webview(&window)?;
+        Ok(window)
+    } else {
+        builder.build()
+    }
+}
+
+fn open_desktop(app: &AppHandle<Wry>) -> Result<DesktopService, String> {
+    let options = DesktopOptions::from_args(
+        app.path()
+            .app_local_data_dir()
+            .map_err(|error| error.to_string())?,
+    )?;
+    let resource_dir = app
+        .path()
+        .resource_dir()
+        .map_err(|error| error.to_string())?;
+    let service = DesktopService::start(&resource_dir, &options)?;
+    let url = Url::parse(&format!("http://127.0.0.1:{}", options.port))
+        .map_err(|error| error.to_string())?;
+    desktop_window(app, "main", url, &options, None)
+        .map_err(|error| format!("无法打开觅维窗口。请检查 Microsoft Edge WebView2。\n{error}"))?;
+    Ok(service)
+}
+
+fn main() {
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app
+                .get_webview_window("main")
+                .or_else(|| app.webview_windows().into_values().next())
+            {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            match open_desktop(app.handle()) {
+                Ok(service) => {
+                    app.manage(std::sync::Mutex::new(Some(service)));
+                }
+                Err(error) => {
+                    let handle = app.handle().clone();
+                    app.dialog()
+                        .message(error)
+                        .title("觅维启动失败")
+                        .kind(MessageDialogKind::Error)
+                        .show(move |_| handle.exit(1));
+                }
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("failed to initialize MeWiki desktop");
+    app.run(|app, event| {
+        if let RunEvent::Exit = event {
+            if let Some(service) = app.try_state::<std::sync::Mutex<Option<DesktopService>>>() {
+                if let Ok(mut service) = service.lock() {
+                    service.take();
+                }
+            }
+        }
+    });
+}

@@ -8,14 +8,13 @@ export interface ResearchSidebarTab<T extends string> {
   elementId?: string;
 }
 
-export default function ResearchSidebarTabs<T extends string>({ tabs, selected, label, className, vertical = false, expanded, leading, trailing, focusGroup, onSelect }: {
+export default function ResearchSidebarTabs<T extends string>({ tabs, selected, label, className, vertical = false, expanded, trailing, focusGroup, onSelect }: {
   tabs: readonly ResearchSidebarTab<T>[];
   selected: T;
   label: string;
   className: string;
   vertical?: boolean;
   expanded?: T;
-  leading?: ReactNode;
   trailing?: ReactNode;
   focusGroup?: string;
   onSelect: (id: T, trigger: HTMLButtonElement) => void;
@@ -39,7 +38,6 @@ export default function ResearchSidebarTabs<T extends string>({ tabs, selected, 
       replacement?.focus({ preventScroll: true });
     });
   }}>
-    {leading}
     {tabs.map(tab => <button key={tab.id} id={tab.elementId} type="button" role="tab" aria-label={tab.label} title={tab.label}
       aria-selected={selected === tab.id} aria-expanded={vertical ? expanded === tab.id : undefined}
       aria-controls={tab.controls} tabIndex={selected === tab.id ? 0 : -1}

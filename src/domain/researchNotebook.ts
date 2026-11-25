@@ -10,6 +10,7 @@ import {
 } from "./researchDictionary.ts";
 import { normalizeTermEntries, type ResearchTermEntry } from "./researchTerms.ts";
 import { listFormulaConsumers } from "./researchFormulaLinks.ts";
+import { createResearchFlow } from "./researchFlow.ts";
 import { isResearchRichBlock, normalizeResearchRichBlock, serializeResearchRichMarkdown, type ResearchRichContentBlock } from "./researchRichContent.ts";
 import { formulaLatexError } from "./formulaLatex.ts";
 import { normalizeFormulaRecipe } from "./researchRecipeMetadata.ts";
@@ -351,6 +352,7 @@ function convertResearchBlockContent(
   evidence?: ResearchEvidenceContext,
 ): ResearchNotebookBlock | null {
   if (researchContentType(block) === type) return block;
+  if (type === "flow") return createResearchFlow(block.id, id(), block.type === "callout" ? block.title : "", block.type === "callout" ? block.text : researchBlockText(block), block.type === "callout" ? block.appearance : undefined);
   const text = researchBlockText(block);
   if (type === "image" || type === "audio" || type === "video" || type === "pdf" || type === "file") {
     if (block.type === "citation" && block.pdf && (type === "pdf" || type === "file")) return { id: block.id, type: "media", kind: type, source: block.pdf, alt: block.pdfName || block.title, caption: serializeResearchRichMarkdown(block), ...(type === "pdf" ? { document: { page: block.pdfPage ?? 1 } } : {}) };
@@ -423,6 +425,7 @@ export function createResearchContentBlock(
   const blockId = id();
   if (type === 'external' || type === 'noteEmbed') return null;
   if (type === "image" || type === "audio" || type === "video" || type === "pdf" || type === "file") return { id: blockId, type: "media", kind: type };
+  if (type === "flow") return createResearchFlow(blockId, id());
   if (type === "bookmark") return { id: blockId, type };
   if (type === "citation") return { id: blockId, type };
   if (type === "dataset") return { id: blockId, type, columns: [], rows: [] };

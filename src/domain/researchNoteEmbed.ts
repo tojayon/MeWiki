@@ -90,6 +90,7 @@ export function noteEmbedBlockLabel(block: ResearchNotebookBlock): string {
   if (block.type === 'bookmark') return block.title || block.url || '网页链接';
   if (block.type === 'citation') return [block.title, block.authors].filter(Boolean).join(' · ') || '文献引用';
   if (block.type === 'dataset') return block.title || '数据与图表';
+  if (block.type === 'flow') return block.title || '流程块';
   if (block.type === 'diagram') return block.title || '绘图与流程图';
   if (block.type === 'external') return block.title;
   return block.runTitle;

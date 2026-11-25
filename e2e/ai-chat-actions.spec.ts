@@ -342,7 +342,7 @@ for (const gesture of ['keyboard', 'mouse'] as const) test(`attaches uncommitted
   const ai = await setup(page), prompt = ai.getByLabel('任务要求', { exact: true });
   await prompt.fill('保留已有的修改要求');
   await page.getByTestId('mewiki-ai-launcher').click();
-  await expect(ai).toHaveCount(0);
+  await expect(ai).toBeHidden();
   await page.getByRole('button', { name: '切换为编辑模式', exact: true }).click();
   const block = page.locator('[data-block-id="selection-text"]').first();
   await block.locator('.research-editable-text').click();
@@ -436,7 +436,7 @@ test('explains an unlocatable partial formula without opening an unbounded chat 
   const trigger = page.getByRole('button', { name: '用 AI 处理选中文字', exact: true });
   await expect(trigger).toBeVisible(); await trigger.click();
   await expect(page.getByRole('alert')).toContainText('选区无法准确定位');
-  await expect(ai).toHaveCount(0);
+  await expect(ai).toBeHidden();
   await block.locator('.research-editable-text').click({ position: { x: 10, y: 10 } });
   await block.locator('[contenteditable=true]').evaluate(element => {
     const text = [...element.querySelector('p')!.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).at(-1)!;

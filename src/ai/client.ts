@@ -1,6 +1,7 @@
 import type { AiCompletion, AiConnectionTest, AiMessage, AiSettings, AiSettingsInput, AiStreamEvent, AiToolDefinition, AiToolStreamUpdate } from './types.ts';
 import { checkedResponsesReasoning } from './types.ts';
 import { AiRequestError, aiHttpFailure, restoreAiFailure } from './failures.ts';
+import { AI_MAX_TOOL_CALLS } from './limits.ts';
 
 const base = '/api/mewiki/ai';
 const headers = { 'Content-Type': 'application/json', 'X-MeWiki-Request': 'ai' };
@@ -48,7 +49,7 @@ function validCompletion(value: unknown): value is AiCompletion {
   }
   return result.message?.role === 'assistant' && typeof result.message.content === 'string' &&
     Number.isFinite(result.usage?.inputTokens) && result.usage.inputTokens >= 0 && Number.isFinite(result.usage?.outputTokens) && result.usage.outputTokens >= 0 &&
-    (result.message.toolCalls === undefined || (Array.isArray(result.message.toolCalls) && result.message.toolCalls.length <= 16 && result.message.toolCalls.every(call => typeof call.id === 'string' && !!call.id && typeof call.name === 'string' && typeof call.arguments === 'string')));
+    (result.message.toolCalls === undefined || (Array.isArray(result.message.toolCalls) && result.message.toolCalls.length <= AI_MAX_TOOL_CALLS && result.message.toolCalls.every(call => typeof call.id === 'string' && !!call.id && typeof call.name === 'string' && typeof call.arguments === 'string')));
 }
 async function readAiCompletion(response: Response, options: AiCompleteOptions): Promise<AiCompletion> {
   if (!response.body) throw new Error('AI 响应在完成前中断。');
@@ -70,7 +71,8 @@ async function readAiCompletion(response: Response, options: AiCompleteOptions):
         typeof update.name !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(update.name) || typeof update.arguments !== 'string' ||
         (update.reset !== undefined && typeof update.reset !== 'boolean')) throw new Error('AI 响应格式无效。');
       const length = (update.reset ? 0 : toolSizes.get(update.key) ?? 0) + update.arguments.length;
-      if (length > 262144 || (!toolSizes.has(update.key) && toolSizes.size >= 20)) throw new Error('AI 工具参数超过允许长度。');
+      if (!toolSizes.has(update.key) && toolSizes.size >= AI_MAX_TOOL_CALLS) throw new Error('AI 一次返回的工具调用过多。');
+      if (length > 262144) throw new Error('AI 工具参数超过允许长度。');
       toolSizes.set(update.key, length);
       options.onTool?.({ key: update.key, name: update.name, arguments: update.arguments, ...(update.reset !== undefined ? { reset: update.reset } : {}) });
     } else if (event.type === 'done') {

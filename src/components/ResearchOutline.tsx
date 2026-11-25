@@ -9,7 +9,7 @@ import type { ResearchNote } from "../domain/researchNotebook.ts";
 import { buildResearchNoteBacklinks } from "../domain/researchNoteLinks.ts";
 import { getNoteLibrary } from "../domain/researchNoteLibraries.ts";
 
-export default function ResearchOutline({ headings, contentRef, onNavigate, onClose, notes, noteId, contentId, onOpenNote, recipe, recipeActive = false, onRecipeActiveChange, contentAvailable = true, hidden, extraTabs, panelControls, tab = 'outline', onTabChange }: {
+export default function ResearchOutline({ headings, contentRef, onNavigate, onClose, notes, noteId, contentId, onOpenNote, recipe, recipeActive = false, onRecipeActiveChange, contentAvailable = true, hidden, ribbonOnly, extraTabs, panelControls, tab = 'outline', onTabChange }: {
   headings: readonly ResearchOutlineHeading[];
   contentRef: RefObject<HTMLDivElement | null>;
   onNavigate: (heading: ResearchOutlineHeading) => void;
@@ -23,6 +23,7 @@ export default function ResearchOutline({ headings, contentRef, onNavigate, onCl
   onRecipeActiveChange?: (active: boolean) => void;
   contentAvailable?: boolean;
   hidden?: boolean;
+  ribbonOnly?: boolean;
   extraTabs?: ReactNode;
   panelControls?: ReactNode;
   tab?: 'outline' | 'backlinks';
@@ -70,7 +71,7 @@ export default function ResearchOutline({ headings, contentRef, onNavigate, onCl
     if (event.key !== "Escape") return;
     event.preventDefault(); event.stopPropagation(); onClose();
   }}>
-    <header>{notes ? <ResearchSidebarTabs className="research-outline-tabs" label={t('笔记右侧面板')} focusGroup="right"
+    {!ribbonOnly && <header>{notes ? <ResearchSidebarTabs className="research-outline-tabs" label={t('笔记右侧面板')} focusGroup="right"
       selected={recipeActive ? 'recipe' : tab} trailing={extraTabs}
       tabs={contentAvailable ? [
         { id: 'outline', label: t('大纲'), icon: <ListTree size={18} aria-hidden="true" /> },
@@ -78,7 +79,7 @@ export default function ResearchOutline({ headings, contentRef, onNavigate, onCl
         ...(recipe ? [{ id: 'recipe', label: t('变量配方'), icon: <FlaskConical size={18} aria-hidden="true" />, elementId: 'research-note-recipe-tab', controls: 'research-note-recipe-panel' }] : []),
       ] : []}
       onSelect={next => { if (next !== 'recipe') onTabChange?.(next as 'outline' | 'backlinks'); onRecipeActiveChange?.(next === 'recipe'); }}
-    /> : <strong>{t("大纲")}</strong>}{panelControls}</header>
+    /> : <strong>{t("大纲")}</strong>}</header>}
     {recipe && <div id="research-note-recipe-panel" className="research-outline-recipe-panel" role="tabpanel" aria-labelledby="research-note-recipe-tab" hidden={!recipeActive || !contentAvailable}>{recipe}</div>}
     {!recipeActive && contentAvailable && (tab === "outline" ? <>
     <nav aria-label={t("文章标题")}>
@@ -90,7 +91,6 @@ export default function ResearchOutline({ headings, contentRef, onNavigate, onCl
           }}><span className="research-outline-number">{heading.number}</span>{" "}<span>{heading.text || t("未命名标题")}</span></button>
       </li>)}</ol> : <p className="research-outline-empty">{t("这篇文章还没有层级标题。")}<span>{t("使用 # 至 ###### 添加标题后，会在这里显示。")}</span></p>}
     </nav>
-    <footer>{headings.length}  {t("个标题")}</footer>
     </> : <><nav aria-label={t("引用当前笔记的笔记")}>
       {backlinks.length ? <ol className="research-note-backlinks">{backlinks.map(link => {
         const source = notes?.find(note => note.id === link.noteId);
@@ -99,6 +99,10 @@ export default function ResearchOutline({ headings, contentRef, onNavigate, onCl
           <small>{source && getNoteLibrary(source) === "foundation" ? t("基础理论") : t("研究记录")}</small><span>{link.excerpt}</span>
         </button></li>;
       })}</ol> : <p className="research-outline-empty">{t("暂无笔记引用此篇。")}<span>{t("在其他笔记中输入 @，即可插入指向这里的链接。")}</span></p>}
-    </nav><footer>{backlinks.length}  {t("篇引用笔记")}</footer></>)}
+    </nav></>)}
+    {(panelControls || (!recipeActive && contentAvailable)) && <footer className="research-right-sidebar-footer">
+      {panelControls}
+      {!recipeActive && contentAvailable && <span>{tab === 'outline' ? headings.length : backlinks.length} {tab === 'outline' ? t('个标题') : t('篇引用笔记')}</span>}
+    </footer>}
   </aside>;
 }

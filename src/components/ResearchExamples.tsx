@@ -241,7 +241,7 @@ export default function ResearchExamples({ block, readOnly, onPatch, renderBlock
     });
   };
 
-  return <div ref={ref} className="research-examples" style={style} role="group" aria-label={t("标签页")}>
+  return <div ref={ref} className="research-examples" data-mewiki-custom-tabs={block.appearance ? '' : undefined} style={block.appearance || staticView ? style : undefined} role="group" aria-label={t("标签页")}>
     <strong className="research-examples-label" data-label-position={block.labelPosition ?? "center"} title={title}><span>{title}</span></strong>
     <header className="research-examples-header">
       <div ref={stripRef} className="research-examples-tabs" role="tablist" aria-label={t("标签切换")} onKeyDown={handleKeys}>

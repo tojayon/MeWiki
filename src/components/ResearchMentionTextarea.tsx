@@ -74,7 +74,6 @@ export function MentionPicker({ getAnchor, popupRef, kind, choices, total, activ
       window.visualViewport?.removeEventListener("resize", place); window.visualViewport?.removeEventListener("scroll", place);
     };
   }, [popupRef]);
-  useLayoutEffect(() => { popupRef.current?.querySelector('.is-highlighted')?.scrollIntoView({ block: "nearest" }); }, [active, query, popupRef]);
   return <div ref={popupRef} id={id} popover="manual" className="research-note-mention-picker" role="dialog" aria-label={symbol ? t("插入词典符号") : term ? t("插入术语") : t("插入笔记引用")}
     onBlur={onSessionBlur}
     onKeyDown={event => { event.stopPropagation(); if (event.key === "Escape") { event.preventDefault(); if (!event.nativeEvent.isComposing) onCancel(); } }}

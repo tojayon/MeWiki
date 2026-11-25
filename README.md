@@ -158,6 +158,10 @@ AI 请求经过本机服务，发送到你选择的模型服务；该服务会�
 
 希望直接在线使用，可打开 **[wiki.mecore.cc](https://wiki.mecore.cc)**；以下步骤安装本仓库的本地版，无需 MeAccount 账户。
 
+Windows x64 支持 Tauri 桌面安装包。从源码生成安装包，见[桌面构建说明](docs/DEVELOPMENT.md#构建-windows-桌面安装包)。安装操作和旧资料迁移见[快速开始手册](docs/wiki/01-getting-started.md#windows-桌面版)。
+
+### 从源码运行
+
 需要 **Node.js 22.13 或更新的受支持版本**、npm 和 Git。
 
 ```sh

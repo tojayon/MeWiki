@@ -5,6 +5,7 @@ import { useLocale } from "../i18n/react.ts";
 import { t, localizeError } from "../i18n/locale.ts";
 import { buildSettingsUrl, closeSettings, openSettings, searchSettings, type SettingsSection } from "../state/settingsNavigation.ts";
 import { useLibraryWorkspace } from "../state/LibraryWorkspaceContext.ts";
+import { setAppearance, useAppearance, type Appearance } from '../state/appearance.ts';
 import type { useResearchLibrary } from "../state/useResearchNotebook.ts";
 import LanguageSettings from "./LanguageSettings.tsx";
 import InterfaceFontSettings from './InterfaceFontSettings.tsx';
@@ -39,6 +40,7 @@ function SettingsGroup({ title, description, children, id }: { title: string; de
 
 export default function SettingsPage({ section, library, readOnly, sidebarCollapsed, outlineCollapsed, onReadOnlyChange, onSidebarCollapsedChange, onOutlineCollapsedChange, onOpenHelp, onBusyChange }: Props) {
   useLocale();
+  const appearance = useAppearance();
   const workspace = useLibraryWorkspace();
   const [query, setQuery] = useState("");
   const [libraryWorking, setLibraryWorking] = useState(false);
@@ -51,7 +53,7 @@ export default function SettingsPage({ section, library, readOnly, sidebarCollap
   const pendingTarget = useRef<string | null>(null);
   const active = section ?? "general";
   const sections = [
-    { id: "general", label: t("通用"), description: t("语言、字体、阅读与布局"), icon: Settings2, group: t("偏好设置") },
+    { id: "general", label: t("通用"), description: t("主题、语言、字体与布局"), icon: Settings2, group: t("偏好设置") },
     { id: "libraries", label: t("资料库管理"), description: t("创建、添加与切换资料库"), icon: FolderOpen, group: t("资料与存储") },
     { id: "storage", label: t("存储位置"), description: t("保存路径与自动保存"), icon: HardDrive, group: t("资料与存储") },
     { id: "backup", label: t("备份与恢复"), description: t("导出备份与恢复资料"), icon: Download, group: t("资料与存储") },
@@ -62,6 +64,7 @@ export default function SettingsPage({ section, library, readOnly, sidebarCollap
   ] as const;
   const current = sections.find(item => item.id === active)!;
   const searchable = [
+    { id: 'setting-appearance', section: 'general', title: t('界面主题'), description: t('浅色、深色或跟随系统'), keywords: 'theme appearance color 外观 配色 暗黑 明亮' },
     { id: "setting-language", section: "general", title: t("界面语言"), description: t("简体中文或 English，保留笔记原文。"), keywords: "language locale 中文 English" },
     { id: 'setting-font', section: 'general', title: t('界面字体'), description: t('选择字体，分别调整界面与正文的字号。'), keywords: 'font size typography appearance TTF OTF WOFF WOFF2 字体 字号 大小 外观 排版' },
     { id: "setting-mode", section: "general", title: t("笔记模式"), description: t("选择只读查看或编辑模式。"), keywords: "editor read edit 编辑 阅读 只读" },
@@ -142,6 +145,14 @@ export default function SettingsPage({ section, library, readOnly, sidebarCollap
         <div hidden={searching}>
           {libraryScoped && <div className="mewiki-settings-scope"><FolderOpen size={17} /><span>{t("当前资料库")}<strong>{workspace.profile.name}</strong></span><button type="button" disabled={busy} onClick={() => openSettings("libraries")}>{t("切换资料库")}<ChevronRight size={14} /></button></div>}
           <div hidden={active !== "general"}>
+            <div className="mewiki-setting-row mewiki-appearance-row" id="setting-appearance" tabIndex={-1}>
+              <label htmlFor="mewiki-appearance"><strong>{t('界面主题')}</strong></label>
+              <select id="mewiki-appearance" value={appearance} onChange={event => setAppearance(event.target.value as Appearance)}>
+                <option value="system">{t('跟随系统')}</option>
+                <option value="light">{t('浅色')}</option>
+                <option value="dark">{t('深色')}</option>
+              </select>
+            </div>
             <SettingsGroup title={t("界面语言")} description={t('跟随浏览器首次选择；切换不会翻译笔记内容。')} id="setting-language"><LanguageSettings /></SettingsGroup>
             <SettingsGroup title={t('界面字体')} id="setting-font"><InterfaceFontSettings /></SettingsGroup>
             <SettingsGroup title={t("阅读与布局")} description={t("适用于此窗口，并在此浏览器中记住你的选择。")}>

@@ -22,11 +22,11 @@
   margin: 0;
   font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
   line-height: 1.7;
-  color: #41516a;
+  color: var(--mewiki-ui-secondary);
 }
 .research-storage-section small,
 .research-storage-counts {
-  color: #52627a;
+  color: var(--mewiki-ui-muted);
   font-size: calc(var(--mewiki-interface-unit, 1px) * 11);
   line-height: 1.6;
 }
@@ -45,11 +45,11 @@
   flex: 1;
   width: 0;
   min-width: 0;
-  border: 1px solid #c9d4e2;
+  border: 1px solid var(--mewiki-ui-border);
   border-radius: 4px;
   padding: 8px;
-  color: #172033;
-  background: #fff;
+  color: var(--mewiki-ui-ink);
+  background: var(--mewiki-ui-surface);
   font: inherit;
   font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
 }
@@ -59,11 +59,11 @@
   justify-content: center;
   gap: 6px;
   min-height: 32px;
-  border: 1px solid #c8d4e3;
+  border: 1px solid var(--mewiki-ui-border);
   border-radius: 4px;
   padding: 6px 10px;
-  color: #1c3c66;
-  background: #fff;
+  color: var(--mewiki-ui-ink);
+  background: var(--mewiki-ui-surface);
   font: inherit;
   font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
   cursor: pointer;
@@ -88,10 +88,10 @@
   display: flex;
   flex-direction: column;
   gap: 7px;
-  border: 1px solid #d3ddea;
+  border: 1px solid var(--mewiki-ui-border);
   border-radius: 4px;
   padding: 10px;
-  background: #f7f9fc;
+  background: var(--mewiki-ui-sidebar);
   font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
 }
 .research-storage-section code {
@@ -123,7 +123,7 @@
   justify-content: space-between;
   gap: 10px;
   padding: 8px;
-  border: 1px solid #dbe3ee;
+  border: 1px solid var(--mewiki-ui-border);
   border-radius: 4px;
 }
 .research-storage-history li > div {
@@ -142,10 +142,10 @@
   display: flex;
   flex-direction: column;
   gap: 9px;
-  border: 1px solid #7e9dd0;
+  border: 1px solid var(--mewiki-ui-field-border);
   border-radius: 4px;
   padding: 12px;
-  background: #f3f7ff;
+  background: var(--mewiki-ui-surface-muted);
   overflow-wrap: anywhere;
   font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
 }
@@ -174,7 +174,7 @@
   display: grid;
   flex: 1;
   place-items: center;
-  color: #41516a;
+  color: var(--mewiki-ui-secondary);
   font-size: calc(var(--mewiki-interface-unit, 1px) * 13);
 }
 @media (max-width: 560px) {

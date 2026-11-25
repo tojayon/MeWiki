@@ -2,13 +2,13 @@
   margin: 0;
   font-size: calc(var(--mewiki-interface-unit, 1px) * 13);
   line-height: 1.7;
-  color: #43546a;
+  color: var(--mewiki-ui-secondary);
 }
 .mewiki-library-row {
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr) auto;
   gap: 12px;
-  border-top: 1px solid #d4deeb;
+  border-top: 1px solid var(--mewiki-ui-border);
   padding: 16px 0;
   align-items: start;
 }
@@ -19,14 +19,14 @@
 }
 .mewiki-library-description > small {
   overflow-wrap: anywhere;
-  color: #526277;
+  color: var(--mewiki-ui-secondary);
 }
 .mewiki-library-badges {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   font-size: calc(var(--mewiki-interface-unit, 1px) * 11);
-  color: #1547c0;
+  color: var(--mewiki-ui-accent);
 }
 .mewiki-library-actions {
   display: flex;
@@ -39,10 +39,10 @@
   justify-content: center;
   gap: 6px;
   padding: 7px 10px;
-  border: 1px solid #b9cbe1;
+  border: 1px solid var(--mewiki-ui-border);
   border-radius: 4px;
-  background: #f6f9fd;
-  color: #213d66;
+  background: var(--mewiki-ui-sidebar);
+  color: var(--mewiki-ui-ink);
   font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
 }
 .mewiki-library-manager button:disabled {
@@ -51,7 +51,7 @@
 .mewiki-library-manager label {
   display: grid;
   gap: 6px;
-  color: #293e59;
+  color: var(--mewiki-ui-ink);
   font-size: calc(var(--mewiki-interface-unit, 1px) * 13);
 }
 .mewiki-library-entry-select { margin: 16px 0; }
@@ -62,7 +62,7 @@
   width: 100%;
   box-sizing: border-box;
   min-width: 0;
-  border: 1px solid #b9cbe1;
+  border: 1px solid var(--mewiki-ui-border);
   border-radius: 4px;
   padding: 9px;
   font: inherit;
@@ -74,24 +74,24 @@
 }
 .mewiki-library-add-form {
   padding-top: 16px;
-  border-top: 1px solid #d4deeb;
+  border-top: 1px solid var(--mewiki-ui-border);
 }
 .mewiki-library-add-form h3 {
   font-size: calc(var(--mewiki-interface-unit, 1px) * 14);
   margin: 0;
 }
 .mewiki-library-manager [role="alert"] {
-  color: #a13521;
+  color: var(--mewiki-ui-warning);
 }
 .mewiki-library-manager [role="status"] {
-  color: #1547c0;
+  color: var(--mewiki-ui-accent);
 }
 .mewiki-workspace-loading {
   min-height: 100dvh;
   display: grid;
   place-content: center;
   gap: 14px;
-  color: #294365;
+  color: var(--mewiki-ui-ink);
   padding: 24px;
 }
 .mewiki-library-switcher {
@@ -100,7 +100,7 @@
   gap: 7px;
   min-width: 0;
   max-width: 230px;
-  color: #254877;
+  color: var(--mewiki-ui-secondary);
 }
 .mewiki-library-switcher span {
   overflow: hidden;

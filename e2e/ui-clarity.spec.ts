@@ -40,6 +40,38 @@ test('uses the shared brand palette in the workspace and browser icon', async ({
   await page.screenshot({ path: info.outputPath('workspace-palette-mobile.png') });
 });
 
+test('switches the workspace theme live, persists it and follows the system on request', async ({ page, context }, info) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  const notebook = page.getByTestId('research-notebook');
+  const settings = await openSettingsSection(page);
+  const theme = settings.getByRole('combobox', { name: '界面主题' });
+  await expect(theme).toHaveValue('system');
+  await theme.selectOption('dark');
+  await expect(page.locator('html')).toHaveAttribute('data-mewiki-theme', 'dark');
+  await expect(settings).toHaveCSS('background-color', 'rgb(29, 32, 36)');
+  const second = await context.newPage();
+  await second.goto('/');
+  await expect(second.locator('html')).toHaveAttribute('data-mewiki-theme', 'dark');
+  await closeSettingsPage(page);
+  await expect(notebook.locator('.research-notebook-sidebar')).toHaveCSS('background-color', 'rgb(27, 29, 33)');
+  await expect(notebook.locator('.research-notebook-mode-tabs [aria-selected="true"]')).toHaveCSS('color', 'rgb(0, 169, 243)');
+  await expect(notebook.locator('.research-note-page')).toHaveCSS('background-color', 'rgb(29, 32, 36)');
+  await page.screenshot({ path: info.outputPath('dark-workspace.png') });
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-mewiki-theme', 'dark');
+  await page.setViewportSize({ width: 390, height: 780 });
+  await openSettingsSection(page);
+  await page.screenshot({ path: info.outputPath('dark-mobile-settings.png') });
+  await theme.selectOption('light');
+  await expect(second.locator('html')).toHaveAttribute('data-mewiki-theme', 'light');
+  await theme.selectOption('system');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-mewiki-theme', 'dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('html')).toHaveAttribute('data-mewiki-theme', 'light');
+});
+
 test('keeps term guidance optional while preserving a draft across language and width changes', async ({ page }, info) => {
   await page.goto('/');
   const notebook = page.getByTestId('research-notebook');
@@ -71,10 +103,12 @@ test('keeps term guidance optional while preserving a draft across language and 
 });
 
 test('keeps map roles visible and explains relations on demand', async ({ page }, info) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/');
   const notebook = page.getByTestId('research-notebook');
   await notebook.getByRole('tab', { name: '理论地图', exact: true }).click();
   await notebook.getByRole('button', { name: '打开地图 全局地图', exact: true }).click();
+  await expect(notebook.locator('.react-flow')).toHaveClass(/\bdark\b/);
   await notebook.getByRole('button', { name: '理论地图图例', exact: true }).click();
   await expect(notebook.locator('.theory-map-legend')).toContainText('内容角色');
   const trigger = notebook.getByRole('button', { name: '地图说明', exact: true });

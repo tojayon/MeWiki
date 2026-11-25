@@ -18,6 +18,7 @@ import { restoreAiTaskCheckpoint } from './checkpoint.ts';
 import { AI_CHAT_MESSAGE_LIMIT, AI_SESSION_CHAR_LIMIT } from './memory.ts';
 import { restoreAiFailure, type AiFailure } from './failures.ts';
 import { restoreAiExecutionSteps, restoreAiRunMetrics, type AiExecutionStep } from './execution.ts';
+import { AI_MAX_TOOL_CALLS } from './limits.ts';
 import { restoreAiReferences, type AiObjectReference } from './references.ts';
 import { hasAiTaskSupport, restoreAiSkillIds, restoreAiTaskSupport, type AiTaskSupport } from './taskSupport.ts';
 import { reconcileAiInlineReferences, restoreAiInlineReferences, type AiInlineReference } from './inlineReferences.ts';
@@ -71,7 +72,7 @@ const contextKey = (value: unknown) => value === undefined || (typeof value === 
 const strings = (value: unknown, max: number, length = 1000): value is string[] => Array.isArray(value) && value.length <= max && value.every(item => text(item, length));
 function restoredReplyActivity(message: AiConversationMessage, available: Set<string>, claimed: Set<string>): AiReplyActivity | undefined {
   const activity = message.activity;
-  if (message.role !== 'assistant' || !record(activity) || !strings(activity.tools, 40) || !strings(activity.proposalIds, 40)) return undefined;
+  if (message.role !== 'assistant' || !record(activity) || !strings(activity.tools, AI_MAX_TOOL_CALLS) || !strings(activity.proposalIds, 40)) return undefined;
   return { tools: [...activity.tools], ...(restoreAiExecutionSteps(activity.steps) ? { steps: restoreAiExecutionSteps(activity.steps) } : {}), proposalIds: activity.proposalIds.filter(id => {
     if (!available.has(id) || claimed.has(id)) return false;
     claimed.add(id); return true;
@@ -274,7 +275,7 @@ export function restoreAiSession(libraryId: string, value: string): AiSession | 
       !contextKey(session.contextKey) || !Array.isArray(session.history) || session.history.length > AI_CHAT_MESSAGE_LIMIT || session.history.some(message => !record(message) || !['user', 'assistant'].includes(message.role) || !text(message.content, 100000) || !contextKey(message.contextKey) || (message.providerName !== undefined && !text(message.providerName, 300)) || (message.model !== undefined && !text(message.model, 300))) ||
       !Array.isArray(session.proposals) || session.proposals.length > 40 || session.proposals.some(proposal => !storedProposal(proposal, libraryId)) ||
       !Array.isArray(session.changes) || session.changes.length > 40 || session.changes.some(change => !storedChange(change, libraryId)) ||
-      !strings(session.appliedIds, 40) || !strings(session.tools, 40) || !strings(session.sourceIds, 1000) ||
+      !strings(session.appliedIds, 40) || !strings(session.tools, AI_MAX_TOOL_CALLS) || !strings(session.sourceIds, 1000) ||
       !text(session.error, 1000) || !text(session.providerName, 300) || !text(session.model, 300) ||
       !Number.isFinite(session.usage?.inputTokens) || session.usage.inputTokens < 0 || !Number.isFinite(session.usage?.outputTokens) || session.usage.outputTokens < 0) return null;
     if (session.changes.some(change => {

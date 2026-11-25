@@ -94,10 +94,12 @@ function observeFlight(page: Page) {
 }
 
 async function textInk(element: Locator, path?: string) {
-  const { data, info } = await sharp(await element.screenshot({ path })).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { data, info } = await sharp(await element.screenshot({ path,
+    style: '.mewiki-ai-cannon-layer, .mewiki-ai-cannon-layer * { visibility: hidden !important; }',
+  })).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   let ink = 0;
   for (let offset = 0; offset < data.length; offset += info.channels) {
-    if (data[offset] < 140 && data[offset + 1] < 150 && data[offset + 2] < 150) ink++;
+    if (0.2126 * data[offset] + 0.7152 * data[offset + 1] + 0.0722 * data[offset + 2] < 165) ink++;
   }
   return ink;
 }
@@ -109,8 +111,8 @@ async function changePaint(element: Locator, path?: string) {
   let redFill = 0, greenFill = 0;
   for (let offset = 0; offset < data.length; offset += info.channels) {
     const r = data[offset], g = data[offset + 1], b = data[offset + 2];
-    if (r === 247 && g === 203 && b === 208) redFill++;
-    if (r === 188 && g === 228 && b === 200) greenFill++;
+    if (r === 253 && g === 236 && b === 240) redFill++;
+    if (r === 237 && g === 248 && b === 221) greenFill++;
   }
   return { redFill, greenFill };
 }
@@ -208,8 +210,8 @@ test('laser preserves two marked rows and turns old text red before cannon fills
     await expect(laser).toHaveCount(1);
     await expect(cannon.locator('.mewiki-ai-cannon-projectile')).toHaveCount(0);
     await expect(block.locator('.mewiki-ai-review-before')).toContainText(before);
-    await expect(originalRow.locator('.mewiki-ai-diff-sign')).toHaveCSS('background-color', 'rgb(251, 226, 227)');
-    await expect(proposedRow.locator('.mewiki-ai-diff-sign')).toHaveCSS('background-color', 'rgb(220, 239, 225)');
+    await expect(originalRow.locator('.mewiki-ai-diff-sign')).toHaveCSS('background-color', 'rgb(253, 236, 240)');
+    await expect(proposedRow.locator('.mewiki-ai-diff-sign')).toHaveCSS('background-color', 'rgb(237, 248, 221)');
     expect([await originalRow.boundingBox(), await proposedRow.boundingBox()]).toEqual(rowBoxes);
     await expect(block.locator('.mewiki-ai-review-after')).toHaveCSS('visibility', 'visible');
     expect(await old.evaluate(element => getComputedStyle(element).textDecorationLine)).toBe('none');

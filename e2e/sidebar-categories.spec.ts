@@ -34,7 +34,7 @@ async function openWorkspace(page: Page, tags = [["模型/调度/队列"], ["模
   await expect(page.getByLabel("笔记标题", { exact: true })).toHaveValue("记录 0");
 }
 
-test("fills the sidebar edges and places one category toggle at the right of the search toolbar", async ({ page }, info) => {
+test("reserves a scrollbar lane without adding horizontal overflow to ordinary sidebar categories", async ({ page }, info) => {
   await openWorkspace(page);
   for (const viewport of [{ width: 1440, height: 800 }, { width: 390, height: 680 }]) {
     await page.setViewportSize(viewport);
@@ -42,10 +42,14 @@ test("fills the sidebar edges and places one category toggle at the right of the
       await page.getByRole("tab", { name: mode.tab, exact: true }).click();
       const sidebar = page.locator(mode.sidebar);
       const tree = sidebar.locator(".research-note-tree");
+      const scroll = sidebar.locator(".research-classified-list");
       const bounds = (await sidebar.boundingBox())!;
       const table = (await tree.boundingBox())!;
       expect(Math.abs(table.x - bounds.x)).toBeLessThanOrEqual(1);
-      expect(Math.abs(table.x + table.width - bounds.x - bounds.width)).toBeLessThanOrEqual(1);
+      expect(bounds.x + bounds.width - table.x - table.width).toBeGreaterThanOrEqual(4);
+      expect(await scroll.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+      await expect(scroll).toHaveCSS("scrollbar-width", "thin");
+      await expect(scroll).toHaveCSS("scrollbar-gutter", "stable");
       const tools = (await sidebar.locator(".research-note-list-tools, .research-dictionary-toolbar").boundingBox())!;
       expect(Math.abs(table.y - tools.y - tools.height)).toBeLessThanOrEqual(1);
       await expect(tree).toHaveCSS("border-radius", "0px");

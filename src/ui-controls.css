@@ -129,8 +129,8 @@
     .research-formula-edit-button,
     .research-formula-settings-button
   )[data-ui="icon-action"][aria-label] {
-  --action-ink: #000;
-  --action-accent: #000;
+  --action-ink: var(--mewiki-ui-ink);
+  --action-accent: var(--mewiki-ui-accent);
 }
 :root .research-block-insert-trigger[data-ui="icon-action"][aria-label] {
   --action-size: 23px;
@@ -140,9 +140,9 @@
 }
 :root .research-note-tag button[data-ui="icon-action"][aria-label] {
   --action-size: 18px;
-  --action-ink: #fff;
-  --action-accent: #fff;
-  --action-hover: #ffffff26;
+  --action-ink: var(--mewiki-ui-on-accent);
+  --action-accent: var(--mewiki-ui-on-accent);
+  --action-hover: var(--mewiki-ui-inverse-hover);
 }
 :root .research-note-tag button[data-ui="icon-action"][aria-label] > svg {
   width: 12px;
@@ -150,9 +150,9 @@
 }
 :root .node-preview-controls button[data-ui="icon-action"][aria-label] {
   --action-size: 22px;
-  --action-ink: #e1f8ff;
-  --action-accent: #54e6ff;
-  --action-hover: #1c5266;
+  --action-ink: var(--mewiki-ui-inverse-ink);
+  --action-accent: var(--mewiki-ui-inverse-accent);
+  --action-hover: var(--mewiki-ui-inverse-hover);
 }
 :root .node-preview-controls button[data-ui="icon-action"][aria-label] > svg {
   width: 12px;

@@ -1,5 +1,6 @@
 import type { AiToolContext } from './tools.ts';
 import { findResearchBlock } from '../domain/researchBlockTree.ts';
+import { AI_MAX_TOOL_CALLS, AI_MAX_TOOL_ROUNDS } from './limits.ts';
 
 export type AiExecutionPhase = 'thinking' | 'tool' | 'responding' | 'review' | 'complete' | 'partial';
 export interface AiExecutionStep {
@@ -17,7 +18,7 @@ export function aiExecutionTarget(context: AiToolContext, args: unknown): Pick<A
   return { noteId: note.id, title: note.title.slice(0, 200), ...(blockId ? { blockId } : {}) };
 }
 export function restoreAiExecutionSteps(value: unknown): AiExecutionStep[] | undefined {
-  if (!Array.isArray(value) || value.length > 40) return;
+  if (!Array.isArray(value) || value.length > AI_MAX_TOOL_CALLS) return;
   const steps: AiExecutionStep[] = [];
   for (const step of value) {
     if (!step || typeof step !== 'object' || !text(step.tool, 128) || !/^[a-zA-Z0-9_-]+$/.test(step.tool) || !['running', 'complete', 'reused', 'error', 'interrupted'].includes(step.status)) continue;
@@ -31,6 +32,6 @@ export function restoreAiRunMetrics(value: unknown): AiRunMetrics | undefined {
   if (!value || typeof value !== 'object') return;
   const item = value as AiRunMetrics;
   const repeatedCalls = item.repeatedCalls ?? 0;
-  if (![item.modelCalls, item.toolCalls, item.reusedCalls, repeatedCalls, item.failedCalls, item.durationMs].every(number => Number.isFinite(number) && number >= 0) || item.modelCalls > 33 || item.toolCalls > 40 || item.reusedCalls + item.failedCalls > item.toolCalls || repeatedCalls > item.toolCalls) return;
+  if (![item.modelCalls, item.toolCalls, item.reusedCalls, repeatedCalls, item.failedCalls, item.durationMs].every(number => Number.isFinite(number) && number >= 0) || item.modelCalls > AI_MAX_TOOL_ROUNDS + 1 || item.toolCalls > AI_MAX_TOOL_CALLS || item.reusedCalls + item.failedCalls > item.toolCalls || repeatedCalls > item.toolCalls) return;
   return { modelCalls: item.modelCalls, toolCalls: item.toolCalls, reusedCalls: item.reusedCalls, repeatedCalls, failedCalls: item.failedCalls, durationMs: item.durationMs };
 }

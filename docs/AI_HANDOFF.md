@@ -1,5 +1,9 @@
 # MeWiki AI 接手指南
 
+流程块（2026-11-24）：新增原生 `flow` 正文类型，支持正文内 Callout 步骤卡、递归横切与竖切、交换位置、四边锚点与分支标签。流程全文、布局和连线保存在 Markdown 块快照和资料库备份；旧坐标用于推导行列。AI 原生字段投影、内容 schema、插入与更新建议、审阅保存和撤回均沿用既有授权路径。图文导出输出静态全文和关系清单，本地 Markdown 图片纳入选图；插件宿主协议不扩展。手册见[第 14 章](wiki/14-diagrams.md#流程块)与[内容类型样例](wiki/21-content-showcase.md#流程块)，维护见[AI 架构](ai/ARCHITECTURE.md#流程块)、[开发说明](DEVELOPMENT.md#流程图放大预览)。验收为流程块单测、全量单测、隔离 Edge 流程和样例导出；构建及当前本地服务分别验证。
+
+全产品主题（2026-11-24）：MeGit 系列色卡以本地语义变量落在 `src/styles/appearance.css`。设置支持跟随系统／浅色／深色，按浏览器来源在所有资料库和窗口共享，不改变笔记、资料权限、Agent 工具或建议保存。地图、Markdown、图表和 AI 审阅随主题；自定义标签页颜色、PDF 原页和导出模板继续独立。导出捕获使用 `data-mewiki-paper` 隔离；维护见[开发说明](DEVELOPMENT.md#应用设置页)，验证见 `e2e/ui-clarity.spec.ts` 和 `e2e/document-surfaces.spec.ts`。
+
 双版本维护（2026-11-16）：公共版新增 `config/edition.json`、公开路径／凭据检查、完整待推送历史检查及社区 CI。接手先读[版本维护](EDITION_MAINTENANCE.md)，运行 `public:check`、`test:maintenance`，本机首次安装 `maintenance:install`。服务版只接收明确的公共提交，不反向整分支合并；专题放所属工程 `.worktrees/`，旧迁移副本放 `.archive/`，避免顶层复制项目。
 
 公共发布与在线入口（2026-11-16）：中英文 README 现区分本仓库的开源本地版和 [wiki.mecore.cc](https://wiki.mecore.cc) 官方在线服务，完整范围与迁移见[在线指南](HOSTED.md)。公共代码只发布已完成的 AI 引用／技能及界面改动；独立服务版的身份、在线存储与部署配置不整分支合回这里。后续维护公开文案时同步两种语言、手册第 1／15 章与当前服务能力，不宣称自动同步、公众注册、在线 AI 或端到端加密已实现。实际复验见 [VERIFICATION](VERIFICATION.md)。

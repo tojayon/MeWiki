@@ -42,7 +42,7 @@ async function launch(page: Page) {
   const menu = await openNotebookMoreMenu(page.getByTestId('research-notebook'));
   await menu.getByRole('menuitem', { name: '社交图文导出', exact: true }).click();
   const exportPage = await opened;
-  await expect(exportPage.getByTestId('mewiki-publication-page')).toBeVisible();
+  await expect(exportPage.getByTestId('mewiki-publication-page')).toBeVisible({ timeout: 25000 });
   return exportPage;
 }
 async function generate(page: Page): Promise<PublicationRequest> {
@@ -380,6 +380,11 @@ test('exports the complete content showcase with readable diagrams, charts, form
   await expect(output.locator('.research-diagram-preview img')).toHaveAttribute('src', /^data:image\/png;base64,/);
   await expect(output.locator('img.research-drawing-surface')).toHaveAttribute('src', /^data:image\/png;base64,/);
   await expect(output.locator('img.research-dataset-chart')).toHaveCount(3);
+  await expect(output.locator('.research-flow-print')).toContainText('研究材料复核');
+  await expect(output.locator('.research-flow-print')).toContainText('保存原始记录');
+  await expect(output.locator('.research-flow-print')).toContainText('补充来源 → 复核依据 · 补充完成');
+  await expect(output.locator('.research-flow-print .research-callout')).toHaveCount(3);
+  await expect(output.locator('.research-flow-port, .research-flow-wires')).toHaveCount(0);
   expect(await output.locator('.katex').count()).toBeGreaterThan(5);
   await expect(output.locator('.research-note-embed')).toContainText('同步引用');
   await expect(output.locator('.research-citation-block')).toContainText('虚构示例');

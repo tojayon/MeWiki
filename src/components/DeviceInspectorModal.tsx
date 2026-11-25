@@ -8,6 +8,7 @@ export default function DeviceInspectorModal({
   title,
   headerCenter,
   hideHeader = false,
+  focusContentOnOpen = false,
   className = "",
   onClose,
   children,
@@ -17,6 +18,7 @@ export default function DeviceInspectorModal({
   title: string;
   headerCenter?: ReactNode;
   hideHeader?: boolean;
+  focusContentOnOpen?: boolean;
   className?: string;
   onClose: () => void;
   children: ReactNode;
@@ -24,6 +26,7 @@ export default function DeviceInspectorModal({
 }) {
   useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   const titleId = `device-modal-title-${testId ?? title}`;
 
@@ -34,9 +37,10 @@ export default function DeviceInspectorModal({
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
+    content.current?.toggleAttribute("autofocus", focusContentOnOpen);
     if (open && !element.open) element.showModal();
     else if (!open && element.open) element.close();
-  }, [open]);
+  }, [focusContentOnOpen, open]);
 
   return (
     <dialog
@@ -70,7 +74,7 @@ export default function DeviceInspectorModal({
           </button>
         </header>
       )}
-      <div className="device-record-modal-content">{children}</div>
+      <div ref={content} className="device-record-modal-content" tabIndex={focusContentOnOpen ? -1 : undefined}>{children}</div>
     </dialog>
   );
 }

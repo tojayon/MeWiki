@@ -23,6 +23,22 @@ export function collectPublicationImages(state: ResearchNotebookState, noteId: s
   const add = (assetId: string, name: string, location: string[]) => {
     if (mediaAssetIdPattern.test(assetId)) result.push({ id: `note-image-${result.length}`, name: name.trim().slice(0, 160), source: { type: 'asset', assetId }, location });
   };
+  const visitMarkdown = (text: string, location: string[]) => {
+    if (!text) return;
+    const tree = parser.parse(text) as ImageNode;
+    const definitions = new Map<string, string>();
+    const scanDefinitions = (node: ImageNode) => {
+      if (node.type === 'definition' && node.identifier && node.url && !definitions.has(node.identifier.toLowerCase())) definitions.set(node.identifier.toLowerCase(), node.url);
+      node.children?.forEach(scanDefinitions);
+    };
+    scanDefinitions(tree);
+    const images = (node: ImageNode) => {
+      const url = node.type === 'image' ? node.url : node.type === 'imageReference' ? definitions.get(node.identifier?.toLowerCase() ?? '') : undefined;
+      if (url?.startsWith('webbench-asset:')) add(url.slice(15), node.alt || '', location);
+      node.children?.forEach(images);
+    };
+    images(tree);
+  };
   const visit = (blocks: ResearchNotebookBlock[], ownerId: string, location: string[], stack: Set<string>, depth: number) => {
     for (const block of blocks) {
       if (--remaining < 0) return;
@@ -35,22 +51,13 @@ export function collectPublicationImages(state: ResearchNotebookState, noteId: s
       } else if (block.type === 'noteEmbed' && depth < NOTE_EMBED_MAX_DEPTH) {
         const resolved = resolveNoteEmbed(state.notes, block);
         if (resolved.note) visit(resolved.items.flatMap(item => item.block ? [item.block] : []), resolved.note.id, [...location, resolved.note.title], new Set(stack).add(address), depth + 1);
+      } else if (block.type === 'flow') {
+        block.steps.forEach((step, index) => {
+          if (--remaining >= 0) visitMarkdown(step.text, [...location, block.title || '流程块', step.title || '步骤 ' + (index + 1)]);
+        });
       } else {
         const text = block.type === 'paragraph' || block.type === 'heading' || block.type === 'markdown' || block.type === 'callout' ? block.text : block.type === 'list' ? block.items.join('\n') : '';
-        if (!text) continue;
-        const tree = parser.parse(text) as ImageNode;
-        const definitions = new Map<string, string>();
-        const scanDefinitions = (node: ImageNode) => {
-          if (node.type === 'definition' && node.identifier && node.url && !definitions.has(node.identifier.toLowerCase())) definitions.set(node.identifier.toLowerCase(), node.url);
-          node.children?.forEach(scanDefinitions);
-        };
-        scanDefinitions(tree);
-        const images = (node: ImageNode) => {
-          const url = node.type === 'image' ? node.url : node.type === 'imageReference' ? definitions.get(node.identifier?.toLowerCase() ?? '') : undefined;
-          if (url?.startsWith('webbench-asset:')) add(url.slice(15), node.alt || '', location);
-          node.children?.forEach(images);
-        };
-        images(tree);
+        visitMarkdown(text, location);
       }
     }
   };

@@ -1,9 +1,9 @@
 .research-symbol-diagram {
   container: symbol-diagram / inline-size;
   min-width: 0;
-  border: 1px solid #d6e0ec;
+  border: 1px solid var(--mewiki-ui-border);
   border-radius: 4px;
-  background: #fff;
+  background: var(--mewiki-ui-surface);
 }
 .symbol-diagram-canvas {
   position: relative;
@@ -16,7 +16,7 @@
   isolation: isolate;
 }
 .symbol-diagram-callout {
-  --symbol-part-color: #244c78;
+  --symbol-part-color: var(--mewiki-ui-info);
   position: relative;
   z-index: 2;
   min-width: 0;
@@ -24,36 +24,36 @@
   border: 1px solid var(--symbol-part-color);
   border-radius: 4px;
   padding: 12px 14px;
-  background: #fff;
-  color: #253b54;
+  background: var(--mewiki-ui-surface);
+  color: var(--mewiki-ui-ink);
   overflow-wrap: anywhere;
 }
 .symbol-diagram-callout[data-active="true"] { border-color: var(--symbol-part-color); }
 .symbol-diagram-callout h3 { margin: 0; color: var(--symbol-part-color); font-size: calc(var(--mewiki-interface-unit, 1px) * 13); line-height: 1.5; font-weight: 700; }
 .symbol-diagram-body { grid-column: 1; grid-row: 1 / -1; align-self: center; }
-.symbol-diagram-x1 { --symbol-part-color: #1547c0; grid-column: 2; grid-row: 1; }
-.symbol-diagram-x2 { --symbol-part-color: #9c4a07; grid-column: 2; grid-row: 3; }
-.symbol-diagram-x3 { --symbol-part-color: #ad3047; grid-column: 3; grid-row: 1 / -1; align-self: center; }
+.symbol-diagram-x1 { --symbol-part-color: var(--mewiki-ui-accent); grid-column: 2; grid-row: 1; }
+.symbol-diagram-x2 { --symbol-part-color: var(--mewiki-ui-warning); grid-column: 2; grid-row: 3; }
+.symbol-diagram-x3 { --symbol-part-color: var(--mewiki-ui-danger); grid-column: 3; grid-row: 1 / -1; align-self: center; }
 .symbol-diagram-body .research-symbol-meaning { margin: 8px 0 0; font-size: calc(var(--mewiki-interface-unit, 1px) * 14); line-height: 1.65; }
 .symbol-diagram-body .research-symbol-meta { margin: 10px 0 0; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
-.symbol-diagram-description { margin: 7px 0 9px; color: #4a6079; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); line-height: 1.6; }
-.symbol-diagram-missing-description { color: #61738a; }
+.symbol-diagram-description { margin: 7px 0 9px; color: var(--mewiki-ui-secondary); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); line-height: 1.6; }
+.symbol-diagram-missing-description { color: var(--mewiki-ui-muted); }
 .symbol-diagram-callout input {
   display: block;
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
   min-height: 34px;
-  border: 1px solid #bdcbdc;
+  border: 1px solid var(--mewiki-ui-field-border);
   border-radius: 4px;
   padding: 6px 8px;
-  background: #f9fbfe;
-  color: #17334f;
+  background: var(--mewiki-ui-sidebar);
+  color: var(--mewiki-ui-ink);
   font: inherit;
   font-size: calc(var(--mewiki-interface-unit, 1px) * 14);
 }
-.symbol-diagram-empty { margin: 7px 0 0; color: #536981; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); line-height: 1.5; }
-.symbol-diagram-reference { margin-top: 10px; border-top: 1px solid #e3eaf3; padding-top: 9px; color: #314b68; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); line-height: 1.65; }
+.symbol-diagram-empty { margin: 7px 0 0; color: var(--mewiki-ui-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); line-height: 1.5; }
+.symbol-diagram-reference { margin-top: 10px; border-top: 1px solid var(--mewiki-ui-border); padding-top: 9px; color: var(--mewiki-ui-secondary); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); line-height: 1.65; }
 .symbol-diagram-reference > strong { font-weight: 650; }
 .symbol-diagram-reference > p { margin: 3px 0 0; }
 .research-symbol-diagram .research-symbol-hero {
@@ -70,28 +70,28 @@
   overflow-x: auto;
   overflow-y: hidden;
   background: transparent;
-  color: #143454;
+  color: var(--mewiki-ui-ink);
   scrollbar-width: thin;
 }
 .research-symbol-diagram .research-symbol-hero .symbol-diagram-formula { display: inline-block; width: max-content; max-width: none; white-space: nowrap; font-size: 132px; line-height: 1.2; }
 .research-symbol-diagram .research-symbol-hero .katex-display { margin: 0; }
 .symbol-diagram-part { border-radius: 3px; }
-.research-symbol-diagram[data-active-part="body"] .symbol-diagram-part-body { background: #edf3fa; }
-.research-symbol-diagram[data-active-part="x1"] .symbol-diagram-part-x1 { background: #edf2ff; color: #1547c0; }
-.research-symbol-diagram[data-active-part="x2"] .symbol-diagram-part-x2 { background: #fff3e7; color: #9c4a07; }
-.research-symbol-diagram[data-active-part="x3"] .symbol-diagram-part-x3 { background: #fff0f3; color: #ad3047; }
+.research-symbol-diagram[data-active-part="body"] .symbol-diagram-part-body { background: var(--mewiki-ui-surface-muted); }
+.research-symbol-diagram[data-active-part="x1"] .symbol-diagram-part-x1 { background: var(--mewiki-ui-selected); color: var(--mewiki-ui-accent); }
+.research-symbol-diagram[data-active-part="x2"] .symbol-diagram-part-x2 { background: var(--mewiki-ui-surface-muted); color: var(--mewiki-ui-warning); }
+.research-symbol-diagram[data-active-part="x3"] .symbol-diagram-part-x3 { background: var(--mewiki-ui-surface-muted); color: var(--mewiki-ui-danger); }
 .symbol-diagram-connections { position: absolute; z-index: 1; inset: 0; overflow: visible; pointer-events: none; }
-.symbol-diagram-connections g { color: #244c78; }
-.symbol-diagram-connections [data-symbol-connection="x1"] { color: #1547c0; }
-.symbol-diagram-connections [data-symbol-connection="x2"] { color: #9c4a07; }
-.symbol-diagram-connections [data-symbol-connection="x3"] { color: #ad3047; }
+.symbol-diagram-connections g { color: var(--mewiki-ui-secondary); }
+.symbol-diagram-connections [data-symbol-connection="x1"] { color: var(--mewiki-ui-accent); }
+.symbol-diagram-connections [data-symbol-connection="x2"] { color: var(--mewiki-ui-warning); }
+.symbol-diagram-connections [data-symbol-connection="x3"] { color: var(--mewiki-ui-danger); }
 .symbol-diagram-connections path { fill: none; stroke: currentColor; stroke-width: 1.5px; stroke-linecap: round; stroke-linejoin: round; opacity: .65; }
-.symbol-diagram-connections circle { fill: currentColor; stroke: #fff; stroke-width: 1.5px; }
+.symbol-diagram-connections circle { fill: currentColor; stroke: var(--mewiki-ui-surface); stroke-width: 1.5px; }
 .symbol-diagram-connections [data-empty="true"] path { stroke-dasharray: 4 4; opacity: .5; }
-.symbol-diagram-connections [data-empty="true"] circle { fill: #fff; stroke: currentColor; stroke-dasharray: 2 2; }
+.symbol-diagram-connections [data-empty="true"] circle { fill: var(--mewiki-ui-surface); stroke: currentColor; stroke-dasharray: 2 2; }
 .symbol-diagram-connections [data-active="true"] path { opacity: 1; stroke-width: 2px; }
 .symbol-diagram-connections text { fill: currentColor; font-family: inherit; font-size: 11px; }
-.symbol-diagram-hint { margin: 0; border-top: 1px solid #e5ebf3; padding: 9px 16px; color: #536981; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); line-height: 1.5; }
+.symbol-diagram-hint { margin: 0; border-top: 1px solid var(--mewiki-ui-border); padding: 9px 16px; color: var(--mewiki-ui-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); line-height: 1.5; }
 @container symbol-diagram (max-width: 760px) {
   .symbol-diagram-canvas { grid-template-columns: minmax(0, 1.8fr) minmax(180px, 1fr); grid-template-rows: auto auto minmax(200px, auto) auto; padding: 16px; }
   .symbol-diagram-body { grid-column: 1 / -1; grid-row: 1; align-self: start; }

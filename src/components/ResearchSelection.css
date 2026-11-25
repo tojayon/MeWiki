@@ -7,8 +7,7 @@
   border: 0;
   border-radius: 4px;
   padding: 8px 7px;
-  background: transparent;
-  color: #26354b;
+  color: var(--mewiki-ui-ink);
   text-align: left;
   font: inherit;
   font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
@@ -17,21 +16,10 @@
 .research-note-item > svg {
   flex: 0 0 auto;
   margin-top: 1px;
-  color: #415a79;
+  color: var(--mewiki-ui-secondary);
 }
 .research-note-item > span {
   overflow-wrap: anywhere;
-}
-.research-note-item:hover {
-  background: #eaf0f8;
-}
-.research-note-item[aria-current="page"] {
-  background: #e3edff;
-  color: #123c9b;
-  font-weight: 700;
-}
-.research-note-item[aria-current="page"] > svg {
-  color: #1547c0;
 }
 .research-term-item {
   display: flex;
@@ -42,20 +30,16 @@
   border: 0;
   border-radius: 4px;
   padding: 8px 7px;
-  background: transparent;
-  color: #26354b;
+  color: var(--mewiki-ui-ink);
   text-align: left;
   font: inherit;
   font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
   cursor: pointer;
 }
-.research-term-item > svg { flex: 0 0 auto; margin-top: 1px; color: #52627a; }
-.research-term-item:hover { background: #eaf0f8; }
-.research-term-item[aria-current="page"], .research-term-item[aria-selected="true"] { background: #e3edff; color: #123c9b; font-weight: 700; }
-.research-term-item[aria-current="page"] > svg, .research-term-item[aria-selected="true"] > svg { color: #1547c0; }
+.research-term-item > svg { flex: 0 0 auto; margin-top: 1px; color: var(--mewiki-ui-muted); }
 .research-term-item-copy { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
 .research-term-item-copy strong { overflow-wrap: anywhere; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); font-weight: 700; }
-.research-term-item-copy small { color: #586a82; font-size: calc(var(--mewiki-interface-unit, 1px) * 11); font-weight: 400; }
+.research-term-item-copy small { color: var(--mewiki-ui-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 11); font-weight: 400; }
 .research-symbol-entry {
   display: grid;
   grid-template-columns: minmax(50px, 76px) minmax(0, 1fr);
@@ -66,21 +50,13 @@
   border: 1px solid transparent;
   border-radius: 4px;
   padding: 5px 6px;
-  background: transparent;
-  color: #26354b;
+  color: var(--mewiki-ui-ink);
   text-align: left;
   cursor: pointer;
 }
-.research-symbol-entry:hover {
-  background: #eef3fa;
-}
-.research-symbol-entry[aria-current="true"] {
-  background: #e5edfb;
-  color: #123c9b;
-}
 .research-symbol-entry-formula {
   overflow: hidden;
-  color: #19375e;
+  color: var(--mewiki-ui-accent);
   text-align: center;
 }
 .research-symbol-entry-copy {
@@ -95,7 +71,7 @@
   font-weight: 700;
 }
 .research-symbol-entry-copy small {
-  color: #586a82;
+  color: var(--mewiki-ui-muted);
   font-size: calc(var(--mewiki-interface-unit, 1px) * 11);
 }
 .research-classified-list .research-note-tree { --research-tag-vertical-width: clamp(30px, 8cqi, 48px); --research-tag-horizontal-width: clamp(86px, 23cqi, 156px); min-width: calc(var(--research-note-tree-depth) * 30px + 152px); }
@@ -107,15 +83,15 @@
 .research-note-tree .research-symbol-entry-formula .katex { font-size: 1.05em; }
 .research-classified-list { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .research-classified-list .research-note-item-copy { flex-direction: column; gap: 1px; }
-.research-classified-list .research-note-item-copy small { font-size: calc(var(--mewiki-interface-unit, 1px) * 11); color: #52627a; font-weight: 400; }
-.research-classified-list .research-note-tree :is(.research-note-item, .research-term-item, .research-symbol-entry)[aria-selected="true"] { background: #e3edff; color: #123c9b; }
-.research-classified-list .research-note-tree :is(.research-note-item, .research-term-item, .research-symbol-entry).is-highlighted { background: #edf3ff; }
+.research-classified-list .research-note-item-copy small { font-size: calc(var(--mewiki-interface-unit, 1px) * 11); color: var(--mewiki-ui-muted); font-weight: 400; }
+.research-note-tree [data-research-choice] { position: relative; background: var(--mewiki-ui-surface); }
+.research-note-tree [data-research-choice]:is([aria-current], [aria-selected="true"], [data-keyboard-target])::before { position: absolute; inset-block: 0; inset-inline-start: 0; width: 2px; background: var(--mewiki-ui-accent); pointer-events: none; content: ""; }
 .research-classified-list :is(.research-note-item, .research-term-item, .research-symbol-entry):disabled { cursor: default; opacity: .55; }
-.research-choice-checkbox { display: inline-flex; flex: 0 0 14px; margin-top: 2px; color: #1547c0; }
-.research-choice-search { display: flex; min-width: 0; flex: 0 0 auto; align-items: center; gap: 6px; border: 1px solid #bdcadd; border-radius: 4px; padding: 0 7px; color: #405570; background: #fff; }
-.research-choice-search input { box-sizing: border-box; width: 100%; min-width: 0; height: 32px; border: 0; padding: 4px 0; outline: none; color: #172033; background: transparent; font: inherit; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
+.research-choice-checkbox { display: inline-flex; flex: 0 0 14px; margin-top: 2px; color: var(--mewiki-ui-accent); }
+.research-choice-search { display: flex; min-width: 0; flex: 0 0 auto; align-items: center; gap: 6px; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 0 7px; color: var(--mewiki-ui-secondary); background: var(--mewiki-ui-surface); }
+.research-choice-search input { box-sizing: border-box; width: 100%; min-width: 0; height: 32px; border: 0; padding: 4px 0; outline: none; color: var(--mewiki-ui-ink); background: transparent; font: inherit; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
 .research-selection-field { display: block; min-width: 0; width: 100%; }
-.research-selection-trigger { display: flex; box-sizing: border-box; width: 100%; min-width: 0; min-height: 32px; align-items: center; justify-content: space-between; gap: 6px; border: 1px solid #bdcadd; border-radius: 4px; padding: 5px 7px; background: #fff; color: #172033; font: inherit; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); text-align: left; cursor: pointer; }
+.research-selection-trigger { display: flex; box-sizing: border-box; width: 100%; min-width: 0; min-height: 32px; align-items: center; justify-content: space-between; gap: 6px; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 5px 7px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); font: inherit; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); text-align: left; cursor: pointer; }
 .research-selection-trigger:disabled { opacity: .6; cursor: default; }
 .research-selection-trigger > svg { flex: 0 0 auto; }
 .research-selection-current { display: flex; min-width: 0; align-items: center; gap: 5px; }
@@ -123,14 +99,14 @@
 .research-selection-current :is(.research-note-item-copy,.research-symbol-entry-copy) { display: flex; min-width: 0; flex-direction: column; }
 .research-selection-current :is(.research-note-item-copy,.research-symbol-entry-copy) > :is(span,small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .research-selection-current .research-symbol-entry-formula { width: auto; max-width: 60px; overflow: hidden; }
-.research-selection-popup { position: fixed; inset: auto; display: flex; box-sizing: border-box; width: min(390px, calc(100vw - 24px)); max-height: min(420px,calc(100dvh - 24px)); flex-direction: column; gap: 6px; margin: 0; border: 1px solid #aebfd5; border-radius: 4px; padding: 7px; background: #fff; color: #172033; box-shadow: 0 6px 24px #17355626; overflow: hidden; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
+.research-selection-popup { position: fixed; inset: auto; display: flex; box-sizing: border-box; width: min(390px, calc(100vw - 24px)); max-height: min(420px,calc(100dvh - 24px)); flex-direction: column; gap: 6px; margin: 0; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 7px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); box-shadow: 0 6px 24px var(--mewiki-ui-shadow); overflow: hidden; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
 .research-selection-popup > header { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 6px; }
-.research-selection-popup > header > button { display: grid; width: 24px; height: 24px; place-items: center; border: 0; border-radius: 4px; padding: 0; background: transparent; color: #203652; cursor: pointer; }
+.research-selection-popup > header > button { display: grid; width: 24px; height: 24px; place-items: center; border: 0; border-radius: 4px; padding: 0; background: transparent; color: var(--mewiki-ui-ink); cursor: pointer; }
 .research-selection-popup > .research-classified-list { flex: 1 1 auto; }
 .research-selection-popup { font-weight: 400; }
 .research-selection-popup .research-choice-search { flex-direction: row; align-items: center; gap: 6px; }
 .research-selection-popup .research-choice-search input, .research-selection-popup .research-choice-search input:focus { min-height: 0; height: 32px; border: 0; padding: 4px 0; outline: none; box-shadow: none; background: transparent; font-weight: 400; }
-.research-selection-popup .research-symbol-entry { display: grid; width: 100%; grid-template-columns: minmax(28px,40px) minmax(0,1fr); border: 0; border-radius: 0; padding: 4px; background: transparent; color: #172033; text-align: left; font: inherit; cursor: pointer; }
+.research-selection-popup .research-symbol-entry { display: grid; width: 100%; grid-template-columns: minmax(28px,40px) minmax(0,1fr); border: 0; border-radius: 0; padding: 4px; color: var(--mewiki-ui-ink); text-align: left; font: inherit; cursor: pointer; }
 .research-selection-popup .research-symbol-entry-formula .katex { font-size: 1.05em; }
 
 html:lang(en) .research-note-folder[data-leaf="false"][aria-expanded="true"] .research-note-folder-label { text-orientation: mixed; }

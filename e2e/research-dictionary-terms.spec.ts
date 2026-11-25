@@ -331,8 +331,8 @@ test("edits ordered term atoms and places their explanations in one row below th
   await expect(diagram.locator('[data-term-callout="atom-c"]')).toContainText("中间解释");
   await expect(diagram.locator('[data-term-callout="atom-def"]')).toContainText("后缀解释");
   await diagram.locator('[data-term-atom-piece="atom-c"]').hover();
-  await expect(diagram.locator('[data-term-atom-piece="atom-c"]')).toHaveCSS("color", "rgb(21, 71, 192)");
-  await expect(diagram.locator('[data-term-atom-piece="atom-ab"]')).not.toHaveCSS("color", "rgb(21, 71, 192)");
+  await expect(diagram.locator('[data-term-atom-piece="atom-c"]')).toHaveCSS("color", "rgb(1, 53, 124)");
+  await expect(diagram.locator('[data-term-atom-piece="atom-ab"]')).not.toHaveCSS("color", "rgb(1, 53, 124)");
   await panel.getByRole("button", { name: "编辑术语", exact: true }).click();
   await expect(panel.getByRole("heading", { name: "术语组成", exact: true })).toBeVisible();
   await panel.getByLabel("原子词汇 2 解释", { exact: true }).fill("更新后的中间解释");

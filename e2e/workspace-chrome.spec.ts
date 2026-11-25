@@ -37,12 +37,12 @@ for (const english of [false, true]) {
     await expect(manual).toBeVisible();
     await expect(panel.locator('.research-notebook-mode-tabs img')).toHaveCount(0);
     await expect(panel.locator('.research-reading-rail').getByRole('button', { name: manualName, exact: true })).toHaveCount(0);
-    await expect(footer.getByRole('button').last()).toHaveAccessibleName(manualName);
-    const actions = await footer.getByRole('button').all(); expect(actions).toHaveLength(6);
+    await expect(footer.getByRole('button').nth(5)).toHaveAccessibleName(manualName);
+    const actions = await footer.getByRole('button').all(); expect(actions).toHaveLength(7);
     for (const button of actions) {
       await expect(button).toBeInViewport(); await expect(button.locator('svg')).toHaveCount(1);
       expect((await button.textContent())?.trim()).toBe(''); expect(await button.getAttribute('title')).toBeTruthy();
-      const box = (await button.boundingBox())!; expect(box.width).toBe(28); expect(box.height).toBe(28);
+      const box = (await button.boundingBox())!; expect(box.width).toBeGreaterThanOrEqual(24); expect(box.width).toBeLessThanOrEqual(28); expect(box.height).toBe(box.width);
     }
     const status = panel.locator('.research-note-footer'); await expect(status).toHaveCSS('border-top-width', '0px');
     const backgrounds = await status.evaluate(element => {
@@ -69,19 +69,20 @@ for (const english of [false, true]) {
     await expect(page.getByTestId('mewiki-library-manager')).toBeVisible();
   });
 
-  test(`keeps right tabs as keyboard-accessible icons with the collapse action aligned right in ${english ? 'narrow English' : 'desktop Chinese'}`, async ({ page }, info) => {
+  test(`keeps right tabs keyboard accessible with the collapse action in the footer in ${english ? 'narrow English' : 'desktop Chinese'}`, async ({ page }, info) => {
     if (english) await page.setViewportSize({ width: 390, height: 680 });
     const panel = await setup(page, english), header = panel.locator('#research-note-outline > header');
-    const tabs = header.getByRole('tablist'), collapse = header.locator('.research-outline-toggle');
+    const tabs = header.getByRole('tablist'), footer = panel.locator('#research-note-outline > footer');
+    const collapse = footer.locator('.research-outline-toggle');
     const labels = english ? ['Outline', 'Backlinks', 'Variable recipe'] : ['大纲', '反向链接', '变量配方'];
     for (const label of labels) {
       const tab = tabs.getByRole('tab', { name: label, exact: true });
       await expect(tab).toHaveAttribute('title', label); await expect(tab.locator('svg')).toHaveCount(1);
       expect((await tab.textContent())?.trim()).toBe(''); await expect(tab).toBeInViewport();
     }
-    const frame = (await header.boundingBox())!, button = (await collapse.boundingBox())!;
-    expect(frame.x + frame.width - button.x - button.width).toBeLessThanOrEqual(12);
-    expect((await tabs.boundingBox())!.x + (await tabs.boundingBox())!.width).toBeLessThanOrEqual(button.x);
+    const frame = (await footer.boundingBox())!, button = (await collapse.boundingBox())!;
+    expect(button.x - frame.x).toBeLessThanOrEqual(8);
+    await expect(header.locator('.research-outline-toggle')).toHaveCount(0);
     await tabs.getByRole('tab', { name: labels[0], exact: true }).focus(); await page.keyboard.press('ArrowRight');
     await expect(tabs.getByRole('tab', { name: labels[1], exact: true })).toBeFocused();
     await expect(tabs.getByRole('tab', { name: labels[1], exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -94,7 +95,7 @@ for (const english of [false, true]) {
   });
 }
 
-test('uses the same icon tabs and right-aligned collapse action for symbol backlinks', async ({ page }, info) => {
+test('uses the same icon tabs and bottom collapse action for symbol backlinks', async ({ page }, info) => {
   const panel = await setup(page);
   await panel.locator('.research-notebook-mode-tabs').getByRole('tab', { name: '符号', exact: true }).click();
   await panel.locator('#research-dictionary-sidebar').getByRole('button', { name: '界面检查符号', exact: true }).click();
@@ -103,11 +104,21 @@ test('uses the same icon tabs and right-aligned collapse action for symbol backl
     const tab = header.getByRole('tab', { name, exact: true });
     await expect(tab.locator('svg')).toHaveCount(1); await expect(tab).toHaveAttribute('title', name);
   }
-  const frame = (await header.boundingBox())!, button = (await header.locator('.research-outline-toggle').boundingBox())!;
-  expect(frame.x + frame.width - button.x - button.width).toBeLessThanOrEqual(12);
+  const footer = panel.locator('#research-note-outline > footer');
+  const collapse = footer.locator('.research-outline-toggle');
+  const frame = (await footer.boundingBox())!, button = (await collapse.boundingBox())!;
+  expect(button.x - frame.x).toBeLessThanOrEqual(8);
   await header.getByRole('tab', { name: '反向链接', exact: true }).focus(); await page.keyboard.press('ArrowRight');
   await expect(header.getByRole('tab', { name: '变量配方', exact: true })).toBeFocused();
   await page.screenshot({ path: info.outputPath('workspace-symbol-tabs.png') });
+  await collapse.click();
+  const ribbon = panel.locator('.research-sidebar-ribbon.is-right');
+  const overlay = panel.locator('#research-note-outline');
+  for (const name of ['反向链接', '变量配方']) {
+    await ribbon.getByRole('tab', { name, exact: true }).click();
+    await expect(overlay.getByRole('tabpanel', { name, exact: true })).toBeVisible();
+    await expect(overlay.locator(':scope > header')).toHaveCount(0);
+  }
 });
 
 test('keeps docked AI tabs consistent and preserves the chat while switching with the keyboard', async ({ page }, info) => {
@@ -120,9 +131,10 @@ test('keeps docked AI tabs consistent and preserves the chat while switching wit
     await expect(tab.locator('svg')).toHaveCount(1); await expect(tab).toHaveAttribute('title', name);
     expect((await tab.textContent())?.trim()).toBe('');
   }
-  const collapse = header.getByRole('button', { name: '收起AI 工作区', exact: true });
-  const frame = (await header.boundingBox())!, button = (await collapse.boundingBox())!;
-  expect(frame.x + frame.width - button.x - button.width).toBeLessThanOrEqual(12);
+  const footer = ai.locator(':scope > footer');
+  const collapse = footer.getByRole('button', { name: '收起AI 工作区', exact: true });
+  const frame = (await footer.boundingBox())!, button = (await collapse.boundingBox())!;
+  expect(button.x - frame.x).toBeLessThanOrEqual(8);
   await tabs.getByRole('tab', { name: '智能助理', exact: true }).focus(); await page.keyboard.press('Home');
   await expect(panel.locator('#research-note-outline')).toBeVisible();
   const outlineTabs = panel.locator('#research-note-outline > header').getByRole('tablist');

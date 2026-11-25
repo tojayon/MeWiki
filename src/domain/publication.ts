@@ -1,3 +1,4 @@
+import { serializeResearchFlowMarkdown } from './researchFlow.ts';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
@@ -158,6 +159,7 @@ export async function buildPublicationDocument(state: ResearchNotebookState, not
             await prose(root, [({ audio: '音频', video: '视频', pdf: 'PDF 文档', file: '附件' })[block.kind], block.alt, block.caption].filter(Boolean).join('\n\n'));
           }
           break;
+        case 'flow': await prose(root, serializeResearchFlowMarkdown(block)); break;
         case 'diagram': append(root, 'image', await options.renderVisual(block), block.title); break;
         case 'dataset': {
           if (block.chart || defaultDatasetChart(block)) append(root, 'image', await options.renderVisual(block), block.title);

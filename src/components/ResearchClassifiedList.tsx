@@ -25,18 +25,19 @@ export interface ResearchChoiceListHandle {
   move: (key: string, focus?: boolean) => void;
   pick: () => void;
 }
-function ChoiceOption({ choice, selected, highlighted, navigation, multiple, disabled, onActive, onSelect }: {
-  choice: ResearchChoice; selected: boolean; highlighted: string; navigation: boolean; multiple: boolean; disabled: boolean;
+function ChoiceOption({ choice, selected, keyboardTarget, navigation, multiple, disabled, onActive, onSelect }: {
+  choice: ResearchChoice; selected: boolean; keyboardTarget: string; navigation: boolean; multiple: boolean; disabled: boolean;
   onActive: (id: string) => void; onSelect: (choice: ResearchChoice) => void;
 }) {
   useLocale();
   const id = useId();
   return <button type="button" id={id} data-research-choice="" data-choice-id={choice.id} data-note-id={choice.note?.id} data-symbol-id={choice.symbol?.id}
-    className={`${choice.symbol ? 'research-symbol-entry' : choice.term ? 'research-term-item' : 'research-note-item'}${highlighted === id ? ' is-highlighted' : ''}`}
+    className={choice.symbol ? 'research-symbol-entry' : choice.term ? 'research-term-item' : 'research-note-item'}
+    data-keyboard-target={keyboardTarget === id ? '' : undefined}
     role={navigation ? undefined : 'option'} aria-label={choice.label} title={[choice.label, choice.detail, choice.symbol?.meaning].filter(Boolean).join('\n')}
     aria-current={selected ? navigation && choice.note ? 'page' : 'true' : undefined}
     aria-selected={navigation ? undefined : selected} disabled={disabled}
-    onMouseEnter={() => onActive(id)} onFocus={() => onActive(id)} onClick={() => onSelect(choice)}>
+    onFocus={() => onActive(id)} onClick={() => onSelect(choice)}>
     <ResearchChoiceContent choice={choice} multiple={multiple} checked={selected} />
   </button>;
 }
@@ -50,14 +51,13 @@ export default function ResearchClassifiedList({ choices, branches: suppliedBran
 }) {
   useLocale();
   const root = useRef<HTMLDivElement>(null);
-  const [highlight, setHighlight] = useState({ filterKey, id: '' });
-  const highlighted = highlight.filterKey === filterKey ? highlight.id : '';
-  const setHighlighted = (id: string) => setHighlight({ filterKey, id });
+  const [activeChoice, setActiveChoice] = useState({ filterKey, id: '', virtualFocus: false });
+  const activeId = activeChoice.filterKey === filterKey ? activeChoice.id : '';
   const branches = useMemo(() => suppliedBranches ?? buildResearchTagTree(choices), [suppliedBranches, choices]);
   const preferenceBranches = useMemo(() => foldingItems ? buildResearchTagTree(foldingItems) : branches, [foldingItems, branches]);
   const selected = selectedIds ?? (selectedId !== undefined ? [selectedId] : []);
   const visible = () => [...(root.current?.querySelectorAll<HTMLButtonElement>('button[data-research-choice]:not(:disabled)') ?? [])].filter(button => button.getClientRects().length > 0);
-  const activeOption = (options: HTMLButtonElement[]) => options.find(button => button.id === highlighted)
+  const activeOption = (options: HTMLButtonElement[]) => options.find(button => button.id === activeId)
     ?? options.find(button => !!query.trim() && button.getAttribute('aria-label') === query.trim())
     ?? options.find(button => selected.includes(button.dataset.choiceId!))
     ?? (!navigation ? options[0] : undefined);
@@ -66,7 +66,7 @@ export default function ResearchClassifiedList({ choices, branches: suppliedBran
     if (!options.length) return;
     const index = options.indexOf(activeOption(options)!);
     const next = key === 'Home' ? 0 : key === 'End' ? options.length - 1 : key === 'ArrowUp' ? (index < 0 ? options.length - 1 : (index - 1 + options.length) % options.length) : (index + 1) % options.length;
-    const button = options[next]; setHighlighted(button.id);
+    const button = options[next]; setActiveChoice({ filterKey, id: button.id, virtualFocus: !focus });
     if (focus) button.focus({ preventScroll: true });
     button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   };
@@ -77,7 +77,7 @@ export default function ResearchClassifiedList({ choices, branches: suppliedBran
     const next = active?.id ?? '';
     onActiveChange?.(next);
   });
-  const renderChoice = (choice: ResearchChoice) => <ChoiceOption key={choice.id} choice={choice} selected={selected.includes(choice.id)} highlighted={highlighted} navigation={navigation} multiple={!!selectedIds} disabled={disabled?.(choice) ?? false} onActive={setHighlighted} onSelect={onSelect} />;
+  const renderChoice = (choice: ResearchChoice) => <ChoiceOption key={choice.id} choice={choice} selected={selected.includes(choice.id)} keyboardTarget={activeChoice.virtualFocus ? activeId : ''} navigation={navigation} multiple={!!selectedIds} disabled={disabled?.(choice) ?? false} onActive={id => setActiveChoice({ filterKey, id, virtualFocus: false })} onSelect={onSelect} />;
   return <div ref={root} id={listId} className={`research-classified-list ${className}`} role={navigation ? undefined : 'listbox'} aria-label={label} aria-multiselectable={selectedIds ? true : undefined}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing || event.keyCode === 229 || !(event.target instanceof HTMLButtonElement)) return;

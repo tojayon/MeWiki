@@ -61,9 +61,13 @@ describe("MeWiki independent workspace", () => {
     const blocks = flattenResearchBlocks(note!.blocks);
     expect(new Set(blocks.map(researchContentType))).toEqual(new Set([
       "heading", "paragraph", "list", "orderedList", "taskList", "quote", "code", "table", "divider", "markdown",
-      "callout", "examples", "formula", "image", "audio", "video", "pdf", "file", "bookmark", "citation", "dataset", "diagram", "noteEmbed", "external", "evidence",
+      "callout", "examples", "formula", "image", "audio", "video", "pdf", "file", "bookmark", "citation", "dataset", "diagram", "flow", "noteEmbed", "external", "evidence",
     ]));
     expect(blocks.filter(block => block.type === "heading").map(block => block.level)).toEqual(expect.arrayContaining([1, 2, 3, 4, 5, 6]));
+    expect(blocks.find(block => block.type === "flow")).toMatchObject({
+      title: "研究材料复核",
+      edges: expect.arrayContaining([{ id: "resubmit", source: "supplement", sourcePort: "left", target: "review", targetPort: "bottom", label: "补充完成" }]),
+    });
     expect(blocks.filter(block => block.type === "diagram").map(block => block.mode)).toEqual(expect.arrayContaining(["mermaid", "drawing"]));
     expect(blocks.filter(block => block.type === "dataset").map(block => block.chart?.kind)).toEqual(expect.arrayContaining(["line", "bar", "scatter"]));
     expect(new Set(blocks.map(block => block.id)).size).toBe(blocks.length);
