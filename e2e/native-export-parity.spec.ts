@@ -368,6 +368,10 @@ test('exports the complete content showcase with readable diagrams, charts, form
   await page.evaluate(() => {
     const state = JSON.parse(localStorage.getItem('mewiki:research-notebook')!);
     state.activeNoteId = 'mewiki-manual-21-content-showcase'; state.view = 'notes';
+    const note = state.notes.find((item: { id: string }) => item.id === state.activeNoteId);
+    const workflow = note.blocks.find((item: { type: string }) => item.type === 'flow');
+    workflow.appearance = { backgroundColor: '#eef2fb', borderColor: '#5b7197', borderStyle: 'dashed', borderWidth: 1, borderHidden: false };
+    workflow.steps[0].appearance = { backgroundColor: '#f6fbf7', borderHidden: true };
     localStorage.setItem('mewiki:research-notebook', JSON.stringify(state));
     localStorage.setItem('mewiki:plugins:v1', JSON.stringify({ 'org.mewiki.social-export': 'enabled' }));
     localStorage.setItem('mewiki:research-notebook-mode', 'read');
@@ -384,6 +388,10 @@ test('exports the complete content showcase with readable diagrams, charts, form
   await expect(output.locator('.research-flow-print')).toContainText('保存原始记录');
   await expect(output.locator('.research-flow-print')).toContainText('补充来源 → 复核依据 · 补充完成');
   await expect(output.locator('.research-flow-print .research-callout')).toHaveCount(3);
+  await expect(output.locator('.research-flow-print')).toHaveCSS('background-color', 'rgb(238, 242, 251)');
+  await expect(output.locator('.research-flow-print > .research-callout-border rect')).toHaveAttribute('stroke-dasharray', '5 3');
+  await expect(output.locator('.research-flow-print .research-callout').first()).toHaveCSS('background-color', 'rgb(246, 251, 247)');
+  await expect(output.locator('.research-flow-print .research-callout').first().locator('.research-callout-border')).toHaveCount(0);
   await expect(output.locator('.research-flow-port, .research-flow-wires')).toHaveCount(0);
   expect(await output.locator('.katex').count()).toBeGreaterThan(5);
   await expect(output.locator('.research-note-embed')).toContainText('同步引用');

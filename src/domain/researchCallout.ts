@@ -1,11 +1,16 @@
 export type CalloutBorderStyle = "solid" | "dashed" | "dashdot";
 
-export interface CalloutAppearance {
-  labelBackground: string;
-  labelColor: string;
+export interface FrameAppearance {
   borderColor: string;
   borderStyle: CalloutBorderStyle;
   borderWidth: number;
+  backgroundColor?: string;
+  borderHidden?: boolean;
+}
+
+export interface CalloutAppearance extends FrameAppearance {
+  labelBackground: string;
+  labelColor: string;
 }
 
 export interface ResearchCalloutBlock {
@@ -32,15 +37,25 @@ export function normalizeCalloutColor(value: unknown, fallback: string): string 
   return fallback;
 }
 
+export function normalizeFrameAppearance(value: unknown, fallback: Readonly<FrameAppearance>): FrameAppearance {
+  const data = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const backgroundColor = normalizeCalloutColor(data.backgroundColor, "");
+  return {
+    borderColor: normalizeCalloutColor(data.borderColor, fallback.borderColor),
+    borderStyle: data.borderStyle === "dashed" || data.borderStyle === "dashdot" ? data.borderStyle : "solid",
+    borderWidth: typeof data.borderWidth === "number" && Number.isFinite(data.borderWidth)
+      ? Math.min(6, Math.max(0.5, data.borderWidth)) : fallback.borderWidth,
+    ...(backgroundColor ? { backgroundColor } : {}),
+    ...(typeof data.borderHidden === "boolean" ? { borderHidden: data.borderHidden } : fallback.borderHidden !== undefined ? { borderHidden: fallback.borderHidden } : {}),
+  };
+}
+
 export function normalizeCalloutAppearance(value: unknown): CalloutAppearance {
   const data = value && typeof value === "object" ? value as Record<string, unknown> : {};
   return {
+    ...normalizeFrameAppearance(data, defaultCalloutAppearance),
     labelBackground: normalizeCalloutColor(data.labelBackground, defaultCalloutAppearance.labelBackground),
     labelColor: normalizeCalloutColor(data.labelColor, defaultCalloutAppearance.labelColor),
-    borderColor: normalizeCalloutColor(data.borderColor, defaultCalloutAppearance.borderColor),
-    borderStyle: data.borderStyle === "dashed" || data.borderStyle === "dashdot" ? data.borderStyle : "solid",
-    borderWidth: typeof data.borderWidth === "number" && Number.isFinite(data.borderWidth)
-      ? Math.min(6, Math.max(0.5, data.borderWidth)) : defaultCalloutAppearance.borderWidth,
   };
 }
 

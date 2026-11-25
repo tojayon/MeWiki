@@ -117,3 +117,80 @@ test("splits Callouts in the note and preserves nested layout and labeled connec
   await expect(cards).toHaveCount(2);
   await expect(block.locator(".research-flow-wire")).toHaveCount(0);
 });
+
+test("keeps aligned steps straight and saves independent styles and snapped port positions", async ({ page }) => {
+  const note = { ...createResearchNote("流程外观验收"), blocks: [{
+    id: "flow", type: "flow" as const, title: "采样流程",
+    steps: [{ id: "a", title: "采样", text: "读取数据" }, { id: "b", title: "转发", text: "转发数据" }],
+    layout: [{ direction: "rows" as const }, { stepId: "a" }, { stepId: "b" }],
+    edges: [{ id: "forward", source: "a", sourcePort: "bottom" as const, target: "b", targetPort: "top" as const, label: "状态包" }],
+  }] };
+  const initial = { ...createNotebookFixture(), notes: [note], view: "notes" as const, activeNoteId: note.id };
+  await page.addInitScript(state => {
+    if (localStorage.getItem("styled-flow-seeded")) return;
+    localStorage.setItem("mewiki:research-notebook", JSON.stringify(state));
+    localStorage.setItem("styled-flow-seeded", "1");
+  }, initial);
+  await page.goto("/");
+  const notebook = page.getByTestId("research-notebook");
+  await enableNotebookEditing(notebook);
+  const block = page.locator(".research-flow-block");
+  const title = block.getByRole("textbox", { name: "流程名称" });
+  await expect(title).toHaveCSS("text-align", "center");
+  const wire = block.locator(".research-flow-wire");
+  const path = async () => (await wire.getAttribute("d"))!;
+  await expect.poll(async () => (await path()).match(/L/g)?.length).toBe(1);
+
+  const first = block.locator('[data-flow-step="a"]');
+  const second = block.locator('[data-flow-step="b"]');
+  const frame = (step: Locator) => step.locator(".research-callout");
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("mewiki:research-notebook")!).notes.find((note: { title: string }) => note.title === "流程外观验收").blocks[0]);
+  const dragToQuarter = async (card: Locator, side: "top" | "bottom") => {
+    const button = card.locator('[data-flow-port="' + side + '"]');
+    const start = (await button.boundingBox())!;
+    const target = (await frame(card).boundingBox())!;
+    await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(target.x + target.width * 0.25 + 4, start.y + start.height / 2, { steps: 10 });
+    await page.mouse.up();
+  };
+  await dragToQuarter(first, "bottom");
+  await expect.poll(async () => (await saved()).steps[0].ports?.bottom).toBe(0.25);
+  await expect.poll(async () => (await path()).match(/L/g)?.length).toBe(3);
+  await dragToQuarter(second, "top");
+  await expect.poll(async () => (await saved()).steps[1].ports?.top).toBe(0.25);
+  await expect.poll(async () => (await path()).match(/L/g)?.length).toBe(1);
+
+  const setBackground = async (panel: Locator, color: string) => {
+    const input = panel.getByRole("textbox", { name: "内容背景色 HEX" });
+    await input.fill(color);
+    await input.press("Enter");
+  };
+  await first.getByRole("button", { name: "步骤外观" }).click();
+  const cardSettings = page.getByRole("dialog", { name: "步骤外观" });
+  await setBackground(cardSettings, "#eef9f3");
+  await cardSettings.getByRole("checkbox", { name: "显示边框" }).uncheck();
+  await cardSettings.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(frame(first)).toHaveCSS("background-color", "rgb(238, 249, 243)");
+  await expect(frame(first).locator(".research-callout-border")).toHaveCount(0);
+  await expect(frame(second).locator(".research-callout-border")).toHaveCount(1);
+
+  await block.getByRole("button", { name: "流程外观" }).click();
+  const flowSettings = page.getByRole("dialog", { name: "流程外观" });
+  await setBackground(flowSettings, "#f2ecff");
+  await flowSettings.getByRole("checkbox", { name: "显示边框" }).check();
+  await flowSettings.getByRole("button", { name: "点划线" }).click();
+  const borderWidth = flowSettings.getByRole("spinbutton", { name: "边框粗细" });
+  await borderWidth.fill("3");
+  await borderWidth.press("Enter");
+  await flowSettings.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(block).toHaveCSS("background-color", "rgb(242, 236, 255)");
+  await expect(block.locator(":scope > .research-callout-border rect")).toHaveAttribute("stroke-dasharray", "21 9 3 9");
+
+  await runNotebookAction(notebook, "切换为只读模式");
+  await page.reload();
+  await expect(block).toHaveCSS("background-color", "rgb(242, 236, 255)");
+  await expect(frame(first)).toHaveCSS("background-color", "rgb(238, 249, 243)");
+  await expect.poll(async () => (await path()).match(/L/g)?.length).toBe(1);
+  await expect(block.getByText("采样流程", { exact: true })).toHaveCSS("text-align", "center");
+});

@@ -1,7 +1,7 @@
 import { compileAiFieldValidator } from './fieldValidation.ts';
 import type { ResearchNotebookBlock } from '../domain/researchNotebook.ts';
 import { formulaOperators } from '../domain/researchDictionary.ts';
-import { flowLimits, flowPorts } from '../domain/researchFlow.ts';
+import { flowLimits, flowPorts, flowPortMin, flowPortMax } from '../domain/researchFlow.ts';
 import { researchMarkdownKinds } from '../domain/researchMarkdown.ts';
 
 export const aiString = { type: 'string', maxLength: 40000 };
@@ -26,6 +26,14 @@ const formulaPart = { anyOf: [
   aiObject({ type: enumeration(['lineBreak', 'alignmentPoint']) }, ['type']),
 ] };
 const colors = (keys: string[]) => Object.fromEntries(keys.map(key => [key, { type: 'string', pattern: '^#[a-fA-F0-9]{3}([a-fA-F0-9]{3})?$' }]));
+const frameAppearance = {
+  ...colors(['backgroundColor', 'borderColor']),
+  borderStyle: enumeration(['solid', 'dashed', 'dashdot']),
+  borderWidth: { type: 'number', minimum: 0.5, maximum: 6 },
+  borderHidden: boolean,
+};
+const calloutAppearance = aiObject({ ...frameAppearance, ...colors(['labelBackground', 'labelColor']) });
+const flowPortPosition = { type: 'number', minimum: flowPortMin, maximum: flowPortMax };
 const section = enumeration(['given', 'conclusion']);
 
 /** Exhaustive against the native union: new content types must choose an AI contract. */
@@ -35,7 +43,9 @@ export const aiBlockFields = {
   markdown: { text: aiString, kind: enumeration(researchMarkdownKinds), section },
   list: { items: array(aiString), section },
   formula: { tex: aiString, caption: aiString, conditions: aiString, parts: array(formulaPart), outputs: array(aiObject({ id: short, entryId: short, bindings }, ['entryId', 'bindings'])), layout: enumeration(['centered', 'aligned']), section },
-  callout: { title: short, text: aiString, appearance: aiObject({ ...colors(['labelBackground', 'labelColor', 'borderColor']), borderStyle: enumeration(['solid', 'dashed', 'dashdot']), borderWidth: { type: 'number', minimum: 0.5, maximum: 6 } }), section },
+  callout: { title: short, text: aiString, appearance: aiObject({
+    ...colors(['labelBackground', 'labelColor', 'borderColor']), borderStyle: frameAppearance.borderStyle, borderWidth: frameAppearance.borderWidth,
+  }), section },
   examples: { title: short, labelPosition: enumeration(['left', 'center', 'right']), appearance: aiObject(colors(['borderColor', 'backgroundColor', 'headerBackground', 'labelBackground', 'labelColor', 'accentColor'])), section },
   media: { kind: enumeration(['image', 'audio', 'video', 'pdf', 'file']), source, caption: aiString, alt: short, display: aiObject({ align: enumeration(['left', 'center', 'right']), widthPercent: { type: 'number', minimum: 25, maximum: 100 } }), poster: source, playback: aiObject({ rate: { type: 'number', minimum: 0.25, maximum: 4 }, loop: boolean }), document: aiObject({ page: { type: 'integer', minimum: 1 } }), section },
   bookmark: { title: short, description: aiString, siteName: short, url: short, section },
@@ -43,11 +53,13 @@ export const aiBlockFields = {
   dataset: { title: short, columns: strings, rows: array(array(aiString), 2000), source, sourceName: short, sheetName: short, chart: aiObject({ kind: enumeration(['line', 'scatter', 'bar']), x: { type: 'integer', minimum: 0 }, ys: array({ type: 'integer', minimum: 0 }, 10) }, ['kind', 'x', 'ys']), section },
   diagram: { title: short, mode: enumeration(['mermaid', 'drawing']), code: aiString, strokes: array(aiObject({ id: short, kind: enumeration(['pen', 'line', 'arrow', 'rect', 'ellipse', 'text']), points: array(position, 4000), color: short, width: number, text: short }, ['id', 'kind', 'points', 'color', 'width']), 500), section },
   flow: {
+    appearance: aiObject(frameAppearance),
     layout: array(aiObject({ stepId: short, direction: enumeration(['columns', 'rows']) }), flowLimits.steps * 2 - 1),
     title: { ...short, maxLength: flowLimits.title },
     steps: array(aiObject({ id: { ...short, maxLength: 160 }, title: { ...short, maxLength: flowLimits.title },
       text: { ...aiString, maxLength: flowLimits.text }, x: number, y: number,
-      appearance: aiObject({ ...colors(['labelBackground', 'labelColor', 'borderColor']), borderStyle: enumeration(['solid', 'dashed', 'dashdot']), borderWidth: number }),
+      appearance: calloutAppearance,
+      ports: aiObject(Object.fromEntries(flowPorts.map(port => [port, flowPortPosition]))),
     }, ['id', 'title', 'text']), flowLimits.steps),
     edges: array(aiObject({ id: { ...short, maxLength: 160 }, source: { ...short, maxLength: 160 }, target: { ...short, maxLength: 160 },
       sourcePort: enumeration(flowPorts), targetPort: enumeration(flowPorts), label: { ...short, maxLength: flowLimits.label } },

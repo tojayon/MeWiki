@@ -1,7 +1,12 @@
-import { normalizeCalloutAppearance, type CalloutAppearance } from "./researchCallout.ts";
+import { normalizeCalloutAppearance, normalizeFrameAppearance, type CalloutAppearance, type FrameAppearance } from "./researchCallout.ts";
 
 export const flowPorts = ["top", "right", "bottom", "left"] as const;
 export type FlowPort = typeof flowPorts[number];
+export type FlowPortPositions = Partial<Record<FlowPort, number>>;
+
+export const defaultFlowAppearance: Readonly<FrameAppearance> = {
+  borderColor: "#a1a1aa", borderStyle: "solid", borderWidth: 1, borderHidden: true,
+};
 
 export const flowLimits = { steps: 60, edges: 240, title: 160, text: 24000, label: 180, position: 100000 } as const;
 
@@ -13,6 +18,7 @@ export interface ResearchFlowStep {
   x?: number;
   y?: number;
   appearance?: CalloutAppearance;
+  ports?: FlowPortPositions;
 }
 
 export interface ResearchFlowEdge {
@@ -30,6 +36,7 @@ export interface ResearchFlowBlock {
   title: string;
   steps: ResearchFlowStep[];
   layout?: FlowLayoutPart[];
+  appearance?: FrameAppearance;
   edges: ResearchFlowEdge[];
 }
 
@@ -38,6 +45,22 @@ const bounded = (value: unknown, max: number): value is string => typeof value =
 const identifier = (value: unknown): value is string => bounded(value, 160) && /^[\p{L}\p{N}:_.-]+$/u.test(value);
 const coordinate = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= flowLimits.position;
 const port = (value: unknown): value is FlowPort => flowPorts.some(item => item === value);
+
+export const flowPortMin = 0.06;
+export const flowPortMax = 0.94;
+export function clampFlowPort(position: number): number {
+  return Math.max(flowPortMin, Math.min(flowPortMax, position));
+}
+
+function normalizeFlowPorts(value: unknown): FlowPortPositions {
+  const source = record(value);
+  const positions: FlowPortPositions = {};
+  for (const side of flowPorts) {
+    const position = source[side];
+    if (typeof position === "number" && Number.isFinite(position)) positions[side] = clampFlowPort(position);
+  }
+  return positions;
+}
 
 export type FlowDirection = "columns" | "rows";
 export type FlowLayoutPart = { stepId: string } | { direction: FlowDirection };
@@ -128,19 +151,20 @@ export function swapFlowSteps(block: ResearchFlowBlock, firstId: string, secondI
 }
 
 export function normalizeResearchFlow(value: unknown): ResearchFlowBlock {
-  const { id, type, title, steps, edges, layout } = record(value);
+  const { id, type, title, steps, edges, layout, appearance } = record(value);
   if (type !== "flow" || typeof id !== "string" || !id.trim() || !bounded(title, flowLimits.title) ||
       !Array.isArray(steps) || steps.length > flowLimits.steps || !Array.isArray(edges) || edges.length > flowLimits.edges)
     throw new Error("流程块结构无效。");
 
   const stepIds = new Set<string>();
   const normalizedSteps = steps.map(item => {
-    const { id, title, text, x, y, appearance } = record(item);
+    const { id, title, text, x, y, appearance, ports } = record(item);
     if (!identifier(id) || stepIds.has(id) || !bounded(title, flowLimits.title) || !bounded(text, flowLimits.text) || ((x !== undefined || y !== undefined) && (!coordinate(x) || !coordinate(y))) || (layout === undefined && !coordinate(x)))
       throw new Error("流程步骤无效。");
     stepIds.add(id);
     return { id, title, text, ...(coordinate(x) && coordinate(y) ? { x, y } : {}),
-      ...(appearance === undefined ? {} : { appearance: normalizeCalloutAppearance(appearance) }) };
+      ...(appearance === undefined ? {} : { appearance: normalizeCalloutAppearance(appearance) }),
+      ...(ports === undefined ? {} : { ports: normalizeFlowPorts(ports) }) };
   });
 
   const edgeIds = new Set<string>();
@@ -154,6 +178,7 @@ export function normalizeResearchFlow(value: unknown): ResearchFlowBlock {
     return { id, source, sourcePort, target, targetPort, label };
   });
   return { id, type, title, steps: normalizedSteps, edges: normalizedEdges,
+    ...(appearance === undefined ? {} : { appearance: normalizeFrameAppearance(appearance, defaultFlowAppearance) }),
     ...(layout === undefined ? {} : { layout: parseFlowLayout(layout, normalizedSteps).parts }) };
 }
 

@@ -9,6 +9,18 @@ const cards = new Map([
 ]);
 const forward: ResearchFlowEdge = { id: "forward", source: "a", sourcePort: "right", target: "c", targetPort: "left", label: "" };
 
+it("connects vertically aligned cards with one straight segment by default", () => {
+  const aligned = new Map([
+    ["a", { left: 32, right: 555, top: 19, bottom: 344 }],
+    ["b", { left: 32, right: 555, top: 424, bottom: 505 }],
+  ]);
+  const [wire] = flowWires([{ ...forward, sourcePort: "bottom", target: "b", targetPort: "top" }], aligned);
+  expect(wire.points).toEqual([{ x: 293.5, y: 344 }, { x: 293.5, y: 424 }]);
+  const [custom] = flowWires([{ ...forward, sourcePort: "bottom", target: "b", targetPort: "top" }], aligned,
+    new Map([["a", { bottom: 0.25 }], ["b", { top: 0.25 }]]));
+  expect(custom.points).toEqual([{ x: 162.75, y: 344 }, { x: 162.75, y: 424 }]);
+});
+
 it("uses two bends between offset bottom and top ports in an open row gap", () => {
   const layout = new Map([
     ["a", { left: 32, right: 555, top: 19, bottom: 344 }],
@@ -18,7 +30,7 @@ it("uses two bends between offset bottom and top ports in an open row gap", () =
   const edge = { ...forward, sourcePort: "bottom", target: "b", targetPort: "top" } as const;
   const [wire] = flowWires([edge], layout);
   expect(wire.points).toEqual([
-    { x: 293.5, y: 344 }, { x: 293.5, y: 384 }, { x: 200.72, y: 384 }, { x: 200.72, y: 424 },
+    { x: 293.5, y: 344 }, { x: 293.5, y: 384 }, { x: 146, y: 384 }, { x: 146, y: 424 },
   ]);
 });
 

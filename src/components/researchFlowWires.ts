@@ -1,4 +1,4 @@
-import type { FlowPort, ResearchFlowEdge } from "../domain/researchFlow.ts";
+import { clampFlowPort, type FlowPort, type FlowPortPositions, type ResearchFlowEdge } from "../domain/researchFlow.ts";
 
 export interface FlowPoint { x: number; y: number }
 export interface FlowRect { left: number; right: number; top: number; bottom: number }
@@ -9,12 +9,18 @@ const offset = (point: FlowPoint, port: FlowPort, distance: number): FlowPoint =
   return { x: point.x + x * distance, y: point.y + y * distance };
 };
 
-export function flowAnchor(rect: FlowRect, port: FlowPort, lane = 0): FlowPoint {
+export function flowAnchor(rect: FlowRect, port: FlowPort, position = 0.5, lane = 0): FlowPoint {
   const [x, y] = outward[port];
   return {
-    x: x < 0 ? rect.left : x > 0 ? rect.right : rect.left + (rect.right - rect.left) * (port === "top" ? 0.74 : 0.5) + lane,
-    y: y < 0 ? rect.top : y > 0 ? rect.bottom : (rect.top + rect.bottom) / 2 + lane,
+    x: x < 0 ? rect.left : x > 0 ? rect.right : rect.left + Math.min(rect.right - rect.left, Math.max(0, (rect.right - rect.left) * position + lane)),
+    y: y < 0 ? rect.top : y > 0 ? rect.bottom : rect.top + Math.min(rect.bottom - rect.top, Math.max(0, (rect.bottom - rect.top) * position + lane)),
   };
+}
+
+export function snappedFlowPort(distance: number, length: number): number {
+  const ratio = clampFlowPort(distance / Math.max(1, length));
+  const snap = [0.25, 0.5, 0.75].find(point => Math.abs(point * length - distance) <= 9);
+  return snap ?? Math.round(ratio * 1000) / 1000;
 }
 
 function segmentClear(a: FlowPoint, b: FlowPoint, rectangles: FlowRect[]) {
@@ -146,7 +152,7 @@ function simplify(points: FlowPoint[]): FlowPoint[] {
   return result;
 }
 
-export function flowWires(edges: ResearchFlowEdge[], rectangles: ReadonlyMap<string, FlowRect>) {
+export function flowWires(edges: ResearchFlowEdge[], rectangles: ReadonlyMap<string, FlowRect>, ports?: ReadonlyMap<string, FlowPortPositions>) {
   const cards = [...rectangles.values()];
   const ends = (edge: ResearchFlowEdge, reverse = false) => JSON.stringify(reverse
     ? [edge.target, edge.targetPort, edge.source, edge.sourcePort]
@@ -157,8 +163,8 @@ export function flowWires(edges: ResearchFlowEdge[], rectangles: ReadonlyMap<str
     const target = rectangles.get(edge.target);
     if (!source || !target) return [];
     const lane = pairs.has(ends(edge, true)) ? (ends(edge) < ends(edge, true) ? -12 : 12) : 0;
-    const start = flowAnchor(source, edge.sourcePort, lane);
-    const end = flowAnchor(target, edge.targetPort, lane);
+    const start = flowAnchor(source, edge.sourcePort, ports?.get(edge.source)?.[edge.sourcePort], lane);
+    const end = flowAnchor(target, edge.targetPort, ports?.get(edge.target)?.[edge.targetPort], lane);
     const clearance = 12 + (index % 3) * 4;
     const obstacles = cards.map(rect => ({
       left: rect.left - clearance, right: rect.right + clearance, top: rect.top - clearance, bottom: rect.bottom + clearance,

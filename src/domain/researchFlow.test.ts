@@ -35,6 +35,19 @@ describe("research flow blocks", () => {
     expect(readableAiNote(note, [note])).toContain("复核 → 整理 · 退回补充");
   });
 
+  it("retains independent frame styles and card port positions through exchange", async () => {
+    const appearance = { backgroundColor: "#f2ecff", borderColor: "#767079", borderStyle: "dashdot", borderWidth: 3, borderHidden: true } as const;
+    const stepAppearance = { ...appearance, backgroundColor: "#eef9f3", labelBackground: "#123456", labelColor: "#ffffff", borderHidden: false };
+    const styled = { ...block, appearance, steps: [{ ...block.steps[0], appearance: stepAppearance, ports: { right: 0.25 } }, block.steps[1]] };
+    const normalized = normalizeResearchBlock(styled);
+    expect(normalized).toEqual(styled);
+    const note = { ...createResearchNote("设置"), blocks: [normalized!] };
+    expect(parseResearchMarkdown(serializeResearchMarkdown(note), note.title).blocks).toEqual([styled]);
+    const state = { ...createNotebookFixture(), notes: [note], activeNoteId: note.id };
+    const file = await createResearchLibraryFile(state);
+    expect((await parseResearchLibraryFile(JSON.stringify(file))).notebook.notes[0].blocks).toEqual([styled]);
+  });
+
   it("splits the selected slot independently and collapses it on removal", () => {
     const start = { ...block, steps: [step("整理", 0)], edges: [] };
     const two = splitFlowStep(start, "整理", "columns", "复核");

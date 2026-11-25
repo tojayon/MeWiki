@@ -1,19 +1,20 @@
-import { ArrowLeftRight, Columns2, Pencil, Plus, Rows2, Trash2, X } from "lucide-react";
+import { ArrowLeftRight, Columns2, Pencil, Plus, Rows2, Settings2, Trash2, X } from "lucide-react";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { defaultCalloutAppearance } from "../domain/researchCallout.ts";
+import { defaultCalloutAppearance, normalizeCalloutAppearance, type FrameAppearance } from "../domain/researchCallout.ts";
 import {
-  flowLayout, flowLimits, flowPorts, removeFlowStep, splitFlowStep, swapFlowSteps,
-  type FlowDirection, type FlowLayout, type ResearchFlowBlock as FlowBlock, type ResearchFlowStep,
+  clampFlowPort, defaultFlowAppearance, flowLayout, flowLimits, flowPorts, removeFlowStep, splitFlowStep, swapFlowSteps,
+  type FlowDirection, type FlowLayout, type FlowPortPositions, type ResearchFlowBlock as FlowBlock, type ResearchFlowStep,
 } from "../domain/researchFlow.ts";
 import { t } from "../i18n/locale.ts";
 import { useLocale } from "../i18n/react.ts";
-import { ResearchCalloutFrame } from "./ResearchCallout.tsx";
+import { AppearanceBorder, CalloutLabelColors, FrameAppearanceSettings, ResearchCalloutFrame } from "./ResearchCallout.tsx";
 import ResearchTextBlock from "./ResearchTextBlock.tsx";
-import { flowAnchor, flowWires, type FlowEndpoint, type FlowPoint, type FlowRect } from "./researchFlowWires.ts";
+import { flowAnchor, flowWires, snappedFlowPort, type FlowEndpoint, type FlowPoint, type FlowRect } from "./researchFlowWires.ts";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
 import "./ResearchFlowBlock.css";
 
-type FlowPatch = Partial<Pick<FlowBlock, "title" | "layout" | "steps" | "edges">>;
+type FlowPatch = Partial<Pick<FlowBlock, "title" | "layout" | "steps" | "edges" | "appearance">>;
+type PortGesture = { source: FlowEndpoint; x: number; y: number; pointerId: number; frame: Element; alongEdge?: boolean };
 type ChangeFlow = (edit: (current: FlowBlock) => FlowPatch) => void;
 const sides = { top: "上方连接点", right: "右侧连接点", bottom: "下方连接点", left: "左侧连接点" } as const;
 const stepName = (step: ResearchFlowStep, index: number) => step.title.trim() || t("步骤") + " " + (index + 1);
@@ -85,11 +86,31 @@ function FlowLinkEditor({ panel, trigger, getAnchor, label, rename, remove, dism
   </div>;
 }
 
+function FlowAppearanceControl({ appearance, change, isStep = false }: {
+  appearance?: FrameAppearance;
+  change: (value: FrameAppearance) => void;
+  isStep?: boolean;
+}) {
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
+  const title = isStep ? t("步骤外观") : t("流程外观");
+  const card = isStep ? normalizeCalloutAppearance(appearance) : undefined;
+  const defaults = isStep ? defaultCalloutAppearance : defaultFlowAppearance;
+  return <>
+    <button type="button" data-ui="icon-action" aria-label={title} title={title} aria-expanded={!!trigger}
+      onClick={event => setTrigger(trigger ? null : event.currentTarget)}><Settings2 size={15} /></button>
+    {trigger && <FrameAppearanceSettings title={title} appearance={card ?? appearance ?? defaults} defaults={defaults}
+      trigger={trigger} onChange={change} background={isStep ? "card" : "flow"}
+      onClose={restore => { if (restore) trigger.focus({ preventScroll: true }); setTrigger(null); }}>
+      {card && <CalloutLabelColors appearance={card} onChange={patch => change({ ...card, ...patch })} />}
+    </FrameAppearanceSettings>}
+  </>;
+}
+
 function FlowStepCard({ step, name, editable, change, split, remove, swap, swapping, canSplit, canSwap, ports }: {
   step: ResearchFlowStep;
   name: string;
   editable: boolean;
-  change: (patch: Partial<Pick<ResearchFlowStep, "title" | "text">>) => void;
+  change: (patch: Partial<Pick<ResearchFlowStep, "title" | "text" | "appearance">>) => void;
   split: (direction: FlowDirection) => void;
   remove: () => void;
   swap: () => void;
@@ -118,6 +139,7 @@ function FlowStepCard({ step, name, editable, change, split, remove, swap, swapp
       </div>
     </ResearchCalloutFrame>
     {editable && <div className="research-flow-step-tools">
+      <FlowAppearanceControl isStep appearance={step.appearance} change={value => change({ appearance: normalizeCalloutAppearance(value) })} />
       <FlowIcon label={t("竖切，左右放置")} disabled={!canSplit} onClick={() => split("columns")}><Columns2 size={14} /></FlowIcon>
       <FlowIcon label={t("横切，上下放置")} disabled={!canSplit} onClick={() => split("rows")}><Rows2 size={14} /></FlowIcon>
       {canSwap && <FlowIcon label={t("交换步骤位置")} pressed={swapping} onClick={swap}><ArrowLeftRight size={14} /></FlowIcon>}
@@ -175,10 +197,17 @@ function FlowDocument({ block, readOnly, change }: { block: FlowBlock; readOnly:
   const [source, setSource] = useState<FlowEndpoint | null>(null);
   const [swapping, setSwapping] = useState<string>();
   const [pointer, setPointer] = useState<{ source: FlowEndpoint; current: FlowPoint } | null>(null);
-  const gesture = useRef<{ source: FlowEndpoint; x: number; y: number } | null>(null);
+  const gesture = useRef<PortGesture | null>(null);
+  const [movingPort, setMovingPort] = useState<(FlowEndpoint & { position: number }) | null>(null);
   const structure = useMemo(() => flowLayout(block), [block]);
   const rectangles = useFlowRectangles(area, structure);
-  const wires = useMemo(() => flowWires(block.edges, rectangles), [block.edges, rectangles]);
+  const portPositions = useMemo(() => {
+    const positions = new Map<string, FlowPortPositions>();
+    for (const step of block.steps) if (step.ports) positions.set(step.id, step.ports);
+    if (movingPort) positions.set(movingPort.stepId, { ...positions.get(movingPort.stepId), [movingPort.port]: movingPort.position });
+    return positions;
+  }, [block.steps, movingPort]);
+  const wires = useMemo(() => flowWires(block.edges, rectangles, portPositions), [block.edges, rectangles, portPositions]);
   const steps = new Map(block.steps.map(step => [step.id, step]));
   const names = new Map(block.steps.map((step, index) => [step.id, stepName(step, index)]));
   const relationship = (from: string, to: string) => names.get(from) + " → " + names.get(to);
@@ -203,11 +232,28 @@ function FlowDocument({ block, readOnly, change }: { block: FlowBlock; readOnly:
     setSource(null);
   };
 
-  const pointerUp = (event: PointerEvent<HTMLButtonElement>, endpoint: FlowEndpoint) => {
+  const placePort = (endpoint: FlowEndpoint, position: number) => {
+    change(current => ({ steps: current.steps.map(step => step.id === endpoint.stepId
+      ? { ...step, ports: { ...step.ports, [endpoint.port]: position } } : step) }));
+  };
+
+  const dragPlacement = (event: PointerEvent<HTMLButtonElement>, start: PortGesture) => {
+    if (!start.alongEdge) return;
+    const rect = start.frame.getBoundingClientRect();
+    const { port } = start.source;
+    const horizontal = port === "top" || port === "bottom";
+    const normalDistance = horizontal ? event.clientY - rect[port] : event.clientX - rect[port];
+    if (Math.abs(normalDistance) > 23) return;
+    const distance = horizontal ? event.clientX - rect.left : event.clientY - rect.top;
+    return snappedFlowPort(distance, horizontal ? rect.width : rect.height);
+  };
+
+  const finishPointer = (event: PointerEvent<HTMLButtonElement>, endpoint: FlowEndpoint) => {
     const start = gesture.current;
+    if (!start || start.pointerId !== event.pointerId) return;
     gesture.current = null;
     setPointer(null);
-    if (!start) return;
+    setMovingPort(null);
     if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 5) {
       choosePort(endpoint);
       return;
@@ -215,29 +261,57 @@ function FlowDocument({ block, readOnly, change }: { block: FlowBlock; readOnly:
     const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLButtonElement>("button[data-flow-port]");
     const stepId = target?.closest<HTMLElement>("[data-flow-step]")?.dataset.flowStep;
     const port = flowPorts.find(side => side === target?.dataset.flowPort);
-    if (stepId && port && target && area.current?.contains(target)) connect(start.source, { stepId, port });
+    if (stepId && stepId !== start.source.stepId && port && target && area.current?.contains(target)) {
+      connect(start.source, { stepId, port });
+    } else {
+      const position = dragPlacement(event, start);
+      if (position !== undefined) placePort(start.source, position);
+    }
     setSource(null);
   };
 
   const portButtons = (stepId: string, name: string) => flowPorts.map(port => {
     const endpoint = { stepId, port };
+    const position = portPositions.get(stepId)?.[port] ?? 0.5;
+    const horizontal = port === "top" || port === "bottom";
+    const placement = (position * 100) + "%";
+    const active = movingPort?.stepId === stepId && movingPort.port === port;
     return <button key={port} type="button" className="research-flow-port" data-flow-port={port}
-      aria-label={name + " · " + t(sides[port])} title={t(sides[port])}
+      style={horizontal ? { left: placement } : { top: placement }}
+      aria-label={name + " · " + t(sides[port])}
+      aria-description={t("连接点位置") + " " + Math.round(position * 100) + "%"}
+      title={t("沿边拖动可移动连接点，向外拖动可连线")}
+      data-moving={active || undefined}
       aria-pressed={source?.stepId === stepId && source.port === port}
       onClick={event => { if (event.detail === 0) choosePort(endpoint); }}
+      onKeyDown={event => {
+        const [before, after] = horizontal ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
+        if (![before, after, "Home"].includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const next = event.key === "Home" ? 0.5 : clampFlowPort(Math.round((position + (event.key === before ? -0.05 : 0.05)) * 1000) / 1000);
+        placePort(endpoint, next);
+      }}
       onPointerDown={event => {
         if (!event.isPrimary || event.button !== 0) return;
-        gesture.current = { source: endpoint, x: event.clientX, y: event.clientY };
+        const frame = event.currentTarget.closest(".research-callout");
+        if (!frame) return;
+        gesture.current = { source: endpoint, x: event.clientX, y: event.clientY, pointerId: event.pointerId, frame };
         event.currentTarget.setPointerCapture(event.pointerId);
       }}
       onPointerMove={event => {
-        const bounds = area.current?.getBoundingClientRect();
         const start = gesture.current;
-        if (!bounds || !start || Math.hypot(event.clientX - start.x, event.clientY - start.y) < 5) return;
-        setPointer({ source: start.source, current: { x: event.clientX - bounds.left, y: event.clientY - bounds.top } });
+        const bounds = area.current?.getBoundingClientRect();
+        if (!start || start.pointerId !== event.pointerId || !bounds) return;
+        const dx = Math.abs(event.clientX - start.x), dy = Math.abs(event.clientY - start.y);
+        if (Math.hypot(dx, dy) < 5) return;
+        start.alongEdge ??= horizontal ? dx >= dy : dy >= dx;
+        const position = dragPlacement(event, start);
+        setMovingPort(position === undefined ? null : { ...start.source, position });
+        setPointer(position === undefined ? { source: start.source, current: { x: event.clientX - bounds.left, y: event.clientY - bounds.top } } : null);
       }}
-      onPointerUp={event => pointerUp(event, endpoint)}
-      onLostPointerCapture={() => { gesture.current = null; setPointer(null); }} />;
+      onPointerUp={event => finishPointer(event, endpoint)}
+      onLostPointerCapture={() => { gesture.current = null; setPointer(null); setMovingPort(null); }} />;
   });
 
   const renderCard = (id: string) => {
@@ -261,22 +335,27 @@ function FlowDocument({ block, readOnly, change }: { block: FlowBlock; readOnly:
   };
 
   const movingRect = pointer && rectangles.get(pointer.source.stepId);
-  const anchor = movingRect && pointer && flowAnchor(movingRect, pointer.source.port);
+  const anchor = movingRect && pointer && flowAnchor(movingRect, pointer.source.port, portPositions.get(pointer.source.stepId)?.[pointer.source.port]);
   const marker = "flow-arrow-" + routeId;
-  return <section className="research-flow-block" onKeyDown={event => {
+  const appearance = block.appearance ?? defaultFlowAppearance;
+  return <section className="research-flow-block research-flow-frame" style={{ backgroundColor: appearance.backgroundColor }} onKeyDown={event => {
     if (event.key !== "Escape" || (!source && !swapping)) return;
     event.stopPropagation();
     setSource(null);
     setSwapping(undefined);
   }}>
+    <AppearanceBorder appearance={appearance} />
     <header className="research-flow-toolbar">
       {readOnly ? <strong>{block.title || t("流程块")}</strong>
         : <input ref={titleInput} aria-label={t("流程名称")} placeholder={t("流程名称")} maxLength={flowLimits.title}
           value={block.title} onChange={event => change(() => ({ title: event.target.value }))} />}
-      {!readOnly && !structure && <FlowIcon label={t("添加步骤")} onClick={() => {
-        const id = crypto.randomUUID();
-        change(() => ({ steps: [{ id, title: "", text: "" }], layout: [{ stepId: id }] }));
-      }}><Plus size={16} /></FlowIcon>}
+      {!readOnly && <div className="research-flow-toolbar-tools">
+        <FlowAppearanceControl appearance={block.appearance} change={appearance => change(() => ({ appearance }))} />
+        {!structure && <FlowIcon label={t("添加步骤")} onClick={() => {
+          const id = crypto.randomUUID();
+          change(() => ({ steps: [{ id, title: "", text: "" }], layout: [{ stepId: id }] }));
+        }}><Plus size={16} /></FlowIcon>}
+      </div>}
     </header>
     {structure ? <div ref={area} className="research-flow-layout">
       <FlowBranch layout={structure} renderCard={renderCard} />
@@ -319,8 +398,10 @@ function StaticFlow({ block }: { block: FlowBlock }) {
       <ResearchTextBlock value={step.text} kind="callout" markdownParagraphs label={t("步骤正文")} readOnly onChange={() => {}} />
     </ResearchCalloutFrame></section>;
   };
-  return <article className="research-flow-print">
-    <strong>{block.title || t("流程块")}</strong>
+  const appearance = block.appearance ?? defaultFlowAppearance;
+  return <article className="research-flow-print research-flow-frame" style={{ backgroundColor: appearance.backgroundColor }}>
+    <AppearanceBorder appearance={appearance} />
+    <strong className="research-flow-print-title">{block.title || t("流程块")}</strong>
     {layout && render(layout)}
     {!!block.edges.length && <ul>{block.edges.map(edge => <li key={edge.id}>
       {[names.get(edge.source) + " → " + names.get(edge.target), edge.label].filter(Boolean).join(" · ")}
@@ -338,8 +419,8 @@ export default function ResearchFlowBlock({ block, readOnly, staticView, onPatch
   const latest = useRef(block);
   useLayoutEffect(() => { latest.current = block; }, [block]);
   const change: ChangeFlow = edit => {
-    const { title, layout, steps, edges } = { ...latest.current, ...edit(latest.current) };
-    const patch = { title, layout, steps, edges };
+    const { title, layout, steps, edges, appearance } = { ...latest.current, ...edit(latest.current) };
+    const patch = { title, layout, steps, edges, appearance };
     latest.current = { ...latest.current, ...patch };
     onPatch(patch);
   };
