@@ -2,7 +2,7 @@ import { createNoteProposal, createTermProposal, type AiProposal } from './propo
 import type { AiToolContext } from './tools.ts';
 import { createNativeProposal } from './nativeProposals.ts';
 import { assertNativeEditAccess } from './nativeTools.ts';
-import { aiSelectionRanges, assertAiSelectionEdit } from './textSelection.ts';
+import { aiSelectionRanges, assertAiReferencedBlockEdit, assertAiSelectionEdit } from './textSelection.ts';
 import { completeAiSelectedDraft } from './selectionRanges.ts';
 import { findResearchBlock } from '../domain/researchBlockTree.ts';
 
@@ -104,6 +104,7 @@ export function createAiDraft(context: AiToolContext, call: { name: string; argu
       }
     }
     assertAiSelectionEdit(context.state, context.selection, call.name, { ...values, fields: parsed.fields?.values });
+    assertAiReferencedBlockEdit(context.state, context.support?.references ?? [], call.name, { ...values, fields: parsed.fields?.values });
     if (call.name === 'propose_edit') {
       if (!['block-update', 'note-update', 'symbol-save', 'term-save'].includes(values.action) || !parsed.fields ||
         Object.keys(values).some(key => !['action', 'noteId', 'blockId', 'entryId'].includes(key) || !closed.has(key))) return null;

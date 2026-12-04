@@ -9,7 +9,7 @@ import rehypeHighlight from "rehype-highlight";
 import { Check, Copy, FileText, Terminal } from "lucide-react";
 import { Formula } from "./Formula.tsx";
 import ResearchInlineFormula from "./ResearchInlineFormula.tsx";
-import { InlineSymbolDetailsContext } from "./ResearchInlineSymbolContext.ts";
+import { EditInlineSymbolContext, InlineSymbolDetailsContext } from "./ResearchInlineSymbolContext.ts";
 import { remarkTableCellBreaks } from "../domain/researchTable.ts";
 import type { ResearchOutlineHeading } from "../domain/researchOutline.ts";
 import "highlight.js/styles/github-dark.css";
@@ -64,6 +64,7 @@ function ResearchSymbolReference({ href, entry, bindings }: { href?: string; ent
   useLocale();
   const context = useContext(ResearchNoteLinkContext);
   const root = useRef<HTMLButtonElement>(null);
+  const edit = useContext(EditInlineSymbolContext);
   const [inspection, setInspection] = useState<{ target: HTMLButtonElement; sourceNoteId?: string } | null>(null);
   const target = inspection?.sourceNoteId === context?.sourceNoteId ? inspection?.target : undefined;
   useEffect(() => {
@@ -85,6 +86,7 @@ function ResearchSymbolReference({ href, entry, bindings }: { href?: string; ent
       <InlineSymbolDetailsContext.Provider value={false}><ResearchInlineFormula tex={resolveSymbolEntry(entry, bindings).tex} /></InlineSymbolDetailsContext.Provider>
     </button>
     {target && context && createPortal(<FormulaSymbolPopover state={context.state} part={{ type: "symbol", entryId: entry.id, bindings }} target={target} onCancel={close}
+      onEdit={edit ? () => { close(); edit(target); } : undefined}
       onOpenFormula={address => { close(); context.openNote(address.noteId, address.formulaId, target); }} />, target.closest("dialog") ?? document.body)}
   </>;
 }
@@ -154,7 +156,7 @@ const components: () => Components = () => ({
     return <CodeBlock>{children}</CodeBlock>;
   },
   code: ({ className, children, node: _node, ...props }) => className?.split(" ").includes("math-inline")
-    ? <ResearchInlineFormula tex={String(children ?? "")} /> : <code {...props} className={className}>{children}</code>,
+    ? <ResearchInlineFormula tex={String(children ?? "")} markdownInline /> : <code {...props} className={className}>{children}</code>,
   table: ({ children, node: _node, ...props }) => <div className="research-markdown-table"><table {...props}>{children}</table></div>,
   th: ({ children, node: _node, ...props }) => <th {...props}><span className="research-table-cell-content">{children}</span></th>,
   td: ({ children, node: _node, ...props }) => <td {...props}><span className="research-table-cell-content">{children}</span></td>,

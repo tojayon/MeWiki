@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import assets from '../docs/wiki/assets/manifest.json' with { type: 'json' };
-import { enableNotebookEditing, openNotebookMoreMenu } from './helpers/researchNotebook.ts';
+import { enableNotebookEditing, openNotebookMoreMenu, runNotebookAction } from './helpers/researchNotebook.ts';
 import { publicationHtml, publicationFonts } from '../server/publicationHtml.ts';
 import { publicationPagination } from '../server/publicationPagination.ts';
 import type { PublicationRequest } from '../src/domain/publicationTypes.ts';
@@ -138,7 +138,59 @@ test('keeps audio, video, current PDF page and attachment cards as static media 
   await output.close();
 });
 
-test('centers read-only content without reserving hidden editor action space', async ({ page }) => {
+test('keeps note and flow widths stable when switching modes', async ({ page }) => {
+  await fixture(page);
+  await page.evaluate(() => {
+    const state = JSON.parse(localStorage.getItem('mewiki:research-notebook')!);
+    state.notes[0].blocks.push(
+      { id: 'wrap', type: 'paragraph', text: '正文换行在两种笔记模式中应使用同一宽度。'.repeat(24) },
+      { id: 'stable-formula', type: 'formula', tex: 'E=mc^2' },
+      { id: 'stable-flow', type: 'flow', title: '布局检查', groupHeight: 360,
+        layout: [{ direction: 'columns', ratio: 0.6 }, { stepId: 'a' }, { stepId: 'b' }],
+        steps: [{ id: 'a', title: '采集', text: '' }, { id: 'b', title: '复核', text: '' }],
+        edges: [{ id: 'to-review', source: 'a', sourcePort: 'right', target: 'b', targetPort: 'left', label: '提交' }] },
+    );
+    localStorage.setItem('mewiki:research-notebook', JSON.stringify(state));
+  });
+  await page.reload();
+  const notebook = page.getByTestId('research-notebook');
+  const selectors = [
+    '[data-block-id="wrap"] > .research-markdown',
+    '[data-block-id="stable-formula"] > .research-formula-composer',
+    '[data-block-id="callout"] > .research-callout',
+    '[data-block-id="tabs"] > .research-examples',
+    '[data-block-id="b-text"] > .research-markdown',
+    '[data-block-id="stable-flow"] .research-flow-group',
+    '[data-flow-step="a"] > .research-callout',
+    '[data-flow-step="b"] > .research-callout',
+  ];
+  const measure = async () => {
+    await page.evaluate(() => document.fonts.ready);
+    return Promise.all(selectors.map(async selector => {
+      const content = notebook.locator(selector);
+      await expect(content).toBeVisible();
+      return (await content.boundingBox())!;
+    }));
+  };
+  for (const width of [1440, 520]) {
+    await page.setViewportSize({ width, height: 960 });
+    await enableNotebookEditing(notebook);
+    const edit = await measure();
+    const path = notebook.locator('.research-flow-wire');
+    const editPath = await path.getAttribute('d');
+    await runNotebookAction(notebook, '切换为只读模式');
+    const read = await measure();
+    read.forEach((box, index) => {
+      expect.soft(box.x, selectors[index] + ' left').toBeCloseTo(edit[index].x, 1);
+      expect.soft(box.width, selectors[index] + ' width').toBeCloseTo(edit[index].width, 1);
+    });
+    expect.soft(read[0].height).toBeCloseTo(edit[0].height, 1);
+    await expect(path).toHaveAttribute('d', editPath!);
+    await expect(notebook.locator('.research-block-insert-trigger')).toHaveCount(0);
+  }
+});
+
+test('centers static output without reserving editor action space', async ({ page }) => {
   await fixture(page);
   await page.evaluate(() => {
     const state = JSON.parse(localStorage.getItem('mewiki:research-notebook')!);
@@ -150,11 +202,6 @@ test('centers read-only content without reserving hidden editor action space', a
   });
   await page.reload();
   const notebook = page.getByTestId('research-notebook');
-  const readingBlocks = notebook.locator('.research-notebook-editor.is-readonly .research-note-blocks');
-  await expect(readingBlocks.first()).toHaveCSS('margin-left', '0px');
-  for (const block of await notebook.locator('.research-notebook-editor.is-readonly .research-note-block').all()) {
-    expect(await block.evaluate(element => getComputedStyle(element).paddingLeft === getComputedStyle(element).paddingRight)).toBe(true);
-  }
   const exportPage = await launch(page);
   const request = await generate(exportPage);
   const output = await rendered(page, request);
@@ -372,6 +419,7 @@ test('exports the complete content showcase with readable diagrams, charts, form
     const workflow = note.blocks.find((item: { type: string }) => item.type === 'flow');
     workflow.appearance = { backgroundColor: '#eef2fb', borderColor: '#5b7197', borderStyle: 'dashed', borderWidth: 1, borderHidden: false };
     workflow.steps[0].appearance = { backgroundColor: '#f6fbf7', borderHidden: true };
+    workflow.steps[0].bounds = { top: 0.1, right: 0.2, bottom: 0.5, left: 0.1, regionHeight: 180 };
     localStorage.setItem('mewiki:research-notebook', JSON.stringify(state));
     localStorage.setItem('mewiki:plugins:v1', JSON.stringify({ 'org.mewiki.social-export': 'enabled' }));
     localStorage.setItem('mewiki:research-notebook-mode', 'read');
@@ -386,7 +434,8 @@ test('exports the complete content showcase with readable diagrams, charts, form
   await expect(output.locator('img.research-dataset-chart')).toHaveCount(3);
   await expect(output.locator('.research-flow-print')).toContainText('研究材料复核');
   await expect(output.locator('.research-flow-print')).toContainText('保存原始记录');
-  await expect(output.locator('.research-flow-print')).toContainText('补充来源 → 复核依据 · 补充完成');
+  await expect(output.locator('.research-flow-print .research-callout-label').first()).toHaveText('1 整理材料');
+  await expect(output.locator('.research-flow-print')).toContainText('2A 补充来源 → 2 复核依据 · 补充完成');
   await expect(output.locator('.research-flow-print .research-callout')).toHaveCount(3);
   await expect(output.locator('.research-flow-print')).toHaveCSS('background-color', 'rgb(238, 242, 251)');
   await expect(output.locator('.research-flow-print > .research-callout-border rect')).toHaveAttribute('stroke-dasharray', '5 3');

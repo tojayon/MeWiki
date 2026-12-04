@@ -1,13 +1,14 @@
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import type { AiNativeProposal } from '../ai/nativeProposals.ts';
 import type { AiProposal } from '../ai/proposals.ts';
 import type { AiReviewLocation } from '../ai/reviewDecisions.ts';
 import { flattenResearchBlocks } from '../domain/researchBlockTree.ts';
-import { diffAiText } from '../ai/diff.ts';
+import { aiDiffRanges, diffAiText } from '../ai/diff.ts';
 import { isTextBlock } from '../ai/reviewContent.ts';
 import { nativeFingerprint, type AiNativeEntity } from '../ai/nativeEdits.ts';
 import { aiMapFields, aiNoteFields, aiSymbolFields, aiTermFields } from '../ai/nativeSchema.ts';
 import type { ResearchNote, ResearchNotebookBlock, ResearchNotebookState } from '../domain/researchNotebook.ts';
+import type { ResearchFlowBlock } from '../domain/researchFlow.ts';
 import { getResearchNoteMetadata } from '../domain/researchFrontmatter.ts';
 import { resolveSymbolEntry, type ResearchSymbolEntry } from '../domain/researchDictionary.ts';
 import { researchTabsTitle, type ResearchExamplesBlock } from '../domain/researchExamples.ts';
@@ -21,6 +22,7 @@ import ResearchMarkdown from './ResearchMarkdown.tsx';
 import ResearchMathText from './ResearchMathText.tsx';
 import ResearchReadOnlyContent from './ResearchReadOnlyContent.tsx';
 import ResearchExamples from './ResearchExamples.tsx';
+import ResearchStaticFlow, { type FlowTextField } from './ResearchStaticFlow.tsx';
 import { AiReviewPair, RenderedChange, RenderedTextDiff, TextDiff, type AiReviewComparison, type AiReviewPresentation } from './AiReviewChanges.tsx';
 import './AiNativeProposalReview.css';
 
@@ -88,6 +90,50 @@ function Change({ kind, children }: { kind: 'add' | 'remove'; children: ReactNod
   </div>;
 }
 type OpenNote = (id: string, blockId?: string) => void;
+
+function flowSettings(block: ResearchFlowBlock) {
+  return nativeFingerprint({
+    ...block, title: undefined,
+    steps: block.steps.map(step => ({ ...step, title: undefined, number: undefined, text: undefined })),
+    edges: block.edges.map(edge => ({ ...edge, label: undefined })),
+  });
+}
+
+function FlowReviewSide({ before, after, kind }: { before: ResearchFlowBlock; after: ResearchFlowBlock; kind: 'remove' | 'add' }) {
+  const block = kind === 'remove' ? before : after;
+  const other = kind === 'remove' ? after : before;
+  const steps = new Map(other.steps.map(step => [step.id, step]));
+  const edges = new Map(other.edges.map(edge => [edge.id, edge]));
+  const Mark = kind === 'remove' ? 'del' : 'ins';
+  const title = kind === 'remove' ? t('删除的内容') : t('新增的内容');
+  const renderText = (text: string, field: FlowTextField): ReactNode => {
+    const counterpart = (field.kind === 'title' ? other.title
+      : field.kind === 'edge' ? edges.get(field.id)?.label
+      : field.field === 'title' ? steps.get(field.id)?.title.trim()
+      : steps.get(field.id)?.[field.field]) ?? '';
+    if (text === counterpart) return undefined;
+    const lines = kind === 'remove' ? diffAiText(text, counterpart) : diffAiText(counterpart, text);
+    const ranges = aiDiffRanges(lines, kind);
+    const body = field.kind === 'step' && field.field === 'text';
+    if (body && (!isPlainResearchText(text) || /\n[ \t]*\n/.test(text))) {
+      return <div className="research-markdown research-read-text" data-kind="callout" data-plain-text={false}>
+        <ResearchMarkdown text={text} changes={{ kind, ranges, counterpart }} />
+      </div>;
+    }
+    let offset = 0;
+    const marked = <>{ranges.map(({ start, end }) => {
+      const shared = text.slice(offset, start);
+      offset = end;
+      return <Fragment key={start}>{shared}<Mark className="mewiki-ai-inline-change" aria-label={title}>{text.slice(start, end)}</Mark></Fragment>;
+    })}{text.slice(offset)}</>;
+    return body ? <div className="research-markdown research-read-text" data-kind="callout" data-plain-text><p>{marked}</p></div> : marked;
+  };
+  return <div className="mewiki-ai-diff-row mewiki-ai-rendered-diff-row" data-kind={kind} data-review-text-row>
+    <span className="mewiki-ai-diff-sign" aria-hidden="true">{kind === 'remove' ? '−' : '+'}</span>
+    <div className="mewiki-ai-review-rendered-change"><ResearchStaticFlow block={block} renderText={renderText} /></div>
+  </div>;
+}
+
 interface DisplayProps { value: unknown; state: ResearchNotebookState; field?: string; symbol?: ResearchSymbolEntry; onOpenNote: OpenNote }
 function Reference({ reference, state, onOpenNote }: { reference: TheoryReference; state: ResearchNotebookState; onOpenNote: OpenNote }) {
   const node = resolveTheoryReference(state, reference);
@@ -169,25 +215,33 @@ export default function AiNativeProposalReview({ proposal, before, after, state,
   const movedBlocks = new Set(edits.filter(edit => edit.action === 'block-move').map(edit => edit.blockId!));
   const fieldProps = { state, originalState, source, onOpenNote, renderActions, renderComparison, hasReview, sourceNoteId: proposal.target === 'note' ? proposal.targetId : '' };
   const afterBlockIds = new Set(proposal.target === 'note' && after ? flattenResearchBlocks((after as ResearchNote).blocks).map(block => block.id) : []);
-  const renderBlock = (block: ResearchNotebookBlock, note: ResearchNote, viewState: ResearchNotebookState) => <ResearchNoteLinkContext.Provider value={{ notes: viewState.notes, symbols: viewState.symbols, terms: viewState.terms ?? [], state: viewState, sourceNoteId: note.id, openNote: onOpenNote }}>
-    <ResearchReadOnlyContent block={block} note={note} state={viewState} onOpenNote={onOpenNote} staticView selectedTabs={selectedTabs} onSelectTab={onSelectTab} />
+  const inNote = (content: ReactNode, note: ResearchNote, viewState: ResearchNotebookState) => <ResearchNoteLinkContext.Provider value={{ notes: viewState.notes, symbols: viewState.symbols, terms: viewState.terms ?? [], state: viewState, sourceNoteId: note.id, openNote: onOpenNote }}>
+    {content}
   </ResearchNoteLinkContext.Provider>;
+  const renderBlock = (block: ResearchNotebookBlock, note: ResearchNote, viewState: ResearchNotebookState) => inNote(
+    <ResearchReadOnlyContent block={block} note={note} state={viewState} onOpenNote={onOpenNote} staticView selectedTabs={selectedTabs} onSelectTab={onSelectTab} />, note, viewState);
   const renderBlocks = (left: ResearchNotebookBlock[], right: ResearchNotebookBlock[], previous: ResearchNote | null, current: ResearchNote | null, viewState = state, showMoves = true): ReactNode => pairEntries(left, right, block => block.id, showMoves ? movedBlocks : undefined).map(pair => {
     const a = pair.before, b = pair.after;
     const nested = (a?.type === 'examples' && (!b || b.type === 'examples')) || (!a && b?.type === 'examples');
     const changed = nested ? !a || !b : nativeFingerprint(a) !== nativeFingerprint(b);
     const textDiff = changed && a && b && isTextBlock(a) && isTextBlock(b)
       && nativeFingerprint({ ...a, text: undefined }) === nativeFingerprint({ ...b, text: undefined });
+    const flowDiff = changed && !source && a?.type === 'flow' && b?.type === 'flow';
     const tabs = nested ? renderTabs(a as ResearchExamplesBlock | undefined, b as ResearchExamplesBlock | undefined, previous, current, viewState, showMoves) : null;
     const location: AiReviewLocation = { kind: 'block', blockId: pair.id };
     const decisionsHere = !!b || !afterBlockIds.has(pair.id);
     const compare = (before: ReactNode, after: ReactNode, presentation?: AiReviewPresentation) => renderComparison && decisionsHere ? renderComparison(location, before, after, presentation) : presentation ? presentation.render(undefined, content => content) : <AiReviewPair before={before} after={after} />;
     return <div key={pair.key} className="mewiki-ai-review-block" data-review-block-id={pair.id} data-review-changed={changed}>
       {!renderComparison && (b || !afterBlockIds.has(pair.id)) && renderActions?.(location)}
+      {flowDiff && flowSettings(a) !== flowSettings(b) && <p className="mewiki-ai-review-flow-settings">{t('流程结构或设置有变更，可切换到源码差异查看。')}</p>}
       {nested ? a && b ? tabs : compare(a && <RenderedChange kind="remove">{tabs}</RenderedChange>, b && <RenderedChange kind="add" added>{tabs}</RenderedChange>)
         : !changed && b ? hasReview?.(location) ? compare(<RenderedChange kind="remove">{renderBlock(b, current!, originalState)}</RenderedChange>, <RenderedChange kind="add">{renderBlock(b, current!, viewState)}</RenderedChange>) : renderBlock(b, current!, viewState) : textDiff ? source || isPlainResearchText(a.text) && isPlainResearchText(b.text)
           ? <TextDiff lines={diffAiText(a.text, b.text)} block={source ? undefined : b} renderPair={renderComparison ? compare : undefined} />
-          : <RenderedTextDiff before={a.text} after={b.text} block={b} state={viewState} originalState={originalState} onOpenNote={onOpenNote} sourceNoteId={current?.id} renderPair={renderComparison ? compare : undefined} /> : compare(
+          : <RenderedTextDiff before={a.text} after={b.text} block={b} state={viewState} originalState={originalState} onOpenNote={onOpenNote} sourceNoteId={current?.id} renderPair={renderComparison ? compare : undefined} />
+        : flowDiff ? compare(
+          inNote(<FlowReviewSide before={a} after={b} kind="remove" />, previous!, originalState),
+          inNote(<FlowReviewSide before={a} after={b} kind="add" />, current!, viewState))
+        : compare(
         a && <RenderedChange kind="remove">{source ? <pre>{JSON.stringify(a, null, 2)}</pre> : renderBlock(a, previous!, originalState)}</RenderedChange>,
         b && (source && isTextBlock(b) && !a ? <TextDiff lines={diffAiText('', b.text)} /> : <RenderedChange kind="add" added={!a}>{source ? <pre>{JSON.stringify(b, null, 2)}</pre> : renderBlock(b, current!, viewState)}</RenderedChange>))}
     </div>;

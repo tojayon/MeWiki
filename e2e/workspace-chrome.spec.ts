@@ -29,6 +29,32 @@ async function setup(page: Page, english = false, outlineCollapsed = false) {
   return panel;
 }
 
+test('scrolls fixed-size tabs in both sidebar headers', async ({ page }) => {
+  const panel = await setup(page);
+  for (const selector of ['.research-outline-tabs', '.research-notebook-mode-tabs']) {
+    const tabs = panel.locator(selector);
+    const first = tabs.getByRole('tab').first();
+    const last = tabs.getByRole('tab').last();
+    expect((await first.boundingBox())?.width).toBe(36);
+    await tabs.evaluate(element => { element.style.maxWidth = '82px'; });
+    expect((await first.boundingBox())?.width).toBe(36);
+    expect((await last.boundingBox())?.width).toBe(36);
+    await first.focus();
+    await page.keyboard.press('Home');
+    await tabs.hover();
+    await page.mouse.wheel(500, 0);
+    await expect.poll(() => tabs.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
+    await page.mouse.wheel(-500, 0);
+    await expect.poll(() => tabs.evaluate(element => element.scrollLeft)).toBe(0);
+    await page.keyboard.press('End');
+    await expect(last).toBeFocused();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Home');
+    await expect(first).toBeInViewport({ ratio: 1 });
+    await tabs.evaluate(element => { element.style.removeProperty('max-width'); });
+  }
+});
+
 for (const english of [false, true]) {
   test(`unifies global icon actions and moves the manual to the footer in ${english ? 'narrow English' : 'desktop Chinese'}`, async ({ page }, info) => {
     if (english) await page.setViewportSize({ width: 390, height: 680 });
@@ -74,7 +100,7 @@ for (const english of [false, true]) {
     const panel = await setup(page, english), header = panel.locator('#research-note-outline > header');
     const tabs = header.getByRole('tablist'), footer = panel.locator('#research-note-outline > footer');
     const collapse = footer.locator('.research-outline-toggle');
-    const labels = english ? ['Outline', 'Backlinks', 'Variable recipe'] : ['大纲', '反向链接', '变量配方'];
+    const labels = english ? ['Outline', 'Backlinks', 'Variable recipe', 'Manage tabs'] : ['大纲', '反向链接', '变量配方', '标签页管理'];
     for (const label of labels) {
       const tab = tabs.getByRole('tab', { name: label, exact: true });
       await expect(tab).toHaveAttribute('title', label); await expect(tab.locator('svg')).toHaveCount(1);
@@ -86,7 +112,8 @@ for (const english of [false, true]) {
     await tabs.getByRole('tab', { name: labels[0], exact: true }).focus(); await page.keyboard.press('ArrowRight');
     await expect(tabs.getByRole('tab', { name: labels[1], exact: true })).toBeFocused();
     await expect(tabs.getByRole('tab', { name: labels[1], exact: true })).toHaveAttribute('aria-selected', 'true');
-    await page.keyboard.press('End'); await expect(tabs.getByRole('tab', { name: labels[2], exact: true })).toBeFocused();
+    await page.keyboard.press('End'); await expect(panel.getByRole('tab', { name: labels[3], exact: true })).toBeFocused();
+    await expect(panel.getByRole('tabpanel', { name: labels[3], exact: true })).toBeVisible();
     await page.keyboard.press('Home'); await expect(tabs.getByRole('tab', { name: labels[0], exact: true })).toBeFocused();
     await page.screenshot({ path: info.outputPath(`workspace-right-tabs-${english ? 'en' : 'zh'}.png`) });
     await collapse.click(); await expect(panel.locator('#research-note-outline')).toHaveCount(0);

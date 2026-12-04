@@ -1,0 +1,97 @@
+import { expect, test, type Page } from '@playwright/test';
+import { createResearchNote } from '../src/domain/researchNotebook.ts';
+import { researchNoteLinkUrl } from '../src/domain/researchNoteLinks.ts';
+import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
+
+async function setup(page: Page, narrow = false) {
+  const state = createNotebookFixture();
+  state.view = 'notes';
+  state.activeNoteId = 'tabs-first';
+  state.notes = [
+    { ...createResearchNote('导航笔记甲'), id: 'tabs-first', blocks: [
+      { id: 'tabs-link', type: 'paragraph', text: `[参考笔记乙](${researchNoteLinkUrl('tabs-second')})` },
+    ] },
+    { ...createResearchNote('参考笔记乙'), id: 'tabs-second', blocks: [
+      { id: 'tabs-formula', type: 'formula', tex: '', caption: '矩阵示例公式', parts: [{ type: 'symbol', entryId: 'example-matrix', bindings: {} }] },
+    ] },
+  ];
+  if (narrow) {
+    await page.setViewportSize({ width: 390, height: 680 });
+    await page.emulateMedia({ colorScheme: 'dark' });
+  }
+  await page.addInitScript(({ state, narrow }) => {
+    localStorage.setItem('mewiki:research-notebook', JSON.stringify(state));
+    localStorage.setItem('mewiki:locale', narrow ? 'en' : 'zh-CN');
+    localStorage.setItem('mewiki:research-notebook-mode', 'read');
+    localStorage.setItem('mewiki:research-notebook-sidebar-collapsed', 'false');
+    localStorage.setItem('mewiki:research-notebook-outline-collapsed', String(narrow));
+  }, { state, narrow });
+  await page.route(/\/api\/research-library\/catalog(?:\?|$)/, route => route.fulfill({ json: { libraries: [{ id: 'default', name: '标签页测试库', directory: null }], contextDefaults: {} } }));
+  await page.route(/\/api\/research-library(?:\?|$)/, route => route.fulfill({ json: { directory: null, file: null } }));
+  await page.goto('/');
+  const workspace = page.getByTestId('research-notebook');
+  await expect(workspace.getByLabel(narrow ? 'Note title' : '笔记标题', { exact: true })).toHaveValue('导航笔记甲');
+  return workspace;
+}
+
+test('switches and closes primary notes and formula destinations from the right panel', async ({ page }, info) => {
+  const workspace = await setup(page);
+  const sidebar = workspace.locator('#research-notebook-sidebar');
+  await sidebar.getByRole('button', { name: '参考笔记乙', exact: true }).click();
+  await workspace.locator('.research-notebook-mode-tabs').getByRole('tab', { name: '符号', exact: true }).click();
+  await workspace.locator('#research-dictionary-sidebar').getByRole('button', { name: '线性映射矩阵', exact: true }).click();
+  await workspace.locator('#research-note-outline').getByRole('button', { name: /矩阵示例公式/ }).click();
+  await expect(workspace.locator('[data-block-id="tabs-formula"]')).toHaveClass(/is-formula-target/);
+
+  await workspace.getByRole('tab', { name: '标签页管理', exact: true }).click();
+  const tabs = workspace.getByRole('tabpanel', { name: '标签页管理', exact: true });
+  const first = tabs.getByRole('button', { name: '导航笔记甲', exact: true });
+  const formula = tabs.getByRole('button', { name: '矩阵示例公式', exact: true });
+  await expect(formula).toHaveAttribute('aria-current', 'page');
+  await page.screenshot({ path: info.outputPath('desktop.png') });
+  await formula.focus();
+  await page.keyboard.press('Home');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(workspace.getByLabel('笔记标题', { exact: true })).toHaveValue('导航笔记甲');
+  await formula.click();
+  await expect(workspace.locator('[data-block-id="tabs-formula"]')).toBeFocused();
+  await tabs.getByRole('button', { name: '关闭标签页 矩阵示例公式', exact: true }).click();
+  await expect(formula).toHaveCount(0);
+  await tabs.getByRole('button', { name: '参考笔记乙', exact: true }).click();
+  await expect(workspace.getByLabel('笔记标题', { exact: true })).toHaveValue('参考笔记乙');
+  await expect(workspace.locator('[data-block-id="tabs-formula"]')).toHaveCount(1);
+  await expect(workspace.locator('.is-formula-target')).toHaveCount(0);
+  await expect(tabs.getByRole('button', { name: '线性映射矩阵', exact: true })).toBeVisible();
+});
+
+test('closes the last tab and allows the same note to be opened again', async ({ page }) => {
+  const workspace = await setup(page);
+  await workspace.getByRole('tab', { name: '标签页管理', exact: true }).click();
+  const tabs = workspace.getByRole('tabpanel', { name: '标签页管理', exact: true });
+  await tabs.getByRole('button', { name: '关闭标签页 导航笔记甲', exact: true }).click();
+  await expect(tabs.getByText('暂无打开的标签页。')).toBeVisible();
+  await expect(workspace.getByLabel('笔记标题', { exact: true })).toHaveCount(0);
+  await workspace.locator('#research-notebook-sidebar').getByRole('button', { name: '导航笔记甲', exact: true }).click();
+  await expect(tabs.getByRole('button', { name: '导航笔记甲', exact: true })).toHaveAttribute('aria-current', 'page');
+});
+
+test('activates an existing reading split and closes the temporary vertical panel after selection', async ({ page }, info) => {
+  const workspace = await setup(page, true);
+  await workspace.getByRole('link', { name: '参考笔记乙', exact: true }).click();
+  const split = workspace.locator('[data-reading-note-id="tabs-second"]');
+  await expect(split).toHaveAttribute('data-reading-active', 'true');
+  const trigger = workspace.locator('.research-sidebar-ribbon.is-right').getByRole('tab', { name: 'Manage tabs', exact: true });
+  await trigger.click();
+  const tabs = workspace.getByRole('tabpanel', { name: 'Manage tabs', exact: true });
+  await expect(tabs.getByRole('button', { name: '参考笔记乙', exact: true })).toHaveAttribute('aria-current', 'page');
+  await page.screenshot({ path: info.outputPath('narrow-dark.png') });
+  await tabs.getByRole('button', { name: '导航笔记甲', exact: true }).click();
+  await expect(trigger).toBeFocused();
+  await expect(tabs).toHaveCount(0);
+  await expect(split).toHaveAttribute('data-reading-active', 'false');
+  await trigger.press('Enter');
+  await tabs.getByRole('button', { name: 'Close tab 参考笔记乙', exact: true }).click();
+  await expect(split).toHaveCount(0);
+  await expect(tabs.getByRole('button', { name: '导航笔记甲', exact: true })).toBeFocused();
+});

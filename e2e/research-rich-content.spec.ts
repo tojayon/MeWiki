@@ -10,6 +10,7 @@ import { researchPdfFixture } from "./fixtures/researchPdf.ts";
 import { researchSpreadsheetFixture } from "./fixtures/researchSpreadsheet.ts";
 
 const settings = path.resolve(process.env.MEWIKI_RESEARCH_SETTINGS || ".mewiki/media-e2e-settings.json");
+const decisionFlow = "flowchart LR\n  A[开始] --> B[处理]\n  B --> C{是否满足条件}\n  C -->|是| D[完成]\n  C -->|否| B";
 let root: string;
 test.beforeEach(async ({ page }) => {
   await page.route("**/api/research-library/media/citation-metadata", route => route.fulfill({ status: 404, json: { error: "未找到此 DOI 的文献元信息。" } }));
@@ -291,16 +292,18 @@ test("renders local flow, sequence and structure diagrams and recovers from inva
   await insert(page, "绘图与流程图");
   const block = page.locator(".research-diagram-block").last();
   await expect(block.locator(".research-diagram-preview svg")).toBeVisible({ timeout: 30000 });
-  await block.getByLabel("流程图模板", { exact: true }).selectOption("sequence");
+  const source = block.getByLabel("流程图源码", { exact: true });
+  await expect(block.getByRole("combobox")).toHaveCount(0);
+  await source.fill("sequenceDiagram\n  participant S as 传感器\n  participant C as 控制器\n  participant A as 执行器\n  S->>C: 状态采样\n  C->>A: 控制指令\n  A-->>S: 系统响应");
   await expect(block.locator(".research-diagram-preview")).toContainText("传感器");
   await expectCompleteDiagram(block.locator(".research-diagram-preview > svg"));
-  await block.getByLabel("流程图模板", { exact: true }).selectOption("structure");
+  await source.fill("classDiagram\n  class Sensor {\n    sample()\n  }\n  class Controller {\n    compute()\n  }\n  class Actuator {\n    apply()\n  }\n  Sensor --> Controller : 状态\n  Controller --> Actuator : 指令");
   await expect(block.locator(".research-diagram-preview")).toContainText("Sensor");
   await expectCompleteDiagram(block.locator(".research-diagram-preview > svg"));
-  await block.getByLabel("流程图源码", { exact: true }).fill("flowchart LR\n A[broken");
+  await source.fill("flowchart LR\n A[broken");
   await expect(block.getByRole("alert")).toContainText(/line|行|语法/i);
-  await expect(block.getByLabel("流程图源码", { exact: true })).toHaveValue("flowchart LR\n A[broken");
-  await block.getByLabel("流程图源码", { exact: true }).fill("flowchart LR\n A[恢复] --> B[通过]");
+  await expect(source).toHaveValue("flowchart LR\n A[broken");
+  await source.fill("flowchart LR\n A[恢复] --> B[通过]");
   await expect(block.locator(".research-diagram-preview")).toContainText("通过");
   const download = page.waitForEvent("download");
   await block.getByRole("button", { name: "导出绘图 SVG", exact: true }).click();
@@ -312,7 +315,7 @@ test("renders local flow, sequence and structure diagrams and recovers from inva
 test("opens a flowchart in a large preview window and closes it with Escape", async ({ page }) => {
   await insert(page, "绘图与流程图");
   const block = page.locator(".research-diagram-block").last();
-  await block.getByLabel("流程图模板", { exact: true }).selectOption("flow");
+  await block.getByLabel("流程图源码", { exact: true }).fill(decisionFlow);
   await expect(block.locator(".research-diagram-preview svg")).toBeVisible({ timeout: 30000 });
   await expect(block.locator(".research-diagram-preview")).toContainText("是否满足条件");
   const before = await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem("mewiki:research-notebook")!).notes.find((note: { id: string }) => note.id === "rich-note").blocks));
@@ -432,6 +435,7 @@ test("disables diagram enlargement for empty or invalid source and restores it a
   const enlarge = block.getByRole("button", { name: "放大流程图", exact: true });
   await expect(enlarge).toBeEnabled({ timeout: 30000 });
   await source.fill("");
+  await expect(block.getByRole("status")).toHaveText("输入 Mermaid 源码");
   await expect(enlarge).toBeDisabled();
   await expect(block.getByRole("button", { name: "查看流程图预览", exact: true })).toHaveCount(0);
   await source.fill("flowchart LR\n A[broken");
@@ -452,7 +456,6 @@ test("fits and zooms a tall diagram on a narrow English canvas", async ({ page }
   const code = `flowchart TB\n${Array.from({ length: 14 }, (_, index) => ` N${index}[Step ${index + 1}] --> N${index + 1}[Step ${index + 2}]`).join("\n")}`;
   await block.getByLabel("流程图源码", { exact: true }).fill(code);
   await expect(block.locator(".research-diagram-preview")).toContainText("Step 15");
-  await runNotebookAction(page.getByTestId("research-notebook"), "切换为只读模式");
   for (const name of ["收起文章大纲", "收起笔记左侧面板"]) {
     const toggle = page.getByRole("button", { name, exact: true });
     if (await toggle.isVisible()) await toggle.click();
@@ -460,6 +463,14 @@ test("fits and zooms a tall diagram on a narrow English canvas", async ({ page }
   await page.evaluate(() => localStorage.setItem("mewiki:locale", "en"));
   await page.reload();
   await page.setViewportSize({ width: 390, height: 844 });
+  await block.getByRole("button", { name: "Drawing type", exact: true }).click();
+  const typeMenu = block.getByRole("menu", { name: "Drawing type", exact: true });
+  await expect(typeMenu.getByRole("menuitemradio", { name: "Flowchart" })).toHaveAttribute("aria-checked", "true");
+  await expect(typeMenu.getByRole("menuitemradio", { name: "Sketch" })).toBeVisible();
+  const menuBounds = (await typeMenu.boundingBox())!;
+  expect(menuBounds.x).toBeGreaterThanOrEqual(0);
+  expect(menuBounds.x + menuBounds.width).toBeLessThanOrEqual(390);
+  await page.keyboard.press("Escape");
   await block.getByRole("button", { name: "Enlarge diagram", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Diagram preview", exact: true });
   await expect(dialog).toBeVisible();
@@ -558,14 +569,14 @@ for (const staleMeasurements of [false, true]) test(`fits every decision-flow no
   if (staleMeasurements) await page.reload();
   await insert(page, "绘图与流程图");
   const block = page.locator(".research-diagram-block").last();
-  await block.getByLabel("流程图模板", { exact: true }).selectOption("flow");
+  await block.getByLabel("流程图源码", { exact: true }).fill(decisionFlow);
   const svg = block.locator(".research-diagram-preview > svg");
   await expect(svg).toContainText("是否满足条件");
   await expect(svg.locator(".node")).toHaveCount(4);
   await expectCompleteDiagram(svg);
   await runNotebookAction(page.getByTestId("research-notebook"), "切换为只读模式");
   await expectCompleteDiagram(svg);
-  if (staleMeasurements) await page.screenshot({ path: "docs/evidence/research-flowchart-desktop.png", fullPage: true });
+  if (staleMeasurements) await page.screenshot({ path: test.info().outputPath("research-flowchart-desktop.png"), fullPage: true });
   const download = page.waitForEvent("download");
   await block.getByRole("button", { name: "导出绘图 SVG", exact: true }).click();
   const exported = await readFile((await (await download).path())!, "utf8");
@@ -627,7 +638,28 @@ test("fits a tall diagram after its nested tab opens and the reading area resize
 test("draws and edits a vector sketch with undo, redo, text and read-only viewing", async ({ page }) => {
   await insert(page, "绘图与流程图");
   const block = page.locator(".research-diagram-block").last();
-  await block.getByRole("button", { name: "手绘模式", exact: true }).click();
+  const toolbar = block.getByRole("toolbar", { name: "绘图工具", exact: true });
+  const typeButton = toolbar.getByRole("button", { name: "绘图类型", exact: true });
+  const typeMenu = toolbar.getByRole("menu", { name: "绘图类型", exact: true });
+  const flowchart = typeMenu.getByRole("menuitemradio", { name: "流程图", exact: true });
+  const sketch = typeMenu.getByRole("menuitemradio", { name: "草图", exact: true });
+  const source = block.getByLabel("流程图源码", { exact: true });
+  await source.fill(decisionFlow);
+  const typeBox = (await typeButton.boundingBox())!;
+  const toolbarBox = (await toolbar.boundingBox())!;
+  expect(typeBox.x).toBeGreaterThan(toolbarBox.x + toolbarBox.width / 2);
+  await typeButton.click();
+  await expect(flowchart).toBeFocused();
+  await expect(flowchart).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+  await expect(typeMenu).toBeHidden();
+  await expect(typeButton).toBeFocused();
+  await typeButton.press("Enter");
+  await page.keyboard.press("ArrowDown");
+  await expect(sketch).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(typeMenu).toBeHidden();
+  await expect(typeButton).toBeFocused();
   const surface = block.getByRole("img", { name: "草图画布", exact: true });
   const box = (await surface.boundingBox())!;
   await block.getByRole("button", { name: "草图箭头", exact: true }).click();
@@ -643,6 +675,12 @@ test("draws and edits a vector sketch with undo, redo, text and read-only viewin
   await block.getByLabel("草图文字内容", { exact: true }).fill("接收时刻");
   await block.getByRole("button", { name: "添加文字", exact: true }).click();
   await expect(surface.locator("text")).toContainText("接收时刻");
+  await typeButton.click();
+  await expect(sketch).toHaveAttribute("aria-checked", "true");
+  await flowchart.click();
+  await expect(source).toHaveValue(decisionFlow);
+  await typeButton.click();
+  await sketch.click();
   await page.reload();
   await expect(surface.locator("line")).toHaveCount(1);
   await expect(surface.locator("text")).toContainText("接收时刻");
@@ -658,6 +696,7 @@ test("draws and edits a vector sketch with undo, redo, text and read-only viewin
   await expect(dialog).toBeHidden();
   await expect(surface.locator("line")).toHaveCount(1);
   await runNotebookAction(page.getByTestId("research-notebook"), "切换为只读模式");
+  await expect(typeButton).toHaveCount(0);
   await expect(block.getByRole("toolbar", { name: "草图工具", exact: true })).toHaveCount(0);
   await expect(surface).toBeVisible();
   await block.getByRole("button", { name: "放大草图", exact: true }).click();

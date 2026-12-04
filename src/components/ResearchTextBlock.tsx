@@ -9,6 +9,7 @@ import { parseResearchTable } from "../domain/researchTable.ts";
 import type { ResearchOutlineHeading } from "../domain/researchOutline.ts";
 import ResearchMentionTextarea from "./ResearchMentionTextarea.tsx";
 import ResearchReferenceEditor, { type ResearchReferenceEditorHandle } from "./ResearchReferenceEditor.tsx";
+import { EditInlineSymbolContext, type InlineSymbolEdit } from "./ResearchInlineSymbolContext.ts";
 import { researchTextEditorState } from "../domain/researchTextPlaceholders.ts";
 import { continueResearchMarkdownLine, researchListEditorSource } from "../domain/researchMarkdownEditing.ts";
 
@@ -36,12 +37,23 @@ function SourceTextBlock({ value, label, readOnly = false, kind = "paragraph", p
   const [editing, setEditing] = useState(false);
   const ref = useRef<ResearchReferenceEditorHandle>(null);
   const codeRef = useRef<HTMLTextAreaElement>(null);
-  const pendingReference = useRef<{ href: string; occurrence: number } | null>(null);
+  const pendingInspection = useRef<{ kind: "reference" | "inline_math"; value: string; occurrence: number; symbol?: InlineSymbolEdit } | null>(null);
   const pendingPoint = useRef<{ x: number; y: number } | null>(null);
   const composing = useRef(false);
   const draft = researchTextEditorState(value, kind);
   const source = readOnly ? value : draft.source;
   const editorSource = kind === "list" ? researchListEditorSource(source) : source;
+  const startInlineEdit = (target: HTMLElement, symbol?: InlineSymbolEdit) => {
+    const owner = target.closest(".research-editable-text");
+    const formula = target.dataset.inlineMathTex;
+    const value = formula ?? target.dataset.referenceHref;
+    if (value === undefined || !owner) return;
+    const matches = formula === undefined
+      ? [...owner.querySelectorAll<HTMLElement>("[data-reference-href]")].filter(element => element.dataset.referenceHref === value)
+      : [...owner.querySelectorAll<HTMLElement>("[data-inline-math-tex]")].filter(element => element.dataset.inlineMathTex === value);
+    pendingInspection.current = { kind: formula === undefined ? "reference" : "inline_math", value, occurrence: matches.indexOf(target), symbol };
+    setEditing(true);
+  };
   const hint = placeholder ?? draft.placeholder;
   const initialSource = useRef(editorSource);
   const plainText = useMemo(() => kind !== "list" && !(markdownParagraphs && /\n[ \t]*\n/.test(source)) && isPlainResearchText(source), [kind, markdownParagraphs, source]);
@@ -59,9 +71,11 @@ function SourceTextBlock({ value, label, readOnly = false, kind = "paragraph", p
       input.setSelectionRange(caret, caret);
     }
     pendingPoint.current = null;
-    if (kind !== "code" && pendingReference.current) {
-      ref.current?.inspectReference(pendingReference.current.href, pendingReference.current.occurrence);
-      pendingReference.current = null;
+    if (kind !== "code" && pendingInspection.current) {
+      const { kind, value, occurrence, symbol } = pendingInspection.current;
+      if (kind === "reference") ref.current?.inspectReference(value, occurrence);
+      else ref.current?.inspectInlineMath(value, occurrence, symbol);
+      pendingInspection.current = null;
     }
   }, [editing, kind]);
 
@@ -107,19 +121,29 @@ function SourceTextBlock({ value, label, readOnly = false, kind = "paragraph", p
   if (readOnly) return <div className="research-markdown research-read-text" data-kind={kind} data-plain-text={plainText}>{rendered}</div>;
   return <div className="research-editable-text research-markdown" data-kind={kind} data-plain-text={plainText}
     role={editing ? undefined : "textbox"} aria-label={editing ? undefined : label} aria-multiline={editing ? undefined : true} tabIndex={editing ? undefined : 0}
+    onKeyDownCapture={event => {
+      if (editing || event.key !== "F2" || event.nativeEvent.isComposing || !(event.target instanceof Element)) return;
+      const reference = event.target.closest<HTMLElement>(".research-dictionary-symbol-reference[data-reference-href]");
+      if (!reference?.dataset.referenceHref || !event.currentTarget.contains(reference)) return;
+      event.preventDefault(); event.stopPropagation();
+      startInlineEdit(reference);
+    }}
     onClickCapture={event => {
       if (editing || kind === "code" || !(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return;
       if (event.target.closest('[role="button"].research-dictionary-term-reference, button.research-dictionary-symbol-reference')) return;
       const reference = event.target.closest<HTMLElement>("[data-reference-href]");
       if (!reference?.dataset.referenceHref) return;
       event.preventDefault(); event.stopPropagation();
-      const matching = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-reference-href]")].filter(element => element.dataset.referenceHref === reference.dataset.referenceHref);
-      pendingReference.current = { href: reference.dataset.referenceHref, occurrence: matching.indexOf(reference) };
-      setEditing(true);
+      startInlineEdit(reference);
     }}
     onPointerDown={(event) => {
       if (editing || !(event.target instanceof Element) || !event.currentTarget.contains(event.target) || event.target.closest("a, button, input, [role=button]")) return;
       event.preventDefault();
+      const formula = kind !== "code" && event.target.closest<HTMLElement>("[data-inline-math-tex]");
+      if (formula && event.button === 0) {
+        startInlineEdit(formula);
+        return;
+      }
       pendingPoint.current = { x: event.clientX, y: event.clientY };
       if (kind !== "code") {
         const move = (pointer: PointerEvent) => { if (pointer.pointerId === event.pointerId) ref.current?.setSelectionAtPoint(pointer.clientX, pointer.clientY, true); };
@@ -142,5 +166,5 @@ function SourceTextBlock({ value, label, readOnly = false, kind = "paragraph", p
     onKeyDown={handleKeys}
     placeholder={hint}
     headings={headings}
-  /> : rendered}</div>;
+  /> : <EditInlineSymbolContext.Provider value={startInlineEdit}>{rendered}</EditInlineSymbolContext.Provider>}</div>;
 }

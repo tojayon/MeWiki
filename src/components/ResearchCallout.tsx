@@ -110,10 +110,13 @@ function CalloutSettings({ block, trigger, onPatch, onClose }: {
 
 export function AppearanceBorder({ appearance }: { appearance: Readonly<FrameAppearance> }) {
   const width = appearance.borderWidth;
+  const size = `calc(100% - ${width}px)`;
   const dasharray = appearance.borderStyle === "dashdot" ? [7 * width, 3 * width, width, 3 * width].join(" ")
     : appearance.borderStyle === "dashed" ? [5 * width, 3 * width].join(" ") : undefined;
-  return appearance.borderHidden ? null : <svg className="research-callout-border" aria-hidden="true">
-    <rect x={width / 2} y={width / 2} width={"calc(100% - " + width + "px)"} height={"calc(100% - " + width + "px)"} rx={Math.max(0, 4 - width / 2)} fill="none" stroke={appearance.borderColor} strokeWidth={width} strokeDasharray={dasharray} />
+  // Chromium 134 can retain a stale viewport size for calc() on the SVG rect itself.
+  return appearance.borderHidden ? null : <svg className="research-callout-border" aria-hidden="true"
+    style={{ inset: width / 2, width: size, height: size }}>
+    <rect width="100%" height="100%" rx={Math.max(0, 4 - width / 2)} fill="none" stroke={appearance.borderColor} strokeWidth={width} strokeDasharray={dasharray} />
   </svg>;
 }
 

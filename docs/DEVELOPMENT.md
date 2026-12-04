@@ -50,7 +50,7 @@ AI 修改审阅直接编辑与对比布局：`AiReviewChanges` 的 pair 统一�
 
 聊天头像使用 `AiMascot` 的模块级 data URL，源自同一 `public/brand/mewiki-ai-mascot.svg?raw` 导入，构建时随代码发布。不要恢复手写带版本参数的运行时路径，缺失 SVG 被 SPA 以 200 HTML 回退时会导致所有共用头像裂图。外部品牌 SVG／PNG 仍保留；浏览器测试应校验图片 complete 与 naturalWidth／naturalHeight，并注入旧路径返回 HTML，覆盖回复、刷新、选区和设置。见[资源修正计划](plans/2026-11-14-ai-mascot-bundled-assets.md)、`e2e/ai-brand-assets.spec.ts`、品牌说明和第 22 章；测试用 `.mewiki/ai-brand-assets-*` 与隔离端口，不读取真实资料。
 
-内容行菜单的 AI 入口由 `ResearchBlockInsert.onSendToAi` 接入现有引用／浮窗激活流程；必须读取编辑器 blur 后的 controller 快照，不拼正文到任务草稿，也不自动请求。`AiTextSelection.kind?: 'block'` 区分整行与旧文字选区，可读摘要有界，权限从实际块树和原生 schema 推导，工具与流式共用断言。保持 v1 恢复、原生读取、审阅与 controller 保存。维护见[本行菜单计划](plans/2026-11-14-ai-block-menu.md)、第 4／22 章与架构；回归用 `blockSelection.test.ts`、`playwright.ai-block-menu.config.ts`，隔离 `5561`／`.mewiki/ai-block-menu-*`，保留其他工作的修改和服务。
+内容行菜单的 AI 入口由 `ResearchBlockInsert.onSendToAi` 激活聊天并插入 `block` 句内引用。编辑器失焦后从 controller 最新快照核对稳定地址，草稿只保存行号文字和引用范围。详情复用只读正文。读取范围包含各行的所属笔记，流式与正式建议共用行级校验。旧 `AiTextSelection.kind: 'block'` 卡片按原语义恢复。回归见 `blockSelection.test.ts`、`e2e/ai-block-menu.spec.ts` 及第 4／22 章。
 
 AI 浮窗四边直接使用 `aiFloatingBounds()` 的 dialog／visualViewport 交集，`clampAiPanelFrame()` 与八边 resize 均无外边距；`launcherMargin` 仅用于头像胶囊的竖直安全范围。移除气泡侧预留和 launcherEdge 状态链，气泡 z-index 34 高于浮窗 30，允许重叠并保持气泡点击／拖动，不能以移动入口改变面板边界。旧 v1 位置偏好、临时视口投影、选区附近避让、嵌入右栏及任务生命周期继续使用。维护见[零边距计划](plans/2026-11-14-ai-floating-panel-flush-edges.md)、几何单测与浮窗 Edge；第 2／22 章、UI 规范和架构同步。隔离 `5559`／`.mewiki/ai-flush-*`，不操作真实资料。下文边缘预留描述为历史阶段记录。
 
@@ -134,6 +134,8 @@ AI 原位置逐项审阅：`AiInlineSuggestion` 在块／标签／属性附近�
 
 在 Windows x64 上准备 Node.js、Rust 的 `x86_64-pc-windows-msvc` 工具链，以及带 Windows SDK 的 Visual Studio C++ 构建工具。执行 `npm ci` 和 `npm run desktop:build`。Tauri 生成按当前用户安装的 NSIS `.exe`，默认位于 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`。可通过 `CARGO_TARGET_DIR` 指定产物目录。
 
+向社区仓库 `main` 推送 `package.json` 的版本变更后，GitHub Actions 的 **Windows installer** 会自动生成同版本的 Windows x64 安装包。可用 `npm version 0.1.1 --no-git-tag-version` 同步修改 `package.json` 和 `package-lock.json`。工作流比较整次推送前后的 `version`，仅改依赖或其他字段时跳过打包。可在运行详情的 **Artifacts** 下载 `MeWiki-<版本>-windows-x64`，解压得到 `MeWiki_<版本>_x64-setup.exe`。正式发行时可将验收后的安装包附到 GitHub Releases。
+
 `scripts/prepare-desktop.mjs` 构建前端和独立启动入口，从锁文件准备运行依赖，并核验随包 Node.js 的完整性。`server/localServicePlugins.ts` 是源码版与桌面服务的共同 API 入口。桌面窗口待服务确认监听后才打开，弹出的同源觅维窗口共享 WebView2 环境和独立会话。没有向网页开放 Tauri 命令，外部网页交给系统浏览器。图文导出仍由本机 Edge 执行。
 
 Windows 应用窗口、任务栏、快捷方式及安装器使用 `src-tauri/mewiki.ico`。它由 `npm run brand:generate` 从圆角矩形图标生成，覆盖常用 Windows 缩放尺寸。托盘入口接入时也使用同一图标资源。
@@ -156,13 +158,19 @@ Windows 应用窗口、任务栏、快捷方式及安装器使用 `src-tauri/mew
 
 ## 流程图放大预览
 
-查看入口位于 `ResearchDiagramBlock.tsx`，点击图形或工具栏放大图标打开 `ResearchDiagramViewer.tsx`；草图只由工具栏打开，保留画布绘制事件。流程图从已挂载且校准完整边界的 SVG 生成独立图片，避免重复 Mermaid 元素 ID 与样式；草图共用 `drawingSvg()` 的矢量输出。查看器以原始 SVG 尺寸加视图变换连续缩放和自由平移，不做栅格快照；滚轮监听明确非 passive，围绕指针缩放，Pointer Events 捕获鼠标及触屏单指／双指手势。几何逻辑和窗口中心保持在 `researchDiagramViewport.ts`，视图范围为原始尺寸的 0.0001%–6400%，全图拟合独立计算，重新打开重置。适应状态随窗口变化重新拟合，手动操作后只保持当前视图中心。
+原生流程步骤的四条边可独立拖动。拖拽预览使用本地状态，松手后通过既有笔记保存入口写入步骤 `bounds`。卡片的参考高度保留分区空间，内部滚动容纳正文。边框越过分区时，`bounds.expansion` 按边保存额外像素。布局据此预留空间并平移相邻分区，卡片的原始分区比例仍作为尺寸基准。连线测量同时观察分区和卡片的实际边界，静态图文导出展开正文。专项回归见 `e2e/research-flow.spec.ts`。
 
-原生 `flow` 正文块的分割树由 `researchFlow.ts` 管理。一个位置可以递归分成左右或上下两个子位置，布局的叶子以稳定 ID 指向步骤。旧位置坐标用于推导初始布局。步骤复用 Callout 的外观和原正文编辑器，自然撑开页面。组件按渲染后的卡片边界更新 SVG 连线，窄栏按文档顺序重排并重算锚点。连接点按边保存相对位置。拖动区分沿边移动与向其他卡片连线，四分点和中点以像素距离判断吸附；旧流程默认落在四边中点。流程和步骤外观分别保存，设置面板与 SVG 边框复用 Callout 实现。正文序列化将完整模型放在兼容 Markdown 块快照内，并提供可读关系文本；资料库 JSON schema、AI 字段契约、图文导出正文和步骤图片来源逐一接入。手册见[流程块](wiki/14-diagrams.md#流程块)，回归覆盖领域模型、备份、Agent 审阅建议、刷新恢复、双向关系、窄屏及图文导出。
+`ResearchDiagramBlock.tsx` 的右侧工具栏通过“绘图类型”菜单提交 `mode`。Mermaid 源码由源码框编辑，手绘笔画由画布编辑，切换后可在各自模式继续编辑。
+
+点击流程图或工具栏放大图标打开 `ResearchDiagramViewer.tsx`；草图由工具栏打开，画布用于绘制。流程图从已挂载且校准完整边界的 SVG 生成独立图片，避免重复 Mermaid 元素 ID 与样式；草图共用 `drawingSvg()` 的矢量输出。查看器以原始 SVG 尺寸加视图变换连续缩放和自由平移，不做栅格快照；滚轮监听明确非 passive，围绕指针缩放，Pointer Events 捕获鼠标及触屏单指／双指手势。几何逻辑和窗口中心保持在 `researchDiagramViewport.ts`，视图范围为原始尺寸的 0.0001%–6400%，全图拟合独立计算，重新打开重置。适应状态随窗口变化重新拟合，手动操作后只保持当前视图中心。
+
+原生 `flow` 正文块的分割树由 `researchFlow.ts` 管理。一个位置可以递归分成左右或上下两个子位置，布局的叶子以稳定 ID 指向步骤。旧位置坐标用于推导初始布局。每个分割项可选保存首个区域的比例。流程组保存独立的 `groupHeight`，分割线只修改比例，组底边只修改总高度。调整期间只更新预览，松手后提交。窄栏纵向重排时保留比例并满足分区最低高度。缺少组高度的旧块继续读取旧的分割高度。自动布局短暂用自然高度渲染同一分割树，以实际内容为各分区分配空间，保存组高度及分割比例后恢复拖动。旧的 `autoLayout` 开关仅用于读取兼容和编辑时转换。步骤换位只交换布局叶子的 ID，连线继续引用原步骤。步骤复用 Callout 的外观和原正文编辑器，在固定高度流程组内滚动。组件按渲染后的卡片边界更新 SVG 连线，窄栏按文档顺序重排并重算锚点。连接点按边保存相对位置。拖动区分沿边移动与向其他卡片连线，四分点和中点以像素距离判断吸附；旧流程默认落在四边中点。流程和步骤外观分别保存，设置面板与 SVG 边框复用 Callout 实现。正文序列化将完整模型放在兼容 Markdown 块快照内，并提供可读关系文本；资料库 JSON schema、AI 字段契约、图文导出正文和步骤图片来源逐一接入。手册见[流程块](wiki/14-diagrams.md#流程块)，回归覆盖领域模型、备份、Agent 审阅建议、刷新恢复、双向关系、窄屏及图文导出。
 
 外层沿用常驻 `DeviceInspectorModal`，通过 `open` 控制原生关闭及焦点恢复，并用组件唯一 ID 关联名称；查看器自己提供单行 44px 图标工具栏。开窗时只阻断 Escape 冒泡，保留原生 cancel，避免在 AI 审阅内连带退出外层。内容、模式或库上下文变化丢弃快照；界面状态不进入资料或 Agent 工具。相邻回归在 `researchDiagramViewport.test.ts`、`e2e/research-rich-content.spec.ts` 和 `e2e/ai-workspace.spec.ts`，操作见[绘图手册](wiki/14-diagrams.md#放大查看)。
 
 ## 符号与术语词典
+
+行内 LaTeX 的符号详情可打开 `ResearchReferencePopover`。匹配结果提供词条、当前槽位和 TeX 范围，正文编辑器定位当前公式后只替换该范围，沿同一事务历史保存。应用前校验替换后的完整行内公式。稳定符号引用继续用同一个面板编辑自身的链接字段。回归入口为 `e2e/rendered-reference-editing.spec.ts`。
 
 `ResearchNotebookState` 保持版本 8，新增的 `terms` 为可选数组，旧资料没有该字段时继续按原符号资料读取。术语与符号都使用稳定 ID；正文绑定写成 `mewiki-term:<id>` 或 `mewiki-symbol:<id>`，渲染时从当前词典解析名称和记号，所以改名、改记号不会改写链接本身。符号改名会自动保留旧名称为别名，术语的别名由用户维护。
 
@@ -323,7 +331,7 @@ Chromium 在行末不可编辑引用后插入 `img.ProseMirror-separator` 和辅
 
 表格外框、横线与列线共用 `documentTableTheme.border`，与表头同为深墨蓝；数据表 CSS 使用共用注入的 `--mewiki-table-border`。编辑单元格不覆盖实底，表头链接悬停与聚焦保持浅色，表格原位编辑器使用 `caret-color: currentColor`，在表头与正文之间按 Tab 移动仍可辨认输入和光标。不要重新加入按当前文字色生成的半透明编辑背景，它会让深底表头变成白字白底。
 
-内容块默认使用对称水平留白，仅在直接包含 `.research-block-insert` 的编辑块上预留右侧工具空间；块列表没有插入手柄时取消左侧编辑缩进。标签页的特殊左缩进也只用于实际编辑块。规则位于共用 `ResearchNotebook.css` / `ResearchExamples.css`，自动进入网页阅读、样板和原生输出，不在导出器复制相反方向的修补边距。用户设置的媒体对齐和标签位置不变；回归同时检查静态页面左右边距、嵌套缩进与编辑工具仍可使用。
+实时笔记的正文、标签页和条件／结论抽屉使用 `.research-note-blocks-with-controls` 持续保留插入和操作边距，切换编辑和阅读模式时共用正文宽度。正文滚动区域预留滚动条空间。流程卡片和标题工具栏也保留固定的行空间。独立引用和图文导出继续使用对称内边距。Edge 同时检查模式切换前后的块宽、位置、换行和连线，以及导出中的居中效果。
 
 `publicationTheme.ts` 将宿主主题解析为导出参数；切换到原有参数模板会清除 `style`，旧个人模板不隐式迁移。个人模板保存的参数固定，原生内容组件与样式跟随应用更新。输出按 `fontSize / documentTheme.fontSize` 缩放；Vite 构建通过 `collectPublicationStyles()` 自动收集全部 CSS 资源，生成 `mewiki-publication.css`，包括延迟加载内容组件的样式，不维护独立文件清单。修改组件结构或普通 CSS 后重新构建即可纳入；更新服务后还需重启，再从笔记重新打开导出并生成。新增 Canvas、SVG 或特殊控件需同步核对静态捕获与资源边界，并在内容展示页和原生浏览器回归中增加样例。
 

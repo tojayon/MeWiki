@@ -20,8 +20,8 @@ export function findResearchFormula(state: ResearchNotebookState, address: Formu
   return note && block?.type === "formula" ? { note, formula: block } : undefined;
 }
 
-export function researchFormulaTitle(formula: ResearchFormulaBlock, note: ResearchNote) {
-  return formula.caption?.trim().split("\n")[0] || "公式 " + (flattenResearchBlocks(note.blocks).filter((block) => block.type === "formula").findIndex((block) => block.id === formula.id) + 1);
+export function researchFormulaTitle(formula: ResearchFormulaBlock, note: ResearchNote, label = "公式") {
+  return formula.caption?.trim().split("\n")[0] || `${label} ${flattenResearchBlocks(note.blocks).filter((block) => block.type === "formula").findIndex((block) => block.id === formula.id) + 1}`;
 }
 
 export function resolveFormulaSource(state: ResearchNotebookState, source: FormulaSourceReference): FormulaResult | undefined {

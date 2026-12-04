@@ -125,7 +125,6 @@ export default function AiFloatingPanel({ libraryId, activation, suspended, dock
 
   const begin = (event: PointerEvent<HTMLButtonElement>, kind: Gesture['kind']) => {
     if (event.button !== 0 || !event.isPrimary || gesture.current) return;
-    event.preventDefault(); event.currentTarget.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
     gesture.current = { id: event.pointerId, kind, x: event.clientX, y: event.clientY, frame: frameRef.current };
     setInteracting(true);

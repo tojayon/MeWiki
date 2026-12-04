@@ -21,19 +21,25 @@ describe('Agent native domain edits', () => {
     const state = fixture();
     const note = state.notes.find(item => item.id === 'fixture-definition')!;
     const steps = [
-      { id: 'collect', title: '收集', text: '保存来源', x: 0, y: 0, ports: { bottom: 0.25 } },
+      { id: 'collect', title: '收集', text: '保存来源', x: 0, y: 0, ports: { bottom: 0.25 },
+        bounds: { left: 0.2, right: 0.1, top: 0, bottom: 0.2, regionHeight: 180 } },
       { id: 'review', title: '复核', text: '', x: 412, y: 0 },
     ];
     const edge = { id: 'submit', source: 'collect', sourcePort: 'right', target: 'review', targetPort: 'left', label: '提交' } as const;
     const insert = createNativeProposal(state, 'a', { action: 'block-insert', noteId: note.id, blockType: 'flow', fields: { title: '复核流程', steps, edges: [edge] } });
     const inserted = applyNativeProposal(state, insert, 'a').state;
     const block = inserted.notes.find(item => item.id === note.id)!.blocks.find(item => item.type === 'flow')!;
-    const layout = [{ direction: 'rows' }, { stepId: 'review' }, { stepId: 'collect' }];
+    const layout = [{ direction: 'rows', ratio: 0.65, rowHeight: 240 }, { stepId: 'review' }, { stepId: 'collect' }];
     const appearance = { backgroundColor: '#eef9f3', borderColor: '#343434', borderStyle: 'dashdot', borderWidth: 2, borderHidden: false };
-    const update = createNativeProposal(inserted, 'a', { action: 'block-update', noteId: note.id, blockId: block.id, fields: { layout, appearance, edges: [{ ...edge, label: '资料齐全' }] } });
+    const adjustedEdge = { ...edge, label: '资料齐全', labelWidth: 156,
+      routeShifts: [{ segment: 1, axis: 'horizontal', offset: -32 }, { segment: 0, axis: 'vertical', offset: 12, alignTo: 'next' }],
+      labelOffset: { x: 24, y: -8 } };
+    const numberedSteps = [steps[0], { ...steps[1], number: '2A',
+      bounds: { top: 0, right: 0, bottom: 0, left: 0, regionHeight: 160, expansion: { right: 50 } } }];
+    const update = createNativeProposal(inserted, 'a', { action: 'block-update', noteId: note.id, blockId: block.id, fields: { layout, appearance, steps: numberedSteps, groupHeight: 480, layoutLocked: true, edges: [adjustedEdge] } });
     const saved = applyNativeProposal(inserted, update, 'a').state;
     expect(saved.notes.find(item => item.id === note.id)!.blocks.find(item => item.id === block.id)).toMatchObject({
-      type: 'flow', steps, layout, appearance, edges: [{ ...edge, label: '资料齐全' }],
+      type: 'flow', steps: numberedSteps, layout, appearance, groupHeight: 480, layoutLocked: true, edges: [adjustedEdge],
     });
     expect(restoreNativeEffects(saved, nativeEditEffects(inserted, saved)).notes).toEqual(inserted.notes);
     expect(() => prepareNativeEdit(inserted, { action: 'block-update', noteId: note.id, blockId: block.id, fields: { steps: steps.slice(0, 1) } })).toThrow(/连接点/);

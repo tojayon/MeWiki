@@ -29,6 +29,8 @@ export function normalizeTabsAppearance(value: unknown): ResearchTabsAppearance 
   return Object.fromEntries(Object.entries(defaultTabsAppearance).map(([key, fallback]) => [key, normalizeCalloutColor(data[key], fallback)])) as unknown as ResearchTabsAppearance;
 }
 
+export const researchExampleTabStorageKey = (blockId: string) => `mewiki:research-example-tab:${blockId}`;
+
 export function researchTabsTitle(block: Pick<ResearchExamplesBlock, "title">): string {
   return block.title === undefined ? "举例" : block.title.trim() || "标签页";
 }

@@ -4,6 +4,7 @@ import type { ResearchNotebookBlock, ResearchNotebookState } from '../domain/res
 import { nativeFingerprint } from './nativeEdits.ts';
 import { readableAiNote } from './readable.ts';
 import { aiBlockFields } from './nativeSchema.ts';
+import { resolveAiBlockReference, type AiObjectReference } from './references.ts';
 import { assertAiSelectedText, assertAiSelectionRangesMatch, locateAiSelection, validAiSelectionRanges, type AiSelectionRange, type AiSelectionHint } from './selectionRanges.ts';
 
 export interface AiTextSelection {
@@ -78,6 +79,25 @@ export function aiSelectionRanges(state: ResearchNotebookState, selection: AiTex
 }
 
 /** Completed proposals and streamed drafts use exactly the same selection boundary. */
+function allowsBlockUpdate(block: ResearchNotebookBlock | undefined, name: string, fields: Record<string, unknown>, allowedFields: string[]) {
+  return name === 'propose_note' && fields.operation === 'replace-text' && !!block && ['paragraph', 'heading', 'markdown'].includes(block.type) ||
+    name === 'propose_edit' && fields.action === 'block-update' && !!fields.fields && typeof fields.fields === 'object' &&
+    Object.keys(fields.fields).every(key => allowedFields.includes(key));
+}
+
+export function assertAiReferencedBlockEdit(state: ResearchNotebookState, references: readonly AiObjectReference[], name: string, fields: Record<string, unknown>): void {
+  if (!['propose_note', 'propose_edit', 'propose_term'].includes(name)) return;
+  const rows = references.filter(ref => ref.kind === 'block');
+  if (!rows.length) return;
+  for (const reference of rows) {
+    const row = resolveAiBlockReference(state, reference);
+    if (!row || row.noteId !== fields.noteId || typeof fields.blockId !== 'string') continue;
+    const block = findResearchBlock([row.block], fields.blockId)?.block;
+    if (block && allowsBlockUpdate(block, name, fields, Object.keys(aiBlockFields[block.type]).filter(key => key !== 'section'))) return;
+  }
+  throw new Error('此任务仅允许更新已引用的内容行及其子块。');
+}
+
 export function assertAiSelectionEdit(state: ResearchNotebookState, selection: AiTextSelection | undefined, name: string, fields: Record<string, unknown>): void {
   if (!selection || !['propose_note', 'propose_edit', 'propose_term'].includes(name)) return;
   const note = state.notes.find(note => note.id === selection.noteId);
@@ -85,10 +105,7 @@ export function assertAiSelectionEdit(state: ResearchNotebookState, selection: A
   const root = selection.kind === 'block' && note ? findResearchBlock(note.blocks, selection.blocks[0]?.id)?.block : undefined;
   const allowedIds = root ? flattenResearchBlocks([root]).map(item => item.id) : selection.blocks.map(item => item.id);
   const allowedFields = selection.kind === 'block' && block ? Object.keys(aiBlockFields[block.type]).filter(key => key !== 'section') : aiSelectionTextFields(block);
-  const allowed = fields.noteId === selection.noteId && allowedIds.includes(fields.blockId as string) &&
-    (name === 'propose_note' && fields.operation === 'replace-text' && !!block && ['paragraph', 'heading', 'markdown'].includes(block.type) ||
-      name === 'propose_edit' && fields.action === 'block-update' && !!fields.fields && typeof fields.fields === 'object' &&
-      Object.keys(fields.fields).every(key => allowedFields.includes(key)));
+  const allowed = fields.noteId === selection.noteId && allowedIds.includes(fields.blockId as string) && allowsBlockUpdate(block, name, fields, allowedFields);
   if (!allowed) throw new Error(selection.kind === 'block' ? '此任务仅允许更新本行内容及其子块，请保留其他内容。' : '此任务仅允许修改选区所属的文字块，请保留其他内容。');
   if (selection.kind !== 'block' && block) {
     assertAiSelectedText(block, aiSelectionRanges(state, selection, block.id), name === 'propose_note' ? { text: fields.content } : fields.fields as Record<string, unknown>);

@@ -24,12 +24,6 @@ export interface ResearchDiagramBlock {
   strokes: ResearchDrawingStroke[];
 }
 
-export const researchDiagramTemplates = {
-  flow: { label: "流程图", code: "flowchart LR\n  A[开始] --> B[处理]\n  B --> C{是否满足条件}\n  C -->|是| D[完成]\n  C -->|否| B" },
-  sequence: { label: "时序图", code: "sequenceDiagram\n  participant S as 传感器\n  participant C as 控制器\n  participant A as 执行器\n  S->>C: 状态采样\n  C->>A: 控制指令\n  A-->>S: 系统响应" },
-  structure: { label: "结构图", code: "classDiagram\n  class Sensor {\n    sample()\n  }\n  class Controller {\n    compute()\n  }\n  class Actuator {\n    apply()\n  }\n  Sensor --> Controller : 状态\n  Controller --> Actuator : 指令" },
-} as const;
-
 const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 function fail(message: string): never { throw new Error(message); }
 const finite = (value: unknown, min: number, max: number): value is number => typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;

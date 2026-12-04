@@ -23,7 +23,7 @@
 .mewiki-ai-floating-panel[data-compact=true] .mewiki-ai-task-form textarea { min-height: 38px; max-height: 44px; padding-block: 5px; }
 .mewiki-ai-floating-panel[data-compact=true] .mewiki-ai-selection { margin-top: 2px; padding-block: 2px; }
 .mewiki-ai-floating-panel[data-compact=true] .mewiki-ai-composer-controls { padding-block: 0; }
-.mewiki-ai-floating-resize { position: absolute; z-index: 11; display: block; border: 0; border-radius: 0; padding: 0; background: transparent; touch-action: none; }
+.mewiki-ai-floating-resize { position: absolute; z-index: 11; display: block; border: 0; border-radius: 0; padding: 0; background: transparent; touch-action: none; user-select: none; }
 .mewiki-ai-floating-resize:is([data-ai-resize-edge=n], [data-ai-resize-edge=s]) { left: 8px; right: 8px; height: 5px; cursor: ns-resize; }
 .mewiki-ai-floating-resize:is([data-ai-resize-edge=e], [data-ai-resize-edge=w]) { top: 8px; bottom: 8px; width: 5px; cursor: ew-resize; }
 .mewiki-ai-floating-resize:is([data-ai-resize-edge=n], [data-ai-resize-edge=ne], [data-ai-resize-edge=nw]) { top: 0; }

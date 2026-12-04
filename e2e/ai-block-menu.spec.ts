@@ -8,12 +8,14 @@ async function setup(page: Page, english = false, foundation = false) {
   const state = createNotebookFixture(), note = state.notes.find(item => item.id === 'fixture-definition')!;
   state.activeNoteId = note.id; state.view = foundation ? 'foundations' : 'notes'; state.open = true;
   note.library = foundation ? 'foundation' : 'research';
+  state.terms = [...(state.terms ?? []), { id: 'row-term', name: '采样周期', englishAbbreviation: 'SP', meaning: '两次采样的间隔。', aliases: [] }];
   note.blocks = [
     { id: 'row-text', type: 'paragraph', text: '无需选择就能发送的整行内容。' },
     { id: 'row-formula', type: 'formula', section: foundation ? 'given' : undefined, tex: 'x = 1', caption: '初始条件' },
     { id: 'row-tabs', type: 'examples', tabs: [
       { id: 'row-tab-a', title: '第一页', blocks: [{ id: 'row-child-a', type: 'paragraph', text: '第一页内容' }] },
-      { id: 'row-tab-b', title: '第二页', blocks: [{ id: 'row-child-b', type: 'paragraph', text: '第二页内容' }] },
+      { id: 'row-tab-b', title: '第二页', blocks: [{ id: 'row-child-b', type: 'paragraph', text: '第二页内容' },
+        { id: 'row-copy-child', type: 'paragraph', text: '取 **[旧名称](mewiki-term:row-term?display=english-abbreviation)**、[$x$](mewiki-symbol:example-vector?x2=i) 与 $y^2$。' }] },
     ] },
     { id: 'row-conclusion', type: 'paragraph', section: foundation ? 'conclusion' : undefined, text: '结论行内容' },
   ];
@@ -43,27 +45,110 @@ async function attachRow(page: Page, id: string, english = false, menuScreenshot
   await expect(menu).toBeHidden();
 }
 
+test('copies clean Markdown from the row menu, including inline and display math', async ({ page, context }) => {
+  const { ai, requests } = await setup(page);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const copy = async (id: string) => {
+    const trigger = page.locator(`[data-block-id="${id}"] > .research-block-insert`).getByRole('button', { name: '内容块操作', exact: true });
+    await trigger.click();
+    const menu = page.getByRole('dialog', { name: '内容块操作', exact: true });
+    const action = menu.getByRole('button', { name: '复制为MD', exact: true });
+    await expect(action).toBeVisible();
+    await action.click();
+    await expect(menu).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(trigger.locator('..').getByRole('status')).toHaveText('已复制 Markdown');
+    return (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n');
+  };
+  await page.getByRole('tab', { name: '第二页', exact: true }).click();
+  const prose = '取 **SP**、$\\boldsymbol{x}_{i}(t)$ 与 $y^2$。';
+  expect(await copy('row-copy-child')).toBe(prose);
+  const tabText = await copy('row-tabs');
+  expect(tabText).toContain(`### 第二页\n\n第二页内容\n\n${prose}`);
+  expect(tabText).not.toContain('第一页');
+  expect(await copy('row-formula')).toBe('$$\nx = 1\n$$\n\n初始条件');
+  const editor = page.locator('[data-block-id="row-text"]').getByRole('textbox', { name: '笔记段落', exact: true });
+  await editor.click();
+  await editor.fill('刚编辑的整行内容。');
+  expect(await copy('row-text')).toBe('刚编辑的整行内容。');
+  await expect(ai).toBeHidden();
+  expect(requests()).toBe(0);
+});
+
+test('keeps the copy action available after a clipboard permission error', async ({ page }) => {
+  await setup(page, true);
+  await page.evaluate(() => {
+    let denied = true;
+    Object.defineProperty(navigator.clipboard, 'writeText', { value: (text: string) => {
+      if (denied) { denied = false; return Promise.reject(new DOMException('Denied', 'NotAllowedError')); }
+      (window as Window & { copiedMarkdown?: string }).copiedMarkdown = text;
+      return Promise.resolve();
+    } });
+  });
+  const row = page.locator('[data-block-id="row-text"] > .research-block-insert');
+  const trigger = row.getByRole('button', { name: 'Block actions', exact: true });
+  await trigger.click();
+  const menu = page.getByRole('dialog', { name: 'Block actions', exact: true });
+  await menu.getByRole('button', { name: 'Send to AI', exact: true }).press('ArrowUp');
+  await expect(menu.getByRole('button', { name: 'Copy as Markdown', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(menu.getByRole('alert')).toHaveText('Copy failed. Allow browser clipboard access and try again.');
+  await page.keyboard.press('Enter');
+  await expect(row.getByRole('status')).toHaveText('Markdown copied');
+  expect(await page.evaluate(() => (window as Window & { copiedMarkdown?: string }).copiedMarkdown)).toBe('无需选择就能发送的整行内容。');
+});
+
+test('inserts two clickable row references into one sentence and retains them after sending', async ({ page }) => {
+  const { ai, requests } = await setup(page);
+  await attachRow(page, 'row-text');
+  const prompt = ai.getByLabel('任务要求', { exact: true });
+  await expect(prompt).toHaveValue(/@内容行: 1/);
+  const first = ai.getByRole('button', { name: '@内容行: 1', exact: true });
+  await first.click();
+  const firstPreview = ai.getByRole('dialog', { name: '@内容行: 1', exact: true });
+  await expect(firstPreview).toContainText('无需选择就能发送的整行内容。');
+  await page.keyboard.press('Escape');
+  await expect(firstPreview).toBeHidden();
+  await expect(first).toBeFocused();
+  await prompt.press('End');
+  await page.keyboard.insertText(' 的内容去修改 。');
+  await prompt.press('ArrowLeft');
+  await attachRow(page, 'row-formula');
+  await expect(prompt).toHaveValue(/@内容行: 1 的内容去修改 @内容行: 2。$/);
+  expect(requests()).toBe(0);
+  await ai.getByRole('button', { name: '发送消息', exact: true }).click();
+  const message = ai.locator('.mewiki-ai-message[data-role="user"]').last();
+  await expect(message.getByRole('button', { name: '@内容行: 1', exact: true })).toBeVisible();
+  await message.getByRole('button', { name: '@内容行: 2', exact: true }).click();
+  await expect(ai.getByRole('dialog', { name: '@内容行: 2', exact: true })).toContainText('初始条件');
+  await expect(message).not.toContainText('无需选择就能发送的整行内容。');
+  await expect.poll(requests).toBe(1);
+});
+
 test('attaches a whole row without text selection, preserves the draft and restores the reference', async ({ page }, info) => {
   const { ai, requests } = await setup(page);
   await attachRow(page, 'row-text', false, info.outputPath('block-menu-action.png'));
-  const quote = ai.getByRole('group', { name: '本行内容', exact: true });
-  await expect(quote).toContainText('无需选择就能发送的整行内容。');
-  await expect(ai.getByLabel('任务要求', { exact: true })).toBeFocused();
+  const row = ai.getByRole('button', { name: '@内容行: 1', exact: true });
+  const prompt = ai.getByLabel('任务要求', { exact: true });
+  await expect(row).toBeVisible();
+  await expect(prompt).toBeFocused();
   await expect(ai.getByLabel('资料范围', { exact: true })).toHaveCount(0);
   await ai.getByRole('button', { name: '添加对象引用', exact: true }).click();
   const referencePicker = ai.getByRole('dialog', { name: '添加对象引用', exact: true });
-  await expect(referencePicker.getByRole('button', { name: '整库检索', exact: true })).toBeDisabled();
   await referencePicker.getByLabel('搜索笔记、符号、术语或地图', { exact: true }).press('Escape');
-  await expect(ai.getByLabel('任务要求', { exact: true })).toHaveValue('保留已有任务草稿');
+  await expect(prompt).toHaveValue('保留已有任务草稿 @内容行: 1');
   await expect(ai.getByRole('button', { name: '添加对象引用', exact: true })).toBeFocused();
   expect(requests()).toBe(0);
-  await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key)!).selection?.kind, sessionKey)).toBe('block');
-  await page.screenshot({ path: info.outputPath('block-menu-quote.png') });
+  await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key)!).inlineReferences?.[0]?.reference.kind, sessionKey)).toBe('block');
   await page.reload();
-  await expect(quote).toContainText('无需选择就能发送的整行内容。');
-  await expect(ai.getByLabel('任务要求', { exact: true })).toHaveValue('保留已有任务草稿');
-  await ai.getByRole('button', { name: '移除本行内容', exact: true }).click();
-  await expect(quote).toHaveCount(0); expect(requests()).toBe(0);
+  await row.click();
+  const preview = ai.getByRole('dialog', { name: '@内容行: 1', exact: true });
+  await expect(preview).toContainText('无需选择就能发送的整行内容。');
+  await page.screenshot({ path: info.outputPath('block-menu-row-preview.png') });
+  await preview.getByRole('button', { name: '移除此内容行引用', exact: true }).click();
+  await expect(row).toHaveCount(0);
+  await expect(prompt).toHaveValue(/^保留已有任务草稿\s*$/);
+  expect(requests()).toBe(0);
 });
 
 test('includes the last editor change and attaches nested tab content and formulas', async ({ page }) => {
@@ -72,18 +157,22 @@ test('includes the last editor change and attaches nested tab content and formul
   await editor.click();
   await editor.fill('刚刚编辑后的完整内容。');
   await attachRow(page, 'row-text');
-  await expect(ai.getByRole('group', { name: '本行内容', exact: true })).toContainText('刚刚编辑后的完整内容。');
+  await ai.getByRole('button', { name: '@内容行: 1', exact: true }).click();
+  await expect(ai.getByRole('dialog', { name: '@内容行: 1', exact: true })).toContainText('刚刚编辑后的完整内容。');
+  await page.keyboard.press('Escape');
   await expect(ai.getByRole('alert')).toHaveCount(0);
   await page.getByRole('button', { name: 'AI 工作区', exact: true }).click();
   await page.locator('[data-block-id="row-tabs"]').getByRole('tab', { name: '第二页', exact: true }).click();
   await attachRow(page, 'row-child-b');
-  await expect(ai.getByRole('group', { name: '本行内容', exact: true })).toContainText('第二页内容');
+  await ai.getByRole('button', { name: '@内容行: 5', exact: true }).click();
+  await expect(ai.getByRole('dialog', { name: '@内容行: 5', exact: true })).toContainText('第二页内容');
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'AI 工作区', exact: true }).click();
   await attachRow(page, 'row-formula');
-  await expect(ai.getByRole('group', { name: '本行内容', exact: true })).toContainText('x = 1');
+  await expect(ai.getByRole('button', { name: '@内容行: 2', exact: true })).toBeVisible();
   expect(requests()).toBe(0);
   await ai.getByRole('button', { name: '发送消息', exact: true }).click();
-  await expect(ai.locator('.mewiki-ai-message[data-role="user"] .mewiki-ai-message-quote')).toContainText('x = 1');
+  await expect(ai.locator('.mewiki-ai-message[data-role="user"]').getByRole('button', { name: '@内容行: 2', exact: true })).toBeVisible();
   await expect(ai.locator('.mewiki-ai-message[data-role="assistant"]')).toContainText('已读取本行引用。');
   expect(requests()).toBe(1);
 });
@@ -92,9 +181,9 @@ test('provides the same menu in foundation conditions and conclusions', async ({
   const { ai, requests } = await setup(page, false, true);
   await page.getByRole('button', { name: '展开条件与结论', exact: true }).click();
   await attachRow(page, 'row-formula');
-  await expect(ai.getByRole('group', { name: '本行内容', exact: true })).toContainText('初始条件');
+  await expect(ai.getByRole('button', { name: '@内容行: 2', exact: true })).toBeVisible();
   await attachRow(page, 'row-conclusion');
-  await expect(ai.getByRole('group', { name: '本行内容', exact: true })).toContainText('结论行内容');
+  await expect(ai.getByRole('button', { name: '@内容行: 7', exact: true })).toBeVisible();
   expect(requests()).toBe(0);
 });
 
@@ -105,7 +194,7 @@ test('supports the English action and keyboard navigation without adding an acti
   await menu.press('End');
   await expect(menu.getByRole('button', { name: 'Send to AI', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(ai.getByRole('group', { name: 'Row content', exact: true })).toBeVisible();
+  await expect(ai.getByRole('button', { name: '@Row: 1', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Insert at end of note', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Insert note content', exact: true }).getByRole('button', { name: 'Send to AI', exact: true })).toHaveCount(0);
   expect(requests()).toBe(0);
@@ -121,7 +210,9 @@ test('reviews a formula row suggestion, saves only after approval and restores t
     ? { role: 'assistant', content: '', toolCalls: [{ id: 'row-read', name: 'read_block', arguments: JSON.stringify({ noteId: 'fixture-definition', blockId: 'row-formula' }) }] }
     : turn === 2 ? { role: 'assistant', content: '', toolCalls: [{ id: 'row-edit', name: 'propose_edit', arguments: JSON.stringify({ action: 'block-update', noteId: 'fixture-definition', blockId: 'row-formula', fields: { tex: 'x = 2', caption: '修正后的条件' } }) }] }
     : { role: 'assistant', content: '本行公式建议等待确认。' }, usage: { inputTokens: 1, outputTokens: 1 } } }) + '\n' }));
-  await ai.getByLabel('任务要求', { exact: true }).fill('修正本行公式并保留其他内容');
+  const prompt = ai.getByLabel('任务要求', { exact: true });
+  await prompt.press('End');
+  await page.keyboard.insertText(' 修正本行公式并保留其他内容');
   await ai.getByRole('button', { name: '发送消息', exact: true }).click();
   await expect(ai.getByText('本行公式建议等待确认。', { exact: true })).toBeVisible();
   await expandAiProposalCards(ai);

@@ -100,8 +100,6 @@ export default function ResearchSidebarResize({ side = "left" }: { side?: "left"
     title={t`拖动调整${side === "left" ? t("左") : t("右")}栏宽度，也可使用左右方向键`}
     onPointerDown={(event) => {
       if (event.button !== 0) return;
-      event.preventDefault();
-      event.currentTarget.focus({ preventScroll: true });
       event.currentTarget.setPointerCapture(event.pointerId);
       drag.current = { pointerId: event.pointerId, x: event.clientX, width, leftPreference, rightPreference };
       setPreferences(widths.left, widths.right);

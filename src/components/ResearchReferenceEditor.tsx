@@ -19,6 +19,8 @@ import { getNoteLibrary } from "../domain/researchNoteLibraries.ts";
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
 import { MentionPicker, type MentionChoice, type TextMention } from "./ResearchMentionTextarea.tsx";
 import type { ResearchChoiceListHandle } from "./ResearchClassifiedList.tsx";
+import ResearchInlineMathPopover from "./ResearchInlineMathPopover.tsx";
+import type { InlineSymbolEdit } from "./ResearchInlineSymbolContext.ts";
 import ResearchReferencePopover from "./ResearchReferencePopover.tsx";
 import ResearchTermPopover from "./ResearchTermPopover.tsx";
 import { FormulaSymbolPopover } from "./ResearchFormulaRelations.tsx";
@@ -43,6 +45,7 @@ export interface ResearchReferenceEditorHandle {
   setSelectionAtPoint: (x: number, y: number, extend?: boolean) => void;
   replaceRange: (text: string, start: number, end: number, caret?: number) => void;
   inspectReference: (href: string, occurrence?: number) => void;
+  inspectInlineMath: (tex: string, occurrence?: number, symbol?: InlineSymbolEdit) => void;
 }
 interface Props {
   defaultValue: string; className?: string; style?: CSSProperties; spellCheck?: boolean; placeholder?: string;
@@ -52,7 +55,7 @@ interface Props {
   onPaste?: (event: ClipboardEvent, source: string) => void;
   headings?: readonly ResearchOutlineHeading[];
 }
-type Inspection = { node: EditorNode; position: number; target: HTMLElement; detail?: boolean };
+type Inspection = { node: EditorNode; position: number; target: HTMLElement; detail?: boolean; inlineTex?: string; inlineSymbol?: InlineSymbolEdit };
 const clipboardType = "application/x-mewiki-references+json";
 
 function insertionSlice(source: string) {
@@ -161,6 +164,19 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
     if (view) dismissed.current = JSON.stringify([referenceDocumentSource(view.state.doc), referenceSourceOffset(view.state.doc, view.state.selection.from)]);
     clearMention(); view?.focus();
   };
+  const inspectOccurrence = (kind: "reference" | "inline_math", value: string, occurrence: number, inlineSymbol?: InlineSymbolEdit) => {
+    const view = viewRef.current;
+    if (!view) return;
+    let count = 0;
+    view.state.doc.descendants((node, position) => {
+      if (node.type.name !== kind || node.attrs[kind === "reference" ? "href" : "tex"] !== value || count++ !== occurrence) return;
+      const target = view.nodeDOM(position);
+      if (target instanceof HTMLElement) {
+        clearMention();
+        setInspect({ node, position, target, inlineSymbol, inlineTex: kind === "inline_math" && !inlineSymbol ? node.attrs.tex : undefined });
+      }
+    });
+  };
   const handle = useRef<ResearchReferenceEditorHandle>({
     get value() { return sourceModeRef.current ? sourceInput.current?.value ?? "" : viewRef.current ? referenceDocumentSource(viewRef.current.state.doc) : ""; },
     get selectionStart() { return sourceModeRef.current ? sourceInput.current?.selectionStart ?? 0 : viewRef.current ? referenceSourceOffset(viewRef.current.state.doc, viewRef.current.state.selection.from) : 0; },
@@ -191,15 +207,8 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
       transaction.setSelection(TextSelection.near(transaction.doc.resolve(referencePositionAt(transaction.doc, caret))));
       view.dispatch(transaction.scrollIntoView());
     },
-    inspectReference: (href, occurrence = 0) => {
-      const view = viewRef.current; if (!view) return;
-      let count = 0;
-      view.state.doc.descendants((node, position) => {
-        if (node.type.name !== "reference" || node.attrs.href !== href || count++ !== occurrence) return;
-        const target = view.nodeDOM(position);
-        if (target instanceof HTMLElement) setInspect({ node, position, target });
-      });
-    },
+    inspectReference: (href, occurrence = 0) => inspectOccurrence("reference", href, occurrence),
+    inspectInlineMath: (tex, occurrence = 0, symbol) => inspectOccurrence("inline_math", tex, occurrence, symbol),
   });
   useImperativeHandle(forwardedRef, () => handle.current, []);
   const actions = useRef({ updateMention, finishBlur, setInspect });
@@ -246,8 +255,27 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
           }
           dom.append(contentDOM); return { dom, contentDOM };
         },
-        inline_math: node => {
+        inline_math: (node, _view, getPos) => {
           const dom = document.createElement("span"); dom.contentEditable = "false"; dom.dataset.mathSource = node.attrs.source;
+          dom.tabIndex = 0;
+          dom.setAttribute("role", "button");
+          dom.setAttribute("aria-haspopup", "dialog");
+          dom.setAttribute("aria-label", t("编辑行内公式") + " · " + node.attrs.tex);
+          dom.title = t("编辑行内公式");
+          const inspect = (inlineSymbol?: InlineSymbolEdit) => {
+            const position = getPos();
+            if (position === undefined) return;
+            clearMention();
+            actions.current.setInspect({ node, position, target: dom, inlineSymbol, inlineTex: inlineSymbol ? undefined : node.attrs.tex });
+          };
+          dom.addEventListener("click", event => {
+            if (event.target instanceof Element && event.target.closest("button")) return;
+            event.preventDefault(); event.stopPropagation(); inspect();
+          });
+          dom.addEventListener("keydown", event => {
+            if (event.target !== dom || event.isComposing || !["F2", "Enter", " "].includes(event.key)) return;
+            event.preventDefault(); event.stopPropagation(); inspect();
+          });
           // Coordinate selection runs before the React root commits. Paint the same
           // formula now so line wrapping and the browser's scroll anchor stay put.
           const initial = document.createElement("span"), formula = document.createElement("span");
@@ -255,7 +283,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
           formula.innerHTML = katex.renderToString(node.attrs.tex, { throwOnError: false, output: "htmlAndMathml" });
           initial.append(formula); dom.append(initial);
           const renderer = createRoot(dom);
-          renderer.render(<ResearchNoteLinkContext.Provider value={latest.current.context}><ResearchInlineFormula tex={node.attrs.tex} /></ResearchNoteLinkContext.Provider>);
+          renderer.render(<ResearchNoteLinkContext.Provider value={latest.current.context}><ResearchInlineFormula tex={node.attrs.tex} onEdit={inspect} popoverHost={root.current} /></ResearchNoteLinkContext.Provider>);
           return { dom, ignoreMutation: () => true, stopEvent: event => event.target instanceof Element && !!event.target.closest("button"), destroy: () => { queueMicrotask(() => renderer.unmount()); } };
         },
         math_block: node => {
@@ -314,9 +342,18 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
         if (keys.current(event)) return true;
         if (event.key === "F2" && !event.ctrlKey && !event.metaKey && !event.altKey) {
           const selection = current.state.selection;
-          const position = selection instanceof NodeSelection ? selection.from : selection.$from.nodeAfter?.type.name === "reference" ? selection.from : selection.$from.nodeBefore?.type.name === "reference" ? selection.from - 1 : null;
-          const node = position === null ? null : current.state.doc.nodeAt(position), target = position === null ? null : current.nodeDOM(position);
-          if (node?.type.name === "reference" && target instanceof HTMLElement) { clearMention(); actions.current.setInspect({ node, position: position!, target }); return true; }
+          const editable = (node: EditorNode | null) => node?.type.name === "reference" || node?.type.name === "inline_math";
+          const before = selection.$from.nodeBefore;
+          const position = selection instanceof NodeSelection || editable(selection.$from.nodeAfter) ? selection.from
+            : editable(before) ? selection.from - before!.nodeSize : null;
+          if (position !== null) {
+            const node = current.state.doc.nodeAt(position), target = current.nodeDOM(position);
+            if (node && editable(node) && target instanceof HTMLElement) {
+              clearMention();
+              actions.current.setInspect({ node, position, target, inlineTex: node.type.name === "inline_math" ? node.attrs.tex : undefined });
+              return true;
+            }
+          }
         }
         if (!event.ctrlKey && !event.metaKey && !event.shiftKey && ["Enter", " "].includes(event.key) && current.state.selection instanceof NodeSelection && current.state.selection.node.type.name === "reference") {
           const dom = current.nodeDOM(current.state.selection.from);
@@ -475,7 +512,8 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
   };
   const changeReference = (source: string) => {
     const current = inspectionRef.current, view = viewRef.current;
-    if (!current || !view || !view.state.doc.nodeAt(current.position)?.eq(current.node)) { closeInspection(true); return; }
+    if (!current || !view || view.nodeDOM(current.position) !== current.target || !view.state.doc.nodeAt(current.position)?.eq(current.node)
+      || current.inlineSymbol && current.node.attrs.source === source) { closeInspection(true); return; }
     const replacement: EditorNode[] = [];
     insertionSlice(source).content.forEach(node => replacement.push(node.mark(current.node.marks)));
     const content = Fragment.from(replacement);
@@ -501,18 +539,26 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
     {inspection && createPortal(<div ref={panel} onBlur={event => {
       if (!event.relatedTarget) return;
       if (!sessionContains(event.relatedTarget)) finishBlur(event.relatedTarget);
-    }}>{inspection.detail ? <ReferenceDetails inspection={inspection} onCancel={closeInspection} /> : <ResearchReferencePopover node={inspection.node} target={inspection.target} onApply={changeReference} onDelete={() => changeReference("")} onCancel={closeInspection} />}</div>, inspection.target.closest("dialog") ?? document.body)}
+    }}>{inspection.inlineTex !== undefined
+      ? <ResearchInlineMathPopover tex={inspection.inlineTex} target={inspection.target} converted={inspection.node.type.name === "reference"}
+        onApply={changeReference} onCancel={closeInspection} />
+      : inspection.detail ? <ReferenceDetails inspection={inspection} onEdit={() => setInspect({ ...inspection, detail: false })} onCancel={closeInspection} />
+        : <ResearchReferencePopover reference={inspection.inlineSymbol
+          ? { kind: "symbol", inline: { ...inspection.inlineSymbol, tex: inspection.node.attrs.tex, source: inspection.node.attrs.source } }
+          : { kind: inspection.node.attrs.kind, href: inspection.node.attrs.href, label: inspection.node.attrs.label }}
+          target={inspection.target} onApply={changeReference} onDelete={inspection.inlineSymbol ? undefined : () => changeReference("")}
+          onConvert={inspection.inlineSymbol ? undefined : inlineTex => setInspect({ ...inspection, inlineTex })} onCancel={closeInspection} />}</div>, inspection.target.closest("dialog") ?? document.body)}
   </>;
 });
 export default ResearchReferenceEditor;
 
-function ReferenceDetails({ inspection, onCancel }: { inspection: Inspection; onCancel: (restore?: boolean, nextTarget?: EventTarget | null) => void }) {
+function ReferenceDetails({ inspection, onEdit, onCancel }: { inspection: Inspection; onEdit: () => void; onCancel: (restore?: boolean, nextTarget?: EventTarget | null) => void }) {
   const context = useContext(ResearchNoteLinkContext), id = dictionaryReferenceId(inspection.node.attrs.href);
   const term = context?.terms.find(entry => entry.id === id);
   if (inspection.node.attrs.kind === "term" && term) return <ResearchTermPopover entry={term} target={inspection.target} onCancel={onCancel} />;
   if (!context) return null;
   const symbol = context.symbols.find(entry => entry.id === id);
   const bindings = { ...Object.fromEntries((symbol?.slots ?? []).map(slot => [slot.key, slot.defaultValue])), ...dictionaryReferenceBindings(inspection.node.attrs.href) };
-  return <FormulaSymbolPopover state={context.state} part={{ type: "symbol", entryId: id!, bindings }} target={inspection.target} onCancel={onCancel}
+  return <FormulaSymbolPopover state={context.state} part={{ type: "symbol", entryId: id!, bindings }} target={inspection.target} onCancel={onCancel} onEdit={onEdit}
     onOpenFormula={address => { onCancel(); context.openNote(address.noteId, address.formulaId, inspection.target); }} />;
 }

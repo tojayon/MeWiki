@@ -28,6 +28,7 @@
 .research-reference-atom:hover { color: var(--mewiki-ui-accent); text-decoration: underline; text-decoration-color: var(--mewiki-ui-field-border); text-underline-offset: 3px; }
 .research-reference-atom:is(.ProseMirror-selectednode, :focus-visible) { background: var(--mewiki-ui-selected); }
 .research-reference-atom.is-missing { color: var(--mewiki-ui-danger); }
+.research-editable-text [data-inline-math-tex], .research-reference-content span[data-math-source] { cursor: pointer; }
 .research-reference-atom[data-reference-kind="symbol"] { display: inline-block; white-space: nowrap; }
 .research-reference-popover { position: fixed; inset: auto; box-sizing: border-box; width: min(440px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: 0; padding: 0; overflow: auto; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); box-shadow: 0 8px 30px var(--mewiki-ui-shadow); font: calc(var(--mewiki-interface-unit, 1px) * 13)/1.6 var(--mewiki-interface-font-family, system-ui, sans-serif); }
 .research-reference-popover > header { display: flex; height: 44px; box-sizing: border-box; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--mewiki-ui-border); padding: 0 14px; }
@@ -41,11 +42,11 @@
 .research-reference-source-action { display: inline-flex; justify-self: start; align-items: center; gap: 6px; border: 0; padding: 0; background: transparent; color: var(--mewiki-ui-accent); font: inherit; cursor: pointer; }
 .research-reference-file-source { display: grid; gap: 8px; }
 .research-reference-file-source a { color: var(--mewiki-ui-accent); }
-.research-reference-popover > footer { display: flex; align-items: center; gap: 6px; position: sticky; bottom: 0; border-top: 1px solid var(--mewiki-ui-border); padding: 10px; background: var(--mewiki-ui-surface); }
-.research-reference-popover > footer > span { flex: 1; }
-.research-reference-popover > footer > button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 30px; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; padding: 4px 9px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); font: inherit; cursor: pointer; }
-.research-reference-popover > footer > .is-primary { border-color: var(--mewiki-ui-focus); background: var(--mewiki-ui-accent); color: var(--mewiki-ui-on-accent); }
-.research-reference-popover > footer > .research-reference-remove { border-color: transparent; color: var(--mewiki-ui-danger); padding-inline: 4px; }
+.research-reference-popover footer { display: flex; align-items: center; gap: 6px; position: sticky; bottom: 0; border-top: 1px solid var(--mewiki-ui-border); padding: 10px; background: var(--mewiki-ui-surface); }
+.research-reference-popover footer > span { flex: 1; }
+.research-reference-popover footer > button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 30px; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; padding: 4px 9px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); font: inherit; cursor: pointer; }
+.research-reference-popover footer > .is-primary { border-color: var(--mewiki-ui-focus); background: var(--mewiki-ui-accent); color: var(--mewiki-ui-on-accent); }
+.research-reference-popover footer > .research-reference-remove { border-color: transparent; color: var(--mewiki-ui-danger); padding-inline: 4px; }
 .research-reference-popover button:disabled { opacity: .45; cursor: not-allowed; }
 .research-reference-editor.research-table-cell-editor { position: absolute; overflow: auto; }
-@media (max-width: 480px) { .research-reference-popover-body { gap: 12px; padding: 12px; } .research-reference-popover > footer { gap: 4px; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); } }
+@media (max-width: 480px) { .research-reference-popover-body { gap: 12px; padding: 12px; } .research-reference-popover footer { gap: 4px; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); } }

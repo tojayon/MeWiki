@@ -1,4 +1,5 @@
 import type { ResearchNote, ResearchNotebookState } from '../domain/researchNotebook.ts';
+import { findResearchBlock, flattenResearchBlocks } from '../domain/researchBlockTree.ts';
 import { getNoteLibrary } from '../domain/researchNoteLibraries.ts';
 import { isMeWikiManualNote } from '../domain/meWikiManual.ts';
 import { resolveSymbolEntry, type ResearchSymbolEntry } from '../domain/researchDictionary.ts';
@@ -8,20 +9,50 @@ import { t } from '../i18n/locale.ts';
 import { aiProductModules, type AiProductModule } from './productCatalog.ts';
 
 export interface AiObjectReference {
-  kind: 'module' | 'note' | 'symbol' | 'term' | 'map';
+  kind: 'module' | 'note' | 'symbol' | 'term' | 'map' | 'block';
   id: string;
 }
 
 export interface AiReferenceItem extends AiObjectReference {
   label: string;
   detail?: string;
+  noteId?: string;
+  blockId?: string;
 }
 
 export const AI_MAX_REFERENCES = 12;
-const kinds = new Set<AiObjectReference['kind']>(['module', 'note', 'symbol', 'term', 'map']);
+const kinds = new Set<AiObjectReference['kind']>(['module', 'note', 'symbol', 'term', 'map', 'block']);
 const clip = (value: string, maximum: number) => value.length > maximum ? value.slice(0, maximum - 1) + '…' : value;
 const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase().trim();
 const key = (reference: AiObjectReference) => JSON.stringify([reference.kind, reference.id]);
+
+export function aiBlockReferenceAddress(reference: AiObjectReference): { noteId: string; blockId: string } | undefined {
+  if (reference.kind !== 'block' || reference.id.length > 12005) return;
+  try {
+    const parts: unknown = JSON.parse(reference.id);
+    if (Array.isArray(parts) && parts.length === 2 && parts.every(id => typeof id === 'string' && id.trim() && id.length <= 1000)
+      && JSON.stringify(parts) === reference.id) return { noteId: parts[0], blockId: parts[1] };
+  } catch { /* Malformed restored identity. */ }
+}
+
+export function aiReferencedNoteIds(references: readonly AiObjectReference[]): string[] {
+  return [...new Set(references.flatMap(ref => {
+    if (ref.kind === 'note') return [ref.id];
+    const address = aiBlockReferenceAddress(ref);
+    return address ? [address.noteId] : [];
+  }))];
+}
+
+export const aiBlockReference = (noteId: string, blockId: string): AiObjectReference => ({ kind: 'block', id: JSON.stringify([noteId, blockId]) });
+
+export function resolveAiBlockReference(state: ResearchNotebookState, reference: AiObjectReference) {
+  const address = aiBlockReferenceAddress(reference);
+  if (!address) return;
+  const note = state.notes.find(item => item.id === address.noteId);
+  const block = note && findResearchBlock(note.blocks, address.blockId)?.block;
+  if (!note || !block) return;
+  return { ...address, note, block };
+}
 
 /** Restore only identities; damaged metadata must not silently remove a task boundary. */
 export function restoreAiReferences(value: unknown): AiObjectReference[] | undefined {
@@ -30,8 +61,9 @@ export function restoreAiReferences(value: unknown): AiObjectReference[] | undef
   for (const item of value) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return undefined;
     const candidate = item as Record<string, unknown>;
-    if (!kinds.has(candidate.kind as AiObjectReference['kind']) || typeof candidate.id !== 'string' || !candidate.id.trim() || candidate.id.length > 1000) return undefined;
+    if (!kinds.has(candidate.kind as AiObjectReference['kind']) || typeof candidate.id !== 'string' || !candidate.id.trim()) return undefined;
     const reference = { kind: candidate.kind as AiObjectReference['kind'], id: candidate.id };
+    if (reference.kind === 'block' ? !aiBlockReferenceAddress(reference) : reference.id.length > 1000) return undefined;
     result.set(key(reference), reference);
   }
   return [...result.values()];
@@ -77,6 +109,12 @@ function mapItem(map: TheoryMapDocument): AiReferenceItem {
 }
 
 export function resolveAiReference(state: ResearchNotebookState, reference: AiObjectReference): AiReferenceItem | undefined {
+  if (reference.kind === 'block') {
+    const row = resolveAiBlockReference(state, reference);
+    if (!row) return;
+    const number = flattenResearchBlocks(row.note.blocks).findIndex(block => block.id === row.blockId) + 1;
+    return { ...reference, noteId: row.noteId, blockId: row.blockId, label: t`内容行: ${number}`, detail: row.note.title || t('未命名笔记') };
+  }
   if (reference.kind === 'module') {
     const module = aiProductModules.find(item => item.id === reference.id);
     return module ? moduleItem(module) : undefined;

@@ -1,7 +1,7 @@
 import { compileAiFieldValidator } from './fieldValidation.ts';
 import type { ResearchNotebookBlock } from '../domain/researchNotebook.ts';
 import { formulaOperators } from '../domain/researchDictionary.ts';
-import { flowLimits, flowPorts, flowPortMin, flowPortMax } from '../domain/researchFlow.ts';
+import { flowGroupRegionMinHeight, flowStepExpansionLimit, flowLabelWidth, flowLimits, flowPorts, flowPortMin, flowPortMax, flowSplitMin, flowSplitMax, flowStepMinShare, flowWireAlignmentSides, flowWireAxes, flowWireOffsetLimit, flowWireSegmentLimit } from '../domain/researchFlow.ts';
 import { researchMarkdownKinds } from '../domain/researchMarkdown.ts';
 
 export const aiString = { type: 'string', maxLength: 40000 };
@@ -33,7 +33,11 @@ const frameAppearance = {
   borderHidden: boolean,
 };
 const calloutAppearance = aiObject({ ...frameAppearance, ...colors(['labelBackground', 'labelColor']) });
+const flowOffset = { type: 'integer', minimum: -flowWireOffsetLimit, maximum: flowWireOffsetLimit };
+const flowRouteShift = aiObject({ segment: { type: 'integer', minimum: 0, maximum: flowWireSegmentLimit },
+  axis: enumeration(flowWireAxes), offset: flowOffset, alignTo: enumeration(flowWireAlignmentSides) }, ['segment', 'axis', 'offset']);
 const flowPortPosition = { type: 'number', minimum: flowPortMin, maximum: flowPortMax };
+const flowStepInset = { type: 'number', minimum: 0, maximum: 1 - flowStepMinShare };
 const section = enumeration(['given', 'conclusion']);
 
 /** Exhaustive against the native union: new content types must choose an AI contract. */
@@ -53,16 +57,29 @@ export const aiBlockFields = {
   dataset: { title: short, columns: strings, rows: array(array(aiString), 2000), source, sourceName: short, sheetName: short, chart: aiObject({ kind: enumeration(['line', 'scatter', 'bar']), x: { type: 'integer', minimum: 0 }, ys: array({ type: 'integer', minimum: 0 }, 10) }, ['kind', 'x', 'ys']), section },
   diagram: { title: short, mode: enumeration(['mermaid', 'drawing']), code: aiString, strokes: array(aiObject({ id: short, kind: enumeration(['pen', 'line', 'arrow', 'rect', 'ellipse', 'text']), points: array(position, 4000), color: short, width: number, text: short }, ['id', 'kind', 'points', 'color', 'width']), 500), section },
   flow: {
+    layoutLocked: boolean,
+    groupHeight: { type: 'integer', minimum: flowGroupRegionMinHeight, maximum: flowLimits.position },
     appearance: aiObject(frameAppearance),
-    layout: array(aiObject({ stepId: short, direction: enumeration(['columns', 'rows']) }), flowLimits.steps * 2 - 1),
+    layout: array(aiObject({ stepId: short, direction: enumeration(['columns', 'rows']),
+      ratio: { type: 'number', minimum: flowSplitMin, maximum: flowSplitMax },
+      rowHeight: { type: 'number', minimum: 1, maximum: flowLimits.position },
+    }), flowLimits.steps * 2 - 1),
     title: { ...short, maxLength: flowLimits.title },
     steps: array(aiObject({ id: { ...short, maxLength: 160 }, title: { ...short, maxLength: flowLimits.title },
+      number: { type: 'string', maxLength: flowLimits.stepNumber, description: '用户设定的步骤编号，如 2A 或 2.1。' },
       text: { ...aiString, maxLength: flowLimits.text }, x: number, y: number,
       appearance: calloutAppearance,
       ports: aiObject(Object.fromEntries(flowPorts.map(port => [port, flowPortPosition]))),
+      bounds: aiObject({ left: flowStepInset, right: flowStepInset, top: flowStepInset, bottom: flowStepInset,
+        regionHeight: { type: 'number', minimum: 1, maximum: flowLimits.position },
+        expansion: aiObject(Object.fromEntries(flowPorts.map(port => [port, { type: 'integer', minimum: 0, maximum: flowStepExpansionLimit }]))),
+      }, ['left', 'right', 'top', 'bottom', 'regionHeight']),
     }, ['id', 'title', 'text']), flowLimits.steps),
     edges: array(aiObject({ id: { ...short, maxLength: 160 }, source: { ...short, maxLength: 160 }, target: { ...short, maxLength: 160 },
-      sourcePort: enumeration(flowPorts), targetPort: enumeration(flowPorts), label: { ...short, maxLength: flowLimits.label } },
+      sourcePort: enumeration(flowPorts), targetPort: enumeration(flowPorts), label: { ...short, maxLength: flowLimits.label },
+      labelWidth: { type: 'integer', minimum: flowLabelWidth.min, maximum: flowLabelWidth.max },
+      routeShift: flowRouteShift, routeShifts: array(flowRouteShift, flowWireSegmentLimit),
+      labelOffset: aiObject({ x: flowOffset, y: flowOffset }, ['x', 'y']) },
     ['id', 'source', 'target', 'sourcePort', 'targetPort', 'label']), flowLimits.edges),
     section,
   },

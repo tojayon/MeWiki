@@ -108,6 +108,12 @@ test('keeps docked chat available after leaving the outline for a term without a
   await page.getByRole('button', { name: '嵌入测试术语', exact: true }).click();
   await expect(ai).toBeVisible();
   await expect(ai.getByLabel('任务要求', { exact: true })).toHaveValue('切到术语也保留');
+  await ai.getByRole('tab', { name: '标签页管理', exact: true }).click();
+  const tabs = page.getByRole('tabpanel', { name: '标签页管理', exact: true });
+  await expect(tabs.getByRole('button', { name: '嵌入测试术语', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(ai).toBeHidden();
+  await page.getByRole('tab', { name: '智能助理', exact: true }).click();
+  await expect(ai.getByLabel('任务要求', { exact: true })).toHaveValue('切到术语也保留');
 });
 
 test('keeps English docked controls reachable on narrow and short screens', async ({ page }, info) => {

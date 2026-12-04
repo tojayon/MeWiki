@@ -59,6 +59,31 @@ describe('AI proposal rendering', () => {
     expect(html).toMatch(/<ins[^>]*>局部<\/ins>/);
     expect(html).not.toMatch(/<del[^>]*><span>系统/);
   });
+  it('marks flow text by stable step and connection IDs, even when the layout changes', () => {
+    const state = createNotebookFixture(), note = state.notes.find(item => item.id === 'fixture-definition')!;
+    const steps = [
+      { id: 'collect', number: '1A', title: '采集原始数据', text: '保留 **采集记录**，核对周报，公式 $x^2$ 保持不变。' },
+      { id: 'review', title: '保持原文', text: '这个步骤无需修改。' },
+    ];
+    const layout = [{ direction: 'rows' as const }, { stepId: 'collect' }, { stepId: 'review' }];
+    const edge = { id: 'send', source: 'collect', sourcePort: 'bottom', target: 'review', targetPort: 'top', label: '提交周报' } as const;
+    note.blocks = [{ id: 'workflow', type: 'flow', title: '周报流程', steps, layout, edges: [edge] }];
+    const proposal = createNativeProposal(state, 'a', { action: 'block-update', noteId: note.id, blockId: 'workflow', fields: {
+      title: '日报流程', steps: [steps[1], { ...steps[0], number: '1B', title: '采集实时数据', text: steps[0].text.replace('周报', '快报') }],
+      layout: [layout[0], layout[2], layout[1]], edges: [{ ...edge, label: '归档周报' }],
+    } });
+    const html = renderReview({ state, proposal, onApplyItem() {}, onReject() {}, onRevise: async () => true });
+    expect(html).toMatch(/<del[^>]*>原始<\/del>/);
+    expect(html).toMatch(/<ins[^>]*>实时<\/ins>/);
+    expect(html).toMatch(/<ins[^>]*>快<\/ins>报/);
+    expect(html).toMatch(/<ins[^>]*>归档<\/ins>周报/);
+    expect(html).toContain('<strong>采集记录</strong>');
+    expect(html).toContain('class="katex"');
+    expect(html).not.toMatch(/<(?:ins|del)[^>]*>[^<]*步骤无需修改/);
+    expect(html).not.toContain('<del class="mewiki-ai-review-rendered-change"');
+    expect(html).toContain('流程结构或设置有变更，可切换到源码差异查看。');
+    expect(html.match(/aria-label="同意此修改"/g)).toHaveLength(1);
+  });
   it('marks an edited native string field precisely while retaining its Markdown', () => {
     const state = createNotebookFixture();
     state.terms = [{ id: 'precise-term', name: '测试术语', meaning: '保留 **原有格式**，系统始终稳定。', aliases: [] }];

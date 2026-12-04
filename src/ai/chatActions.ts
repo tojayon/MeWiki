@@ -7,7 +7,7 @@ import { selectAiMaterials, type AiMaterial } from './materials.ts';
 import { restoreAiTaskCheckpoint, type AiTaskCheckpoint } from './checkpoint.ts';
 import { AI_CHAT_MESSAGE_LIMIT, scopedAiHistory } from './memory.ts';
 import { aiTaskNoteIds, freezeAiTaskSupport, type AiTaskSupport } from './taskSupport.ts';
-import { aiReferenceContext, combineAiReferences, type AiObjectReference } from './references.ts';
+import { aiReferenceContext, aiReferencedNoteIds, combineAiReferences, type AiObjectReference } from './references.ts';
 import { restoreAiInlineReferences, type AiInlineReference } from './inlineReferences.ts';
 import { t } from '../i18n/locale.ts';
 
@@ -46,7 +46,7 @@ export function beginAiChatTask(previous: AiSession, provider: AiProvider, model
   const references = combineAiReferences(input?.references ?? previous.references ?? [], inlineReferences.map(item => item.reference));
   const support = freezeAiTaskSupport(state, input || references.length ? { references, guidance: input?.guidance ?? { instructions: '', skills: [] }, ...(input?.scope ? { scope: input.scope } : {}) } : undefined);
   const pinnedReferences = combineAiReferences(previous.references ?? [], (input?.references ?? []).filter(reference => !inlineReferences.some(item => item.reference.kind === reference.kind && item.reference.id === reference.id)));
-  const referencedNotes = support?.references.filter(item => item.kind === 'note').map(item => item.id) ?? [];
+  const referencedNotes = aiReferencedNoteIds(support?.references ?? []);
   if (selection && (support?.scope === 'library' || referencedNotes.some(id => id !== selection.noteId))) throw new Error('当前任务限定在选区，请先移除其他笔记引用，或取消选区后发送。');
   // Unified callers derive authorization from the displayed references. Older callers retain v1 behavior.
   const baseIds = support?.scope === 'library' ? aiTaskNoteIds(state, 'library') : support?.scope === 'references' ? [] : noteIds;
@@ -110,7 +110,7 @@ export function aiMessageContextForEdit(previous: AiSession, index: number): { r
   const request = message.id && previous.lastRequest?.messageId === message.id ? previous.lastRequest : undefined;
   const recoveryError = '旧消息的资料范围无法完整恢复，请取消编辑，通过 @ 重新引用资料后发送。';
   if (!request && message.contextKey) throw new Error(recoveryError);
-  const alreadyReferenced = new Set([...(message.references ?? []), ...(message.inlineReferences ?? []).map(item => item.reference)].filter(item => item.kind === 'note').map(item => item.id));
+  const alreadyReferenced = new Set(aiReferencedNoteIds([...(message.references ?? []), ...(message.inlineReferences ?? []).map(item => item.reference)]));
   try {
     const pinned = combineAiReferences(references, (request?.noteIds ?? []).filter(id => !alreadyReferenced.has(id)).map(id => ({ kind: 'note', id })));
     combineAiReferences(pinned, (message.inlineReferences ?? []).map(item => item.reference));

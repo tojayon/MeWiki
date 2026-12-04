@@ -1,10 +1,11 @@
 import SettingsPage from "./SettingsPage.tsx";
-import AiWorkspace from './AiWorkspace.tsx';
+import AiWorkspace, { type AiComposerAttachment } from './AiWorkspace.tsx';
 import AiFloatingPanel, { type AiPanelActivation } from './AiFloatingPanel.tsx';
 import AiFloatingLauncher from './AiFloatingLauncher.tsx';
 import type { AiSession } from '../ai/session.ts';
 import AiSelectionToolbar from './AiSelectionToolbar.tsx';
-import { createAiBlockSelection, type AiTextSelection } from '../ai/textSelection.ts';
+import type { AiTextSelection } from '../ai/textSelection.ts';
+import { aiBlockReference } from '../ai/references.ts';
 import { closeSettings, openSettings } from "../state/settingsNavigation.ts";
 import { useSettingsNavigation } from "../state/useSettingsNavigation.ts";
 import { useLocale } from "../i18n/react.ts";
@@ -13,6 +14,8 @@ import ResearchRichBlock from "./ResearchRichBlock.tsx";
 import ResearchNoteEmbed from './ResearchNoteEmbed.tsx';
 import ResearchNoteEmbedPicker from './ResearchNoteEmbedPicker.tsx';
 import { noteEmbedSelectionError, type ResearchNoteEmbedBlock } from '../domain/researchNoteEmbed.ts';
+import { researchBlockClipboardMarkdown } from '../domain/researchBlockClipboard.ts';
+import { researchExampleTabStorageKey } from '../domain/researchExamples.ts';
 import ExternalContentCard from "../integrations/ExternalContentCard.tsx";
 import IntegrationNotice from "../integrations/IntegrationNotice.tsx";
 import { useIntegration } from "../integrations/IntegrationContext.ts";
@@ -37,6 +40,7 @@ import {
 } from "react";
 import {
   ListTree,
+  ListCollapse,
   Link2,
   FlaskConical,
   Sparkles,
@@ -129,6 +133,8 @@ import ResearchBlockInsert, {
 } from "./ResearchBlockInsert.tsx";
 import ResearchSidebarResize from "./ResearchSidebarResize.tsx";
 import ResearchSidebarTabs, { type ResearchSidebarTab } from './ResearchSidebarTabs.tsx';
+import ResearchWorkspaceTabs, { type ResearchWorkspaceTab } from './ResearchWorkspaceTabs.tsx';
+import { workspacePageKey, workspacePageTitle, type ResearchWorkspacePage } from '../state/researchWorkspacePages.ts';
 import ResearchNoteTree from "./ResearchNoteTree.tsx";
 import ResearchNoteMoreMenu, {
   type ResearchNoteMenuAction,
@@ -136,6 +142,7 @@ import ResearchNoteMoreMenu, {
 import ResearchTheoryMap from "./ResearchTheoryMap.tsx";
 import ResearchTheoryDocuments from "./ResearchTheoryDocuments.tsx";
 import {
+  activeTheoryMapDocument,
   ensureTheoryMaps,
   getResearchTheoryMap,
   patchTheoryMapView,
@@ -214,7 +221,16 @@ const sidebarModes = [
 ] as const;
 type MainSidebarView = typeof sidebarModes[number]["view"];
 type SidebarView = MainSidebarView | "manual";
-type RightSidebarView = 'outline' | 'backlinks' | 'recipe' | 'ai';
+type RightSidebarView = 'outline' | 'backlinks' | 'recipe' | 'tabs' | 'ai';
+
+function revealPaneInRail(rail: HTMLDivElement | null, id: string) {
+  if (!rail) return;
+  const pane = [...rail.querySelectorAll<HTMLElement>('[data-reading-pane-id]')].find(element => element.dataset.readingPaneId === id);
+  if (!pane) return;
+  const bounds = rail.getBoundingClientRect(), rect = pane.getBoundingClientRect();
+  if (rect.left < bounds.left) rail.scrollLeft += rect.left - bounds.left;
+  else if (rect.right > bounds.right) rail.scrollLeft += rect.right - bounds.right;
+}
 type ContentTarget = FormulaAddress & { headingId?: string };
 
 function loadReadOnlyMode() {
@@ -386,11 +402,12 @@ export default function ResearchNotebook({
     return { mode: 'floating', outlineCollapsed: true };
   });
   const [aiDockActive, setAiDockActive] = useState(true);
+  const [workspaceTabsActive, setWorkspaceTabsActive] = useState(false);
   const [rightContentTab, setRightContentTab] = useState<'outline' | 'backlinks'>('outline');
   const aiDocked = aiOpen && aiPlacement.mode === 'right';
   const [aiActivation, setAiActivation] = useState<AiPanelActivation>();
   const aiToggleRef = useRef<HTMLButtonElement | null>(null);
-  const [aiSelectionRequest, setAiSelectionRequest] = useState<{ id: string; selection: AiTextSelection }>();
+  const [aiSelectionRequest, setAiSelectionRequest] = useState<AiComposerAttachment>();
   const [aiReviewHost, setAiReviewHost] = useState<HTMLDivElement | null>(null);
   if (settingsSection && !settingsVisited) setSettingsVisited(true);
   useEffect(() => {
@@ -455,9 +472,8 @@ export default function ResearchNotebook({
     new Map<string, ResearchBlockInsertHandle>(),
   );
   const locatedContentRef = useRef<ContentTarget | null>(null);
-  const [contentTarget, setContentTarget] = useState<ContentTarget | null>(
-    null,
-  );
+  const [contentTarget, setContentTarget] = useState<ContentTarget | null>(null);
+  const [openedWorkspacePages, setOpenedWorkspacePages] = useState<ResearchWorkspacePage[]>([]);
   const [pendingDeleteNoteId, setPendingDeleteNoteId] = useState<string | null>(
     null,
   );
@@ -502,7 +518,7 @@ export default function ResearchNotebook({
       if (target.closest('[role="dialog"], dialog:not([data-testid="research-notebook"]), [role="menu"], [role="listbox"], [popover]:popover-open')) return;
       if (target.closest(leftPeek
         ? '.research-notebook-mode-tabs, .research-notebook-sidebar, .research-dictionary-sidebar, .research-sidebar-footer'
-        : '.research-sidebar-ribbon.is-right, #research-note-outline, .mewiki-ai-floating-panel[data-placement="right"]')) return;
+        : '.research-sidebar-ribbon.is-right, .research-note-outline, .mewiki-ai-floating-panel[data-placement="right"]')) return;
       closeEdgePanel();
     };
     const keyDown = (event: KeyboardEvent) => {
@@ -632,14 +648,39 @@ export default function ResearchNotebook({
       !emptyLibrary &&
       !!primaryPane &&
       !state.theoryMaps?.noteViewOpen);
-  const outlineAvailable = outlineContentAvailable || aiDocked;
-  const outlineVisible = outlineAvailable && (!outlineCollapsed || rightPeek);
-  const aiDockSelected = aiDockActive || !outlineContentAvailable;
-  const rightPanelLabel = aiDocked && aiDockSelected ? t('AI 工作区') : recipeActive
+  const outlineVisible = !outlineCollapsed || rightPeek;
+  const aiDockSelected = aiDocked && (aiDockActive || (!outlineContentAvailable && !workspaceTabsActive));
+  const workspaceTabsSelected = !aiDockSelected && (workspaceTabsActive || !outlineContentAvailable);
+  const rightPanelLabel = aiDockSelected ? t('AI 工作区') : workspaceTabsSelected ? t('标签页管理') : recipeActive
     ? t("变量配方")
     : symbolBacklinksAvailable
       ? t("反向链接")
       : t("文章大纲");
+  const currentWorkspacePage: ResearchWorkspacePage | undefined = showingNotes
+    ? primaryPane && !emptyLibrary ? { kind: state.theoryMaps?.noteViewOpen ? 'note-map' : 'note', id: note.id } : undefined
+    : state.view === 'maps' ? { kind: 'map', id: activeTheoryMapDocument(state).id }
+      : state.activeTermId ? { kind: 'term', id: state.activeTermId }
+        : selectedSymbol ? { kind: 'symbol', id: selectedSymbol.id } : undefined;
+  const formulaWorkspacePage: ResearchWorkspacePage | undefined = currentWorkspacePage?.kind === 'note' && contentTarget?.noteId === note.id && !contentTarget.headingId
+    ? { kind: 'formula', id: note.id, blockId: contentTarget.formulaId } : undefined;
+  const currentPageKey = currentWorkspacePage && workspacePageKey(currentWorkspacePage);
+  const currentFormulaKey = formulaWorkspacePage && workspacePageTitle(state, formulaWorkspacePage) ? workspacePageKey(formulaWorkspacePage) : undefined;
+  const [observedWorkspacePage, setObservedWorkspacePage] = useState<string>();
+  const [observedWorkspaceTab, setObservedWorkspaceTab] = useState<string>();
+  if (library.status !== 'loading' && observedWorkspacePage !== currentPageKey) {
+    setObservedWorkspacePage(currentPageKey);
+    if (contentTarget && (currentWorkspacePage?.kind !== 'note' || contentTarget.noteId !== currentWorkspacePage.id)) setContentTarget(null);
+  }
+  if (library.status !== 'loading') {
+    const pages = openedWorkspacePages.filter(page => workspacePageTitle(state, page) !== undefined);
+    const tabKey = currentFormulaKey ?? currentPageKey;
+    if (observedWorkspaceTab !== tabKey) {
+      setObservedWorkspaceTab(tabKey);
+      const page = currentFormulaKey ? formulaWorkspacePage : currentWorkspacePage;
+      if (page && workspacePageTitle(state, page) !== undefined && !pages.some(item => workspacePageKey(item) === tabKey)) pages.push(page);
+    }
+    if (pages.length !== openedWorkspacePages.length || pages.some((page, index) => page !== openedWorkspacePages[index])) setOpenedWorkspacePages(pages);
+  }
   const outline = useMemo(
     () => buildResearchOutline(note.blocks),
     [note.blocks],
@@ -700,12 +741,17 @@ export default function ResearchNotebook({
   };
   const closeReading = (id: string) => {
     const next = closeReadingPane(synchronizedReading, id);
+    if (id === 'primary') setOpenedWorkspacePages(current => current.filter(page => {
+      const key = workspacePageKey(page);
+      return key !== currentPageKey && key !== currentFormulaKey;
+    }));
     revealReadingPane.current = next.activeId;
     setReading(next);
     if (next.panes.length && next.primaryNoteId !== note.id)
       onChange(openLibraryNote(latestState.current, next.primaryNoteId));
   };
   const applyNavigationChange = (next: ResearchNotebookState) => {
+    setContentTarget(null);
     if (
       next.activeNoteId !== state.activeNoteId ||
       !synchronizedReading.panes.length
@@ -737,24 +783,14 @@ export default function ResearchNotebook({
         revealReadingPane.current = synchronizedReading.activeId;
     }
     const target = revealReadingPane.current;
-    if (!target) return;
+    if (!target || !showingNotes) return;
     revealReadingPane.current = null;
-    const element = [
-      ...(readingRail.current?.querySelectorAll<HTMLElement>(
-        "[data-reading-pane-id]",
-      ) ?? []),
-    ].find((element) => element.dataset.readingPaneId === target);
-    if (!element || !readingRail.current) return;
-    const rail = readingRail.current,
-      bounds = rail.getBoundingClientRect(),
-      rect = element.getBoundingClientRect();
-    if (rect.left < bounds.left) rail.scrollLeft += rect.left - bounds.left;
-    else if (rect.right > bounds.right)
-      rail.scrollLeft += rect.right - bounds.right;
+    revealPaneInRail(readingRail.current, target);
   }, [
     synchronizedReading.activeId,
     synchronizedReading.panes.length,
     readingScope,
+    showingNotes,
   ]);
 
   useEffect(() => {
@@ -919,7 +955,7 @@ export default function ResearchNotebook({
       ?.focus({ preventScroll: true });
   }, [note?.blocks, drawers.given, drawers.conclusion]);
 
-  const openContent = (ref: TheoryReference, headingId?: string) => {
+  const openContent = (ref: TheoryReference, headingId?: string, keepFilters = false) => {
     const targetNote = state.notes.find((note) => note.id === ref.noteId);
     const location =
       targetNote && ref.blockId
@@ -954,7 +990,7 @@ export default function ResearchNotebook({
     if (section) setDrawers((current) => ({ ...current, [section]: true }));
     else if (ref.blockId) revealDerivation();
     onChange(
-      patchTheoryMapView(openLibraryNote(state, ref.noteId), { open: false }),
+      patchTheoryMapView(openLibraryNote(latestState.current, ref.noteId, !keepFilters), { open: false }),
     );
   };
   const closeOutline = () => {
@@ -972,20 +1008,30 @@ export default function ResearchNotebook({
     setAiPanelVisibility('visible');
     setAiActivation({ id: crypto.randomUUID() });
   };
-  const attachAiSelection = (selection: AiTextSelection, anchor: AiPanelActivation['anchor']) => {
+  const attachAiContent = (attachment: AiComposerAttachment, anchor: AiPanelActivation['anchor']) => {
     closeEdgePanel();
     setImportError('');
-    const id = crypto.randomUUID();
-    setAiSelectionRequest({ id, selection });
-    setAiActivation({ id, anchor });
+    setAiSelectionRequest(attachment);
+    setAiActivation({ id: attachment.id, anchor });
     setAiPanelVisibility('visible');
     if (aiPlacement.mode === 'right') { setOutlineCollapsed(false); setAiDockActive(true); }
   };
+  const attachAiSelection = (selection: AiTextSelection, anchor: AiPanelActivation['anchor']) => attachAiContent({ id: crypto.randomUUID(), selection }, anchor);
   const sendBlockToAi = (blockId: string, anchor: DOMRect) => {
     if (workspace.switching || library.busy || library.status === 'loading') return;
-    try {
-      attachAiSelection(createAiBlockSelection(library.controller.getSnapshot().notebook, workspace.profile.id, note.id, blockId), anchor);
-    } catch (error) { setImportError(error instanceof Error ? error.message : String(error)); }
+    attachAiContent({ id: crypto.randomUUID(), libraryId: workspace.profile.id, reference: aiBlockReference(note.id, blockId) }, anchor);
+  };
+  const copyBlockMarkdown = async (blockId: string) => {
+    const snapshot = library.controller.getSnapshot().notebook;
+    const owner = snapshot.notes.find(item => item.id === note.id);
+    const block = owner && findResearchBlock(owner.blocks, blockId)?.block;
+    const markdown = block ? researchBlockClipboardMarkdown(snapshot, note.id, block, id => {
+      try { return exampleTabs[id] ?? localStorage.getItem(researchExampleTabStorageKey(id)); }
+      catch { return exampleTabs[id]; }
+    }) : "";
+    if (!markdown.trim()) throw new Error(t("此内容块没有可复制的 Markdown。"));
+    try { await navigator.clipboard.writeText(markdown); }
+    catch { throw new Error(t("复制失败，请允许浏览器访问剪贴板后重试。")); }
   };
   const hideAiPanel = () => {
     if (aiPlacement.mode === 'right') setOutlineCollapsed(aiPlacement.outlineCollapsed);
@@ -997,6 +1043,7 @@ export default function ResearchNotebook({
   };
   const selectRecipePanel = (active: boolean) => {
     setAiDockActive(false);
+    setWorkspaceTabsActive(false);
     setRecipeActive(active);
   };
   const toggleAiDock = () => {
@@ -1550,6 +1597,7 @@ export default function ResearchNotebook({
             addBlock(type, block.id, position, undefined, undefined, provider)
           }
           onChangeType={(type) => changeBlockType(block.id, type)}
+          onCopyMarkdown={() => copyBlockMarkdown(block.id)}
           onSendToAi={(anchor) => sendBlockToAi(block.id, anchor)}
         />
       )}
@@ -1642,7 +1690,7 @@ export default function ResearchNotebook({
           canRemoveTab={(tab) => !containsReferencedFormula(tab.blocks)}
           renderBlocks={(blocks, owner) => (
             <div
-              className="research-note-blocks"
+              className="research-note-blocks research-note-blocks-with-controls"
               key={`${block.id}:${owner.tabId}`}
             >
               {blocks.map((child) => renderBlock(child, owner))}
@@ -1776,7 +1824,7 @@ export default function ResearchNotebook({
 
   const renderDrawerContent = (area: "given" | "conclusion") => (
     <div
-      className="research-note-blocks"
+      className="research-note-blocks research-note-blocks-with-controls"
       key={`${note.id}:${readOnly ? "read" : "edit"}:${area}`}
     >
       {areas[area].map((block) => renderBlock(block))}
@@ -1913,13 +1961,12 @@ export default function ResearchNotebook({
       </button>
   );
 
-  const rightPanelControl = outlineAvailable &&
-    <button ref={element => {
+  const rightPanelControl = <button ref={element => {
       if (element && !element.closest('[aria-hidden="true"], [hidden], [inert]')) outlineToggleRef.current = element;
     }} type="button" data-ui="icon-action" className="research-outline-toggle research-sidebar-panel-toggle"
       aria-label={outlineCollapsed ? t`展开${rightPanelLabel}` : t`收起${rightPanelLabel}`}
       title={outlineCollapsed ? t`展开${rightPanelLabel}` : t`收起${rightPanelLabel}`}
-      aria-expanded={!outlineCollapsed} aria-controls={aiDocked && aiDockSelected ? 'mewiki-ai-floating-panel' : 'research-note-outline'}
+      aria-expanded={!outlineCollapsed} aria-controls={aiDockSelected ? 'mewiki-ai-floating-panel' : workspaceTabsSelected ? 'research-workspace-tabs-panel' : 'research-note-outline'}
       onClick={() => { restoreOutlineToggleFocus.current = true; setOutlineCollapsed(current => !current); }}>
       {outlineCollapsed ? <ChevronsLeft size={16} aria-hidden="true" /> : <ChevronsRight size={16} aria-hidden="true" />}
     </button>;
@@ -2090,17 +2137,92 @@ export default function ResearchNotebook({
     </div>
   );
 
-  const aiSidebarTab = aiDocked ? <button type="button" role="tab" aria-label={t('智能助理')} title={t('智能助理')} tabIndex={-1} aria-selected={false} aria-controls="mewiki-ai-floating-content" onClick={() => { setAiDockActive(true); setAiActivation({ id: crypto.randomUUID() }); }}><Sparkles size={18} aria-hidden="true" /></button> : undefined;
-  const selectedRightTab: RightSidebarView = aiDocked && aiDockSelected ? 'ai' : recipeActive ? 'recipe' : symbolBacklinksAvailable ? 'backlinks' : rightContentTab;
-  const rightRibbonTabs: ResearchSidebarTab<RightSidebarView>[] = [
+  const openWorkspacePage = (page: ResearchWorkspacePage) => {
+    switch (page.kind) {
+      case 'note':
+      case 'note-map':
+      case 'formula':
+        setReading(selectReadingPrimary(synchronizedReading, page.id));
+        if (showingNotes && activeReadingPane?.id === 'primary') revealPaneInRail(readingRail.current, 'primary');
+        else revealReadingPane.current = 'primary';
+        if (page.kind === 'note-map') {
+          setContentTarget(null);
+          onChange(patchTheoryMapView(openLibraryNote(latestState.current, page.id, false), { open: true }));
+        } else {
+          openContent({ noteId: page.id, ...(page.kind === 'formula' ? { blockId: page.blockId } : {}) }, undefined, true);
+        }
+        break;
+      case 'symbol':
+        onChange({ ...latestState.current, view: 'dictionary', activeSymbolId: page.id, activeTermId: undefined });
+        break;
+      case 'term':
+        onChange({ ...latestState.current, view: 'dictionary', activeSymbolId: '', activeTermId: page.id });
+        break;
+      case 'map':
+        onChange({ ...latestState.current, view: 'maps', theoryMaps: { ...latestState.current.theoryMaps!, activeMapId: page.id } });
+        break;
+    }
+  };
+  const selectWorkspaceTab = (id: string) => {
+    if (rightPeek) closeEdgePanel(true);
+    else if ((outlineToggleRef.current?.closest('.research-notebook-layout')?.clientWidth ?? window.innerWidth) < 1000) closeOutline();
+    const page = openedWorkspacePages.find(item => workspacePageKey(item) === id);
+    if (page) {
+      openWorkspacePage(page);
+      return;
+    }
+    const pane = extraPanes.find(item => item.id === id);
+    if (!pane) return;
+    if (activeReadingPane?.id === pane.id) revealPaneInRail(readingRail.current, pane.id);
+    else revealReadingPane.current = pane.id;
+    activateReadingPane(pane.id);
+    if (pane.blockId) setReadingTarget({ paneId: pane.id, target: { blockId: pane.blockId } });
+  };
+  const closeWorkspaceTab = (id: string) => {
+    const index = openedWorkspacePages.findIndex(item => workspacePageKey(item) === id);
+    if (index < 0) {
+      closeReading(id);
+      return;
+    }
+    const remaining = openedWorkspacePages.filter((_, offset) => offset !== index);
+    setOpenedWorkspacePages(remaining);
+    if (id !== (currentFormulaKey ?? currentPageKey)) return;
+    const fallback = remaining[Math.min(index, remaining.length - 1)];
+    if (fallback) openWorkspacePage(fallback);
+    else if (showingNotes) closeReading('primary');
+    else {
+      const next = patchTheoryMapView(openLibraryNote(latestState.current, note.id, false), { open: false });
+      setReading({ primaryNoteId: note.id, panes: [], activeId: null });
+      onChange(note.id ? next : { ...next, view: 'notes' });
+    }
+  };
+  const workspaceTabs: ResearchWorkspaceTab[] = openedWorkspacePages.flatMap(page => {
+    const title = workspacePageTitle(state, page);
+    if (title === undefined) return [];
+    return [{ id: workspacePageKey(page), title, kind: page.kind }];
+  });
+  if (showingNotes) for (const pane of extraPanes) {
+    const targetNote = state.notes.find(item => item.id === pane.noteId);
+    if (!targetNote) continue;
+    const formulaTitle = pane.blockId ? workspacePageTitle(state, { kind: 'formula', id: pane.noteId, blockId: pane.blockId }) : undefined;
+    workspaceTabs.push({
+      id: pane.id, title: formulaTitle ?? (targetNote.title.trim() || t('未命名笔记')), kind: formulaTitle ? 'formula' : 'note',
+    });
+  }
+  const activeWorkspaceTabId = showingNotes && activeReadingPane?.id !== 'primary' && activeReadingPane?.id
+    ? activeReadingPane.id : currentFormulaKey ?? currentPageKey;
+
+  const selectedRightTab: RightSidebarView = aiDockSelected ? 'ai' : workspaceTabsSelected ? 'tabs' : recipeActive ? 'recipe' : symbolBacklinksAvailable ? 'backlinks' : rightContentTab;
+  const rightTabs: ResearchSidebarTab<RightSidebarView>[] = [
     ...(outlineContentAvailable ? [
       ...(!symbolBacklinksAvailable ? [{ id: 'outline' as const, label: t('大纲'), icon: <ListTree size={18} aria-hidden="true" /> }] : []),
       { id: 'backlinks' as const, label: t('反向链接'), icon: <Link2 size={18} aria-hidden="true" /> },
       { id: 'recipe' as const, label: t('变量配方'), icon: <FlaskConical size={18} aria-hidden="true" /> },
     ].map(tab => ({ ...tab, controls: 'research-note-outline' })) : []),
+    { id: 'tabs', label: t('标签页管理'), icon: <ListCollapse size={18} aria-hidden="true" />, elementId: 'research-workspace-tabs-tab', controls: 'research-workspace-tabs-panel' },
     ...(aiDocked ? [{ id: 'ai' as const, label: t('智能助理'), icon: <Sparkles size={18} aria-hidden="true" />, controls: 'mewiki-ai-floating-panel' }] : []),
   ];
-  const collapsedRightTabs = rightRibbonTabs.map(tab => {
+  const rightSidebarTabs = rightTabs.map(tab => {
     if (tab.id === 'ai') return { ...tab, elementId: 'mewiki-ai-sidebar-tab', controls: 'mewiki-ai-floating-content' };
     if (tab.id === 'recipe' || (tab.id === 'backlinks' && symbolBacklinksAvailable)) {
       const panel = `research-${symbolBacklinksAvailable ? 'symbol' : 'note'}-${tab.id}`;
@@ -2108,21 +2230,26 @@ export default function ResearchNotebook({
     }
     return tab;
   });
+  const selectRightTab = (view: RightSidebarView) => {
+    if (view === 'ai') {
+      setAiDockActive(true);
+      if (!outlineCollapsed) setAiActivation({ id: crypto.randomUUID() });
+    } else {
+      selectRecipePanel(view === 'recipe');
+      if (view === 'tabs') setWorkspaceTabsActive(true);
+      else if (view !== 'recipe') setRightContentTab(view);
+    }
+  };
   const selectRightRibbon = (view: RightSidebarView, trigger: HTMLButtonElement) => {
     edgeTrigger.current = trigger;
     setEdgePanel(rightPeek && selectedRightTab === view ? null : { side: 'right', scope: edgeScope });
-    if (view === 'ai') setAiDockActive(true);
-    else {
-      selectRecipePanel(view === 'recipe');
-      if (view !== 'recipe') setRightContentTab(view);
-    }
+    selectRightTab(view);
   };
-  const aiSidebarTabs = <ResearchSidebarTabs className="research-outline-tabs" label={t('笔记右侧面板')} focusGroup="right" selected="ai"
-    tabs={rightRibbonTabs.map(tab => tab.id === 'ai' ? { ...tab, elementId: 'mewiki-ai-sidebar-tab', controls: 'mewiki-ai-floating-content' } : tab)}
-    onSelect={view => { if (view !== 'ai') { selectRecipePanel(view === 'recipe'); if (view !== 'recipe') setRightContentTab(view); } }} />;
+  const rightHeaderTabs = <ResearchSidebarTabs className="research-outline-tabs" label={symbolBacklinksAvailable && !aiDockSelected ? t('符号右侧面板') : t('笔记右侧面板')}
+    focusGroup="right" selected={selectedRightTab} tabs={rightSidebarTabs} onSelect={selectRightTab} />;
   const aiPanel = aiPanelVisibility !== 'unopened' ? <AiFloatingPanel key={`ai-floating:${workspace.profile.id}`} libraryId={workspace.profile.id} activation={aiActivation}
     onEscape={rightPeek ? () => closeEdgePanel(true) : undefined}
-    docked={aiDocked} ribbonOnly={outlineCollapsed} tabs={aiSidebarTabs} panelControls={!outlineCollapsed && aiDockSelected ? rightPanelControl : undefined} onDockToggle={toggleAiDock} suspended={!aiOpen || !!settingsSection || !!pendingDeleteNote || (aiDocked && (!outlineVisible || !aiDockSelected))}><AiWorkspace readOnly={readOnly} reviewHost={aiReviewHost}
+    docked={aiDocked} ribbonOnly={outlineCollapsed} tabs={aiDockSelected ? rightHeaderTabs : undefined} panelControls={!outlineCollapsed && aiDockSelected ? rightPanelControl : undefined} onDockToggle={toggleAiDock} suspended={!aiOpen || !!settingsSection || !!pendingDeleteNote || (aiDocked && (!outlineVisible || !aiDockSelected))}><AiWorkspace readOnly={readOnly} reviewHost={aiReviewHost}
     panelHidden={!aiOpen} settingsOpen={!!settingsSection} onTaskStatusChange={setAiTaskStatus}
     selectionRequest={aiSelectionRequest}
     onSelectionConsumed={id => setAiSelectionRequest(current => current?.id === id ? undefined : current)}
@@ -2172,6 +2299,7 @@ export default function ResearchNotebook({
           }));
           setRecipeActive(true);
           setAiDockActive(false);
+          setWorkspaceTabsActive(false);
           setOutlineCollapsed(false);
         }}
       >
@@ -2209,7 +2337,7 @@ export default function ResearchNotebook({
           ) : (
             <ResearchTagTreeToolbarContext.Provider value={{ target: categoryToolbar, setTarget: setCategoryToolbar }}>
               <div
-                className={`research-notebook-layout${sidebarCollapsed ? " is-sidebar-collapsed" : ""}${outlineAvailable && !outlineCollapsed ? " has-outline" : ""}${outlineAvailable && outlineCollapsed ? " has-right-ribbon" : ""}`}
+                className={`research-notebook-layout${sidebarCollapsed ? " is-sidebar-collapsed" : ""}${outlineCollapsed ? " has-right-ribbon" : " has-outline"}`}
                 data-left-peek={leftPeek || undefined}
                 data-right-peek={rightPeek || undefined}
                 onClick={event => {
@@ -2271,9 +2399,9 @@ export default function ResearchNotebook({
                     {leftPanelControl}
                   </div>
                 </div>
-                {outlineAvailable && outlineCollapsed && <ResearchSidebarTabs className="research-sidebar-ribbon is-right"
+                {outlineCollapsed && <ResearchSidebarTabs className="research-sidebar-ribbon is-right"
                   label={t('笔记右侧面板')} vertical focusGroup="right" selected={selectedRightTab} expanded={rightPeek ? selectedRightTab : undefined}
-                  trailing={rightPanelControl} tabs={collapsedRightTabs} onSelect={selectRightRibbon} />}
+                  trailing={rightPanelControl} tabs={rightSidebarTabs} onSelect={selectRightRibbon} />}
                 <ResearchSidebarResize />
                 {sidebarView === "manual" && <ResearchManualSidebar state={manualSidebarState} query={manualQuery} onQuery={setManualQuery}
                   onClose={closeManual} onOpenNote={id => applyNavigationChange(patchTheoryMapView(openLibraryNote(manualSidebarState, id, false), { open: false }))} />}
@@ -2318,7 +2446,8 @@ export default function ResearchNotebook({
                       key={`tree:${sidebarNoteLibrary}`}
                       state={state}
                       library={sidebarNoteLibrary}
-                      onChange={applyNavigationChange}
+                      onChange={onChange}
+                      onOpenNote={id => applyNavigationChange(openLibraryNote(latestState.current, id, false))}
                     />
                     {importError && (
                       <p
@@ -2611,7 +2740,7 @@ export default function ResearchNotebook({
                                       }
                                     >
                                       <div
-                                        className="research-note-blocks"
+                                        className="research-note-blocks research-note-blocks-with-controls"
                                         key={`${note.id}:${readOnly ? "read" : "edit"}`}
                                       >
                                         {separateTheoryContent
@@ -2828,28 +2957,32 @@ export default function ResearchNotebook({
                 {outlineVisible && (
                   <>
                     <ResearchSidebarResize side="right" />
+                    {workspaceTabsSelected && <aside className="research-note-outline" aria-label={t('标签页管理')} onKeyDown={event => {
+                      if (event.key !== 'Escape') return;
+                      event.preventDefault(); event.stopPropagation(); closeOutline();
+                    }}>
+                      {!outlineCollapsed && <header>{rightHeaderTabs}</header>}
+                      <ResearchWorkspaceTabs tabs={workspaceTabs} activeId={activeWorkspaceTabId} onSelect={selectWorkspaceTab} onClose={closeWorkspaceTab} />
+                      {!outlineCollapsed && <footer className="research-right-sidebar-footer">{rightPanelControl}</footer>}
+                    </aside>}
                     {outlineContentAvailable && (symbolBacklinksAvailable && selectedSymbol ? (
                       <ResearchSymbolBacklinks
-                        hidden={aiDocked && aiDockSelected}
-                        ribbonOnly={outlineCollapsed}
-                        panelControls={!outlineCollapsed && !(aiDocked && aiDockSelected) ? rightPanelControl : undefined}
-                        extraTabs={aiSidebarTab}
+                        hidden={aiDockSelected || workspaceTabsSelected}
+                        tabs={!outlineCollapsed && !aiDockSelected && !workspaceTabsSelected ? rightHeaderTabs : undefined}
+                        panelControls={!outlineCollapsed && !aiDockSelected && !workspaceTabsSelected ? rightPanelControl : undefined}
                         state={state}
                         entry={selectedSymbol}
                         onClose={closeOutline}
                         onOpenFormula={openRightPanelFormula}
                         recipe={recipePanel}
                         recipeActive={recipeActive}
-                        onRecipeActiveChange={selectRecipePanel}
                       />
                     ) : (
                       <ResearchOutline
-                        hidden={aiDocked && aiDockSelected}
-                        ribbonOnly={outlineCollapsed}
-                        panelControls={!outlineCollapsed && !(aiDocked && aiDockSelected) ? rightPanelControl : undefined}
-                        extraTabs={aiSidebarTab}
+                        hidden={aiDockSelected || workspaceTabsSelected}
+                        tabs={!outlineCollapsed && !aiDockSelected && !workspaceTabsSelected ? rightHeaderTabs : undefined}
+                        panelControls={!outlineCollapsed && !aiDockSelected && !workspaceTabsSelected ? rightPanelControl : undefined}
                         tab={rightContentTab}
-                        onTabChange={setRightContentTab}
                         headings={displayedOutline}
                         contentRef={
                           activeReadingPane?.id === "primary"
@@ -2871,8 +3004,6 @@ export default function ResearchNotebook({
                         }}
                         recipe={recipePanel}
                         recipeActive={recipeActive}
-                        onRecipeActiveChange={selectRecipePanel}
-                        contentAvailable={outlineContentAvailable}
                       />
                     ))}
                   </>

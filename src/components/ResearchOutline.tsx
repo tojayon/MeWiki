@@ -3,13 +3,12 @@ import { t } from "../i18n/locale.ts";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import type { ResearchOutlineHeading } from "../domain/researchOutline.ts";
 import "./ResearchOutline.css";
-import { FileText, FlaskConical, Link2, ListTree } from "lucide-react";
-import ResearchSidebarTabs from './ResearchSidebarTabs.tsx';
+import { FileText } from "lucide-react";
 import type { ResearchNote } from "../domain/researchNotebook.ts";
 import { buildResearchNoteBacklinks } from "../domain/researchNoteLinks.ts";
 import { getNoteLibrary } from "../domain/researchNoteLibraries.ts";
 
-export default function ResearchOutline({ headings, contentRef, onNavigate, onClose, notes, noteId, contentId, onOpenNote, recipe, recipeActive = false, onRecipeActiveChange, contentAvailable = true, hidden, ribbonOnly, extraTabs, panelControls, tab = 'outline', onTabChange }: {
+export default function ResearchOutline({ headings, contentRef, onNavigate, onClose, notes, noteId, contentId, onOpenNote, recipe, recipeActive = false, hidden, tabs, panelControls, tab = 'outline' }: {
   headings: readonly ResearchOutlineHeading[];
   contentRef: RefObject<HTMLDivElement | null>;
   onNavigate: (heading: ResearchOutlineHeading) => void;
@@ -20,14 +19,10 @@ export default function ResearchOutline({ headings, contentRef, onNavigate, onCl
   onOpenNote?: (id: string, blockId: string) => void;
   recipe?: ReactNode;
   recipeActive?: boolean;
-  onRecipeActiveChange?: (active: boolean) => void;
-  contentAvailable?: boolean;
   hidden?: boolean;
-  ribbonOnly?: boolean;
-  extraTabs?: ReactNode;
+  tabs?: ReactNode;
   panelControls?: ReactNode;
   tab?: 'outline' | 'backlinks';
-  onTabChange?: (tab: 'outline' | 'backlinks') => void;
 }) {
   useLocale();
   const backlinks = useMemo(() => notes && noteId ? buildResearchNoteBacklinks(notes, noteId) : [], [notes, noteId]);
@@ -71,17 +66,9 @@ export default function ResearchOutline({ headings, contentRef, onNavigate, onCl
     if (event.key !== "Escape") return;
     event.preventDefault(); event.stopPropagation(); onClose();
   }}>
-    {!ribbonOnly && <header>{notes ? <ResearchSidebarTabs className="research-outline-tabs" label={t('笔记右侧面板')} focusGroup="right"
-      selected={recipeActive ? 'recipe' : tab} trailing={extraTabs}
-      tabs={contentAvailable ? [
-        { id: 'outline', label: t('大纲'), icon: <ListTree size={18} aria-hidden="true" /> },
-        { id: 'backlinks', label: t('反向链接'), icon: <Link2 size={18} aria-hidden="true" /> },
-        ...(recipe ? [{ id: 'recipe', label: t('变量配方'), icon: <FlaskConical size={18} aria-hidden="true" />, elementId: 'research-note-recipe-tab', controls: 'research-note-recipe-panel' }] : []),
-      ] : []}
-      onSelect={next => { if (next !== 'recipe') onTabChange?.(next as 'outline' | 'backlinks'); onRecipeActiveChange?.(next === 'recipe'); }}
-    /> : <strong>{t("大纲")}</strong>}</header>}
-    {recipe && <div id="research-note-recipe-panel" className="research-outline-recipe-panel" role="tabpanel" aria-labelledby="research-note-recipe-tab" hidden={!recipeActive || !contentAvailable}>{recipe}</div>}
-    {!recipeActive && contentAvailable && (tab === "outline" ? <>
+    {tabs && <header>{tabs}</header>}
+    {recipe && <div id="research-note-recipe-panel" className="research-outline-recipe-panel" role="tabpanel" aria-labelledby="research-note-recipe-tab" hidden={!recipeActive}>{recipe}</div>}
+    {!recipeActive && (tab === "outline" ? <>
     <nav aria-label={t("文章标题")}>
       {headings.length ? <ol>{headings.map(heading => <li key={heading.id}>
         <button type="button" style={{ "--outline-depth": heading.depth } as CSSProperties}
@@ -100,9 +87,9 @@ export default function ResearchOutline({ headings, contentRef, onNavigate, onCl
         </button></li>;
       })}</ol> : <p className="research-outline-empty">{t("暂无笔记引用此篇。")}<span>{t("在其他笔记中输入 @，即可插入指向这里的链接。")}</span></p>}
     </nav></>)}
-    {(panelControls || (!recipeActive && contentAvailable)) && <footer className="research-right-sidebar-footer">
+    {(panelControls || !recipeActive) && <footer className="research-right-sidebar-footer">
       {panelControls}
-      {!recipeActive && contentAvailable && <span>{tab === 'outline' ? headings.length : backlinks.length} {tab === 'outline' ? t('个标题') : t('篇引用笔记')}</span>}
+      {!recipeActive && <span>{tab === 'outline' ? headings.length : backlinks.length} {tab === 'outline' ? t('个标题') : t('篇引用笔记')}</span>}
     </footer>}
   </aside>;
 }

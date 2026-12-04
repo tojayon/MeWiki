@@ -1,13 +1,13 @@
 import { useContext, useMemo, useRef, useState } from "react";
-import type { Node as EditorNode } from "prosemirror-model";
 import { BookOpen, ExternalLink, Trash2, X } from "lucide-react";
 import { t, translate, localizeError } from "../i18n/locale.ts";
 import { useLocale } from "../i18n/react.ts";
 import { dictionaryReferenceBindings, dictionaryReferenceId, formatTermReference, termReferenceMarkdown, termReferenceSelection } from "../domain/researchTerms.ts";
 import { resolveSymbolEntry } from "../domain/researchDictionary.ts";
+import { joinFormulaTex } from "../domain/formulaLatex.ts";
 import { researchNoteLinkId, researchNoteLinkMarkdown } from "../domain/researchNoteLinks.ts";
 import { flattenResearchBlocks } from "../domain/researchBlockTree.ts";
-import { editedResearchSymbolReference, referenceAssetPattern, researchReferenceTokens } from "../domain/researchReferenceEditor.ts";
+import { editedResearchSymbolReference, referenceAssetPattern, researchReferenceTokens, validatedInlineMathSource, type ResearchReferenceKind } from "../domain/researchReferenceEditor.ts";
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
 import ResearchSelectionField from "./ResearchSelectionField.tsx";
 import { researchNoteChoice, researchSymbolChoice, researchTermChoice, type ResearchChoice } from "./researchChoices.ts";
@@ -16,6 +16,7 @@ import { useResearchMediaSource } from "./useResearchMediaSource.ts";
 import { ResearchMediaInlineLink } from "./ResearchMediaInline.tsx";
 import ResearchMathText from "./ResearchMathText.tsx";
 import { termReferenceFormOptions, termReferenceOptionValue } from "./researchTermReferenceForms.ts";
+import { InlineSymbolDetailsContext, type InlineSymbolEdit } from "./ResearchInlineSymbolContext.ts";
 
 function FileSource({ href }: { href: string }) {
   const match = referenceAssetPattern.exec(href);
@@ -25,16 +26,20 @@ function FileSource({ href }: { href: string }) {
     <ResearchMediaInlineLink href={href}>{t("打开引用来源")}</ResearchMediaInlineLink></div>;
 }
 
-export default function ResearchReferencePopover({ node, target, onApply, onDelete, onCancel }: {
-  node: EditorNode; target: HTMLElement; onApply: (source: string) => void; onDelete: () => void; onCancel: (restore?: boolean, nextTarget?: EventTarget | null) => void;
+type ReferenceTarget = { kind: ResearchReferenceKind; href: string; label: string }
+  | { kind: "symbol"; inline: InlineSymbolEdit & { tex: string; source: string } };
+
+export default function ResearchReferencePopover({ reference, target, onApply, onDelete, onConvert, onCancel }: {
+  reference: ReferenceTarget; target: HTMLElement; onApply: (source: string) => void; onDelete?: () => void; onConvert?: (tex: string) => void; onCancel: (restore?: boolean, nextTarget?: EventTarget | null) => void;
 }) {
   const locale = useLocale();
   const context = useContext(ResearchNoteLinkContext), ref = useRef<HTMLDivElement>(null), triggerRef = useRef(target);
-  const kind = node.attrs.kind as "term" | "symbol" | "note" | "file", href = String(node.attrs.href);
-  const originalId = kind === "note" ? researchNoteLinkId(href) ?? "" : kind === "file" ? referenceAssetPattern.exec(href)?.[1] ?? "" : dictionaryReferenceId(href) ?? "";
+  const kind = reference.kind, inline = "inline" in reference ? reference.inline : undefined;
+  const href = "href" in reference ? reference.href : "", originalLabel = "label" in reference ? reference.label : "";
+  const originalId = inline?.entryId ?? (kind === "note" ? researchNoteLinkId(href) ?? "" : kind === "file" ? referenceAssetPattern.exec(href)?.[1] ?? "" : dictionaryReferenceId(href) ?? "");
   const originalPage = referenceAssetPattern.exec(href)?.[2] ?? "";
   const [selected, setSelected] = useState(originalId), [form, setForm] = useState(() => JSON.stringify(termReferenceSelection(href)));
-  const [bindings, setBindings] = useState(() => dictionaryReferenceBindings(href));
+  const [bindings, setBindings] = useState(() => inline?.bindings ?? dictionaryReferenceBindings(href));
   const [page, setPage] = useState(originalPage);
   const term = context?.terms.find(item => item.id === selected), symbol = context?.symbols.find(item => item.id === selected), note = context?.notes.find(item => item.id === selected);
   const files = useMemo(() => {
@@ -49,23 +54,31 @@ export default function ResearchReferencePopover({ node, target, onApply, onDele
         if (!result.has(assetId)) result.set(assetId, { id: assetId, label: token.label, searchText: [owner.title, token.label].join(" "), tags: owner.tags });
       }
     }
-    if (!result.has(originalId)) result.set(originalId, { id: originalId, label: String(node.attrs.label), searchText: String(node.attrs.label) });
+    if (!result.has(originalId)) result.set(originalId, { id: originalId, label: originalLabel, searchText: originalLabel });
     return result;
-  }, [context?.notes, kind, originalId, node.attrs.label, locale]);
+  }, [context?.notes, kind, originalId, originalLabel, locale]);
   const choices = kind === "term" ? (context?.terms ?? []).map(researchTermChoice) : kind === "symbol" ? (context?.symbols ?? []).map(researchSymbolChoice) : kind === "note" ? (context?.notes ?? []).filter(item => item.id !== context?.sourceNoteId).map(item => researchNoteChoice(item)) : [...files.values()];
   const formats = term ? termReferenceFormOptions(term) : [];
   const selectedForm = formats.find(item => JSON.stringify(item.selection) === form)?.selection ?? { form: "name" as const };
+  const symbolTex = symbol && resolveSymbolEntry(symbol, { ...Object.fromEntries(symbol.slots.map(slot => [slot.key, slot.defaultValue])), ...bindings }).tex;
+  let inlineSource: string | null = null;
+  if (inline && symbol && symbolTex) {
+    if (selected === inline.entryId && symbol.slots.every(slot => (bindings[slot.key] ?? slot.defaultValue) === inline.bindings[slot.key])) {
+      inlineSource = inline.source;
+    } else if (validatedInlineMathSource(symbolTex)) {
+      inlineSource = validatedInlineMathSource(joinFormulaTex([inline.tex.slice(0, inline.start), symbolTex, inline.tex.slice(inline.end)]), inline);
+    }
+  }
   const selectedHref = kind === "file" ? `webbench-asset:${selected}${page ? `#page=${page}` : ""}` : href;
   const validPage = !page || /^[1-9]\d*$/.test(page) && Number.isSafeInteger(Number(page));
-  const canApply = kind === "term" ? !!term : kind === "symbol" ? !!symbol : kind === "note" ? !!note : !!selected && validPage;
+  const canApply = kind === "term" ? !!term : kind === "symbol" ? !!symbol && (!inline || inlineSource !== null) : kind === "note" ? !!note : !!selected && validPage;
   const apply = () => {
     if (!canApply) return;
     if (kind === "term" && term) onApply(termReferenceMarkdown(term, selectedForm));
-    else if (kind === "symbol" && symbol) {
-      onApply(editedResearchSymbolReference(symbol, bindings));
-    } else if (kind === "note" && note) onApply(researchNoteLinkMarkdown(note));
+    else if (kind === "symbol" && symbol) onApply(inlineSource ?? editedResearchSymbolReference(symbol, bindings));
+    else if (kind === "note" && note) onApply(researchNoteLinkMarkdown(note));
     else {
-      let label = selected === originalId ? String(node.attrs.label) : files.get(selected)?.label ?? String(node.attrs.label);
+      let label = selected === originalId ? originalLabel : files.get(selected)?.label ?? originalLabel;
       if (selected !== originalId || page !== originalPage) {
         label = label.replace(/(?:\s*·\s*)?(?:第\s*\d+\s*页|\bPage\s+\d+)$/i, "").trimEnd() || t("附件");
         if (page) label += t` · 第 ${page} 页`;
@@ -94,14 +107,16 @@ export default function ResearchReferencePopover({ node, target, onApply, onDele
       </>}
       {kind === "symbol" && symbol && <><p className="research-reference-description"><ResearchMathText text={symbol.meaning} /></p>
         {symbol.slots.map(slot => <label className="research-reference-field" key={slot.key}><span>{slot.label}{slot.description ? ` · ${slot.description}` : ""}</span><input aria-label={t`本次引用：${slot.label}`} value={bindings[slot.key] ?? slot.defaultValue} onChange={event => setBindings(previous => ({ ...previous, [slot.key]: event.target.value }))} /></label>)}
-        <p className="research-reference-preview"><ResearchMathText text={`$${resolveSymbolEntry(symbol, { ...Object.fromEntries(symbol.slots.map(slot => [slot.key, slot.defaultValue])), ...bindings }).tex}$`} /></p>
+        <p className="research-reference-preview"><InlineSymbolDetailsContext.Provider value={false}><ResearchMathText text={`$${symbolTex}$`} /></InlineSymbolDetailsContext.Provider></p>
+        {inline && !inlineSource && <p role="status">{t("LaTeX 无法显示，请检查命令、括号和角标。")}</p>}
+        {symbolTex && onConvert && <button type="button" className="research-reference-source-action" onClick={() => onConvert(symbolTex)}>{t("转为行内公式")}</button>}
       </>}
       {kind === "note" && note && <p className="research-reference-description">{note.title}</p>}
       {kind === "file" && <><label className="research-reference-field"><span>{t("PDF 页码（可选）")}</span><input aria-label={t("PDF 页码（可选）")} type="number" min="1" step="1" value={page} aria-invalid={!validPage || undefined} onChange={event => setPage(event.target.value)} /></label><FileSource href={selectedHref} /></>}
-      {kind !== "file" && !canApply && <p role="status">{t("引用来源已移除")}</p>}
+      {kind !== "file" && !canApply && !(inline && symbol) && <p role="status">{t("引用来源已移除")}</p>}
       {(kind === "term" && term || kind === "symbol" && symbol) && <button type="button" className="research-reference-source-action" onClick={() => { onCancel(); window.dispatchEvent(new CustomEvent("research-dictionary-open", { detail: { kind, id: selected } })); }}><BookOpen size={14} />{t("打开词典词条")}</button>}
       {kind === "note" && note && <button type="button" className="research-reference-source-action" onClick={() => { onCancel(); context?.openNote(note.id); }}><ExternalLink size={14} />{t("打开引用来源")}</button>}
     </div>
-    <footer><button type="button" className="research-reference-remove" onClick={onDelete}><Trash2 size={14} />{t("删除此引用")}</button><span /><button type="button" onClick={() => onCancel(true)}>{t("取消")}</button><button type="button" className="is-primary" disabled={!canApply} onClick={apply}>{t("应用引用修改")}</button></footer>
+    <footer>{onDelete && <button type="button" className="research-reference-remove" onClick={onDelete}><Trash2 size={14} />{t("删除此引用")}</button>}<span /><button type="button" onClick={() => onCancel(true)}>{t("取消")}</button><button type="button" className="is-primary" disabled={!canApply} onClick={apply}>{t("应用引用修改")}</button></footer>
   </div>;
 }

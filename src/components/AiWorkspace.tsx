@@ -17,8 +17,8 @@ import { createAiToolContext } from '../ai/tools.ts';
 import { aiFailure, type AiFailure } from '../ai/failures.ts';
 import type { AiExecutionStep } from '../ai/execution.ts';
 import type { AiSettings } from '../ai/types.ts';
-import { aiCurrentReference, aiReferenceError, combineAiReferences, quickAiPrompts, resolveAiReference, type AiObjectReference } from '../ai/references.ts';
-import { insertAiInlineReference, reconcileAiInlineReferences, type AiInlineReferenceEditRange } from '../ai/inlineReferences.ts';
+import { aiBlockReferenceAddress, aiCurrentReference, aiReferenceError, combineAiReferences, quickAiPrompts, resolveAiReference, type AiObjectReference } from '../ai/references.ts';
+import { insertAiInlineReference, reconcileAiInlineReferences, type AiInlineReference, type AiInlineReferenceEditRange } from '../ai/inlineReferences.ts';
 import { resolveAiComposerContext } from '../ai/composerContext.ts';
 import { createAiLibraryGuidance, readAiLibraryGuidance, resolveAiGuidance, writeAiLibraryGuidance, type AiLibraryGuidance } from '../ai/skills.ts';
 import type { AiProductModuleId } from '../ai/productCatalog.ts';
@@ -41,6 +41,7 @@ import { addAiMaterial, selectAiMaterials, type AiMaterial } from '../ai/materia
 import { nativeOperationLabel } from './aiNativeLabels.ts';
 import ResearchMarkdown from './ResearchMarkdown.tsx';
 import { ResearchNoteLinkContext } from './ResearchNoteLinkContext.ts';
+import { AiDraftRows, AiRowReference } from './AiRowReference.tsx';
 import './AiWorkspace.css';
 
 function restoreSession(libraryId: string): AiSession {
@@ -94,13 +95,15 @@ function latestChange(changes: AiChange[], change: AiChange): boolean {
   return changes.findLast(item => item.target === change.target && item.targetId === change.targetId)?.proposalId === change.proposalId;
 }
 
+export type AiComposerAttachment = { id: string; selection: AiTextSelection } | { id: string; libraryId: string; reference: AiObjectReference };
+
 export default function AiWorkspace({ client = localAiClient, readOnly, reviewHost, reviewControls, reviewActions, panelHidden = false, settingsOpen = false, onTaskStatusChange, onClose, onSettings, onOpenNote, onOpenReference, selectionRequest, onSelectionConsumed }: {
   client?: AiClient;
   readOnly: boolean; reviewHost: HTMLElement | null; reviewControls?: ReactNode; reviewActions?: ReactNode; onClose: () => void; onSettings: () => void;
   panelHidden?: boolean; settingsOpen?: boolean; onTaskStatusChange?: (status: AiSession['status']) => void;
   onOpenNote: (noteId: string, blockId?: string, source?: HTMLElement) => void;
   onOpenReference?: (reference: AiObjectReference) => void;
-  selectionRequest?: { id: string; selection: AiTextSelection };
+  selectionRequest?: AiComposerAttachment;
   onSelectionConsumed?: (id: string) => void;
 }) {
   useLocale();
@@ -186,6 +189,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
   const historyRef = useRef<HTMLDivElement | null>(null);
   const historyContentRef = useRef<HTMLDivElement | null>(null);
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
+  const lastPromptSelection = useRef<{ text: string; start: number; end: number } | null>(null);
   const pendingReferenceCaret = useRef<number | null>(null);
   const composerContentRef = useRef<HTMLDivElement | null>(null);
   const toggleFooter = () => { setActivePanel(null); setFooterCollapsed(value => !value); };
@@ -264,13 +268,28 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
 
   useEffect(() => { mounted.current = true; return dispose; }, [dispose]);
   useEffect(() => {
-    if (!selectionRequest || consumedSelection.current === selectionRequest.id || selectionRequest.selection.libraryId !== libraryId) return;
+    if (!selectionRequest || consumedSelection.current === selectionRequest.id || ('selection' in selectionRequest ? selectionRequest.selection.libraryId : selectionRequest.libraryId) !== libraryId) return;
     consumedSelection.current = selectionRequest.id;
-    publish(current => ({ ...current, selection: selectionRequest.selection, libraryScope: undefined, referenceMode: 'explicit' }));
     onSelectionConsumed?.(selectionRequest.id);
     setActivePanel(null); setActionError(''); setClearing(false);
+    if ('reference' in selectionRequest) {
+      const current = sessionRef.current, draft = current.draft ?? '', lastSelection = lastPromptSelection.current;
+      const item = resolveAiReference(controller.getSnapshot().notebook, selectionRequest.reference);
+      const range = lastSelection?.text === draft ? lastSelection : { start: draft.length, end: draft.length };
+      try {
+        if (!item) throw new Error(t('引用对象不可用'));
+        const result = insertAiInlineReference(draft, current.inlineReferences ?? [], item, range.start, range.end);
+        const next = { ...current, draft: result.text, inlineReferences: result.references, referenceMode: 'explicit' as const };
+        resolveAiComposerContext(controller.getSnapshot().notebook, next);
+        if (!persist(next)) return;
+        pendingReferenceCaret.current = result.caret;
+        publish(next, 'none');
+      } catch (cause) { setActionError(errorMessage(cause)); }
+      return;
+    }
+    publish(current => ({ ...current, selection: selectionRequest.selection, libraryScope: undefined, referenceMode: 'explicit' }));
     requestAnimationFrame(() => { if (mounted.current) (sessionRef.current.messageEdit ? editRef.current : promptRef.current)?.focus({ preventScroll: true }); });
-  }, [selectionRequest, libraryId, publish, onSelectionConsumed]);
+  }, [selectionRequest, libraryId, controller, persist, publish, onSelectionConsumed]);
   useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(''), 1800);
@@ -297,7 +316,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
   const blockedReason = unavailableReason(library, readOnly, workspace.switching);
   const currentReference = aiCurrentReference(library.notebook);
   const currentObject = currentReference && resolveAiReference(library.notebook, currentReference);
-  const referenceTypeLabels = { note: t('当前笔记'), symbol: t('当前符号'), term: t('当前术语'), map: t('当前地图'), module: t('功能模块') };
+  const referenceTypeLabels = { note: t('当前笔记'), symbol: t('当前符号'), term: t('当前术语'), map: t('当前地图'), module: t('功能模块'), block: t('内容块') };
   const currentScopeLabel = currentReference ? referenceTypeLabels[currentReference.kind] : t('当前页面');
   const composerContext = (() => {
     try { return { value: resolveAiComposerContext(library.notebook, session), error: '' }; }
@@ -808,6 +827,8 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
   }
   function openObject(reference: AiObjectReference) {
     if (!resolveAiReference(controller.getSnapshot().notebook, reference)) return;
+    const row = aiBlockReferenceAddress(reference);
+    if (row) { openReplyNote(row.noteId, row.blockId); return; }
     if (reference.kind === 'note') openReplyNote(reference.id);
     else { closeReview(); onOpenReference?.(reference); }
   }
@@ -815,11 +836,24 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     const parts: ReactNode[] = []; let at = 0;
     for (const inline of message.inlineReferences ?? []) {
       const item = resolveAiReference(library.notebook, inline.reference);
-      parts.push(message.content.slice(at, inline.start), <button key={inline.start} type="button" className="mewiki-ai-inline-reference" disabled={!item} title={item?.detail ?? t('引用对象不可用')} onClick={() => openObject(inline.reference)}>{inline.text}</button>);
+      parts.push(message.content.slice(at, inline.start), inline.reference.kind === 'block'
+        ? <AiRowReference key={inline.start} inline={inline} onOpen={openReplyNote} suspended={panelHidden || settingsOpen} />
+        : <button key={inline.start} type="button" className="mewiki-ai-inline-reference" disabled={!item} title={item?.detail ?? t('引用对象不可用')} onClick={() => openObject(inline.reference)}>{inline.text}</button>);
       at = inline.end;
     }
     parts.push(message.content.slice(at));
     return <div className="mewiki-ai-text-output">{parts}</div>;
+  }
+  function removeDraftRow(inline: AiInlineReference, editing = false) {
+    const current = sessionRef.current, edit = current.messageEdit;
+    if (editing && !edit) return;
+    const before = editing ? edit!.content : current.draft ?? '';
+    if (before.slice(inline.start, inline.end) !== inline.text) return;
+    const after = before.slice(0, inline.start) + before.slice(inline.end);
+    const range = { start: inline.start, end: inline.end, inputType: 'deleteContent' };
+    if (editing && edit) publish({ ...current, messageEdit: { ...edit, content: after, inlineReferences: reconcileAiInlineReferences(before, after, edit.inlineReferences ?? [], range) } });
+    else { pendingReferenceCaret.current = inline.start; setPrompt(after, range); }
+    if (editing) requestAnimationFrame(() => { editRef.current?.focus({ preventScroll: true }); editRef.current?.setSelectionRange(inline.start, inline.start); });
   }
   const blockReference = session.selection?.kind === 'block';
   const contextualPrompts = quickAiPrompts(library.notebook, currentReference);
@@ -917,6 +951,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
                   return <button key={`${reference.kind}:${reference.id}`} type="button" disabled={!item} onClick={() => openObject(reference)}>@{item?.label ?? t('引用对象不可用')}</button>;
                 })}</div>}
                 <label className="visually-hidden" htmlFor="mewiki-ai-message-edit">{t('编辑消息内容')}</label>
+                <AiDraftRows input={editRef} text={session.messageEdit.content} references={session.messageEdit.inlineReferences ?? []} onOpen={openReplyNote} onRemove={inline => removeDraftRow(inline, true)} suspended={panelHidden || settingsOpen}>
                 <textarea ref={editRef} id="mewiki-ai-message-edit" value={session.messageEdit.content} maxLength={12000} rows={3}
                   onChange={event => changeMessage(event.currentTarget.value)}
                   onKeyDown={event => {
@@ -924,6 +959,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
                     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelMessageEdit(); }
                     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); if (canResend) event.currentTarget.form?.requestSubmit(); }
                   }} />
+                </AiDraftRows>
                 {editSelectionError && <p role="alert">{localizeError(editSelectionError)}</p>}
                 {editedContext.error && <p role="alert">{localizeError(editedContext.error)}</p>}
                 {session.messageEdit.inlineReferencesInvalid && <p role="alert">{t('句内引用已失效，请检查引用文字后重新选择。')} <button type="button" className="mewiki-ai-text-button" onClick={() => publish(current => ({ ...current, messageEdit: current.messageEdit ? { ...current.messageEdit, inlineReferences: [], inlineReferencesInvalid: undefined } : undefined }))}>{t('清除失效引用')}</button></p>}
@@ -1013,11 +1049,16 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
           <blockquote title={session.selection.text}>{session.selection.text}</blockquote>
         </div>}
         <label className="visually-hidden" htmlFor="mewiki-ai-task-prompt">{t('任务要求')}</label>
-        <textarea ref={promptRef} id="mewiki-ai-task-prompt" value={prompt} onFocus={revealPrompt} onChange={event => changePrompt(event.currentTarget)} disabled={mutating || clearing} maxLength={12000} rows={2} placeholder={t('向 AI 提问，或描述要完成的笔记任务…')} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={event => { composing.current = false; changePrompt(event.currentTarget); }} onKeyDown={event => {
+        <AiDraftRows input={promptRef} text={prompt} references={session.inlineReferences ?? []} onOpen={openReplyNote} onRemove={removeDraftRow} suspended={panelHidden || settingsOpen}>
+        <textarea ref={promptRef} id="mewiki-ai-task-prompt" value={prompt} onFocus={revealPrompt} onBlur={event => {
+          const input = event.currentTarget;
+          lastPromptSelection.current = { text: input.value, start: input.selectionStart, end: input.selectionEnd };
+        }} onChange={event => changePrompt(event.currentTarget)} disabled={mutating || clearing} maxLength={12000} rows={2} placeholder={t('向 AI 提问，或描述要完成的笔记任务…')} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={event => { composing.current = false; changePrompt(event.currentTarget); }} onKeyDown={event => {
           if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || composing.current) return;
           event.preventDefault();
           if (canRun) event.currentTarget.form?.requestSubmit();
         }} />
+        </AiDraftRows>
         </div>
         <div className="mewiki-ai-composer-controls">
           <AiReferencePicker state={library.notebook} open={activePanel === 'references'} initialQuery={mentionQuery} current={currentObject} libraryScope={!!session.libraryScope} selectionLocked={!!session.selection} onPinCurrent={() => { if (currentObject) pinReference(currentObject); }} onLibraryScopeChange={changeLibraryScope} disabled={mutating || clearing || !!session.messageEdit} onOpenChange={open => {

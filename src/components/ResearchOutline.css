@@ -8,7 +8,7 @@
 .research-note-outline > :where(nav) li button:hover, .research-symbol-backlinks-content li button:hover { background: var(--mewiki-ui-hover); }
 .research-note-outline > :where(nav) li button[aria-current="location"] { background: var(--mewiki-ui-selected); color: var(--mewiki-ui-accent); font-weight: 700; }
 .research-outline-number { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.research-outline-tabs { display: flex; flex: 1 1 auto; min-width: 0; height: 100%; gap: 3px; overflow-x: auto; scrollbar-width: thin; }
+.research-outline-tabs { display: flex; flex: 1 1 auto; min-width: 0; height: 100%; gap: 3px; }
 .research-outline-recipe-panel { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; }
 .research-outline-recipe-panel[hidden], .research-symbol-backlinks-content[hidden] { display: none; }
 .research-note-backlinks li button { display: flex; flex-direction: column; gap: 5px; padding: 9px 7px; }

@@ -6,12 +6,14 @@
 .research-note-block:hover > .research-block-insert > .research-block-insert-trigger,
 .research-note-insert-tail:hover > .research-block-insert > .research-block-insert-trigger,
 .research-block-insert[data-open="true"] > .research-block-insert-trigger,
+.research-block-insert[data-copied] > .research-block-insert-trigger,
 .research-block-insert-trigger:focus-visible { opacity: 1; }
 .research-block-insert-trigger:hover, .research-block-insert[data-open="true"] > .research-block-insert-trigger { background: var(--mewiki-ui-selected); color: var(--mewiki-ui-accent); }
 .research-note-insert-tail { position: relative; min-height: 38px; padding: 6px 8px; }
 .research-note-insert-tail > p { margin: 0; color: var(--mewiki-ui-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 11); line-height: 23px; }
 .research-block-insert-popover { position: fixed; inset: auto; display: flex; box-sizing: border-box; width: min(248px, calc(100vw - 24px)); max-height: min(420px, calc(100dvh - 24px)); flex-direction: column; gap: 5px; overflow: hidden; margin: 0; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 6px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); box-shadow: 0 5px 18px var(--mewiki-ui-shadow); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
 .research-block-insert-popover[data-mode="actions"] { width: min(156px, calc(100vw - 24px)); gap: 0; padding: 4px; }
+.research-block-copy-error { margin: 4px 7px; color: var(--mewiki-ui-danger); }
 .research-block-insert-popover > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .research-block-insert-popover > header > strong { color: var(--mewiki-ui-ink); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
 .research-block-insert-popover > header > button { display: grid; width: 22px; height: 22px; place-items: center; border: 0; border-radius: 4px; padding: 0; background: transparent; color: var(--mewiki-ui-secondary); cursor: pointer; }

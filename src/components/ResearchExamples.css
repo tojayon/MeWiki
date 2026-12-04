@@ -32,8 +32,8 @@
 :root .research-examples-header > .research-examples-actions > button[data-ui="icon-action"][aria-label] { --action-ink: var(--research-tabs-header-action-ink); --action-accent: var(--research-tabs-header-action-accent); --action-hover: color-mix(in srgb, var(--research-tabs-header) 90%, var(--research-tabs-header-ink) 10%); }
 .research-example-body { box-sizing: border-box; min-width: 0; min-height: 100px; padding: 12px 16px; color: var(--research-tabs-text); }
 .research-example-body > .research-markdown { padding: 0; }
-.research-example-body > .research-note-blocks { margin-left: 22px; }
-.research-example-body .research-note-block:has(> .research-block-insert) { padding-left: 4px; }
+.research-example-body > .research-note-blocks-with-controls { margin-left: 22px; }
+.research-example-body > .research-note-blocks-with-controls > .research-note-block { padding-left: 4px; }
 .research-example-body .research-note-insert-tail { padding-inline: 4px; }
 .research-example-start { display: block; width: 100%; min-height: 26px; border: 0; border-radius: 4px; padding: 0; background: transparent; color: var(--research-tabs-text); text-align: left; font: inherit; font-size: calc(var(--mewiki-document-unit, 1px) * 13); line-height: 1.7; cursor: text; }
 .research-example-empty { margin: 4px 0; color: var(--research-tabs-text); font-size: calc(var(--mewiki-document-unit, 1px) * 13); }

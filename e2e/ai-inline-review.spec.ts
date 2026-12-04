@@ -50,6 +50,44 @@ async function reload(page: Page, english = false) {
   await page.reload(); return openAi(page, english);
 }
 
+test('shows individual flow text edits before saving the suggestion', async ({ page }) => {
+  const state = fixture();
+  const note = state.notes.find(note => note.id === noteId)!;
+  const steps = [
+    { id: 'collect', title: '采集原始数据', text: '保留 **采集记录**，核对周报。' },
+    { id: 'review', title: '复核', text: '核对依据。' },
+  ];
+  const edge = { id: 'send', source: 'collect', sourcePort: 'bottom', target: 'review', targetPort: 'top', label: '提交周报' } as const;
+  note.blocks.push({ id: 'workflow', type: 'flow', title: '资料流程', steps, edges: [edge],
+    layout: [{ direction: 'rows' }, { stepId: 'collect' }, { stepId: 'review' }] });
+  const original = normalizeResearchNotebook(state);
+  const proposal = createNativeProposal(original, 'default', { action: 'block-update', noteId, blockId: 'workflow', fields: {
+    steps: [{ ...steps[0], title: '采集实时数据', text: steps[0].text.replace('周报', '月报') }, steps[1]],
+    edges: [{ ...edge, label: '归档周报' }],
+  } });
+  const { review } = await setup(page, original, [proposal]);
+  const flow = review.locator('[data-review-block-id="workflow"]');
+  const before = flow.locator('.mewiki-ai-review-before');
+  const after = flow.locator('.mewiki-ai-review-after');
+  await expect(before.locator('del')).toHaveText(['原始', '周', '提交']);
+  await expect(after.locator('ins')).toHaveText(['实时', '月', '归档']);
+  await expect(after.locator('strong').filter({ hasText: '采集记录' })).toBeVisible();
+  await expect(after.getByText('核对依据。', { exact: true })).toBeVisible();
+  await expect(flow.getByText('流程结构或设置有变更，可切换到源码差异查看。')).toHaveCount(0);
+  expect((await savedNote(page)).blocks.at(-1).steps).toEqual(steps);
+
+  await review.getByRole('button', { name: '查看源码差异', exact: true }).click();
+  await expect(after.locator('pre')).toContainText('采集实时数据');
+  await review.getByRole('button', { name: '查看渲染差异', exact: true }).click();
+  await expect(after.locator('ins')).toHaveText(['实时', '月', '归档']);
+  await item(page, proposal).getByRole('button', { name: '同意此修改', exact: true }).click();
+  await expect(review).toHaveCount(0);
+  expect((await savedNote(page)).blocks.at(-1)).toMatchObject({
+    steps: [{ ...steps[0], title: '采集实时数据', text: '保留 **采集记录**，核对月报。' }, steps[1]],
+    edges: [{ ...edge, label: '归档周报' }],
+  });
+});
+
 test('accepts and rejects at their original positions while retaining one note and the manually selected tab', async ({ page }, info) => {
   const state = fixture();
   const proposals = [createNoteProposal(state, 'default', { operation: 'replace-text', noteId, blockId: 'intro', content: '**接受的前文**。' }),

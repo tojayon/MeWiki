@@ -104,7 +104,7 @@ export function FormulaSourceSelector({ state, owner, part, onChange, onOpenForm
   </div>;
 }
 
-export function FormulaSymbolPopover({ state, owner, part, target, instanceTex, onCancel, onOpenFormula, onOpenRecipe }: {
+export function FormulaSymbolPopover({ state, owner, part, target, instanceTex, onCancel, onOpenFormula, onOpenRecipe, onEdit, onEditFormula }: {
   state: ResearchNotebookState;
   owner?: FormulaAddress;
   part: SymbolPart;
@@ -113,6 +113,8 @@ export function FormulaSymbolPopover({ state, owner, part, target, instanceTex, 
   onCancel: (restoreFocus?: boolean, nextTarget?: EventTarget | null) => void;
   onOpenFormula: (address: FormulaAddress) => void;
   onOpenRecipe?: () => void;
+  onEdit?: () => void;
+  onEditFormula?: () => void;
 }) {
   useLocale();
   const ref = useRef<HTMLDivElement>(null);
@@ -129,6 +131,8 @@ export function FormulaSymbolPopover({ state, owner, part, target, instanceTex, 
     </header>
     {entry && <><div className="research-formula-symbol-instance"><Formula tex={instanceTex ?? resolveSymbolEntry(entry, part.bindings).tex} block /></div><p className="research-formula-symbol-meaning"><ResearchMathText text={entry.meaning} /></p>
       {(entry.unit || entry.scope) && <p className="research-formula-relation-hint">{[entry.unit, entry.scope].filter(Boolean).join(" · ")}</p>}</>}
+    {onEdit && <button type="button" className="research-reference-source-action" onClick={onEdit}>{t("编辑此处引用")}</button>}
+    {onEditFormula && <button type="button" className="research-reference-source-action" onClick={onEditFormula}>{t("编辑行内公式")}</button>}
     {onOpenRecipe && owner && <VariableRecipePreview state={state} owner={owner} part={part} onOpen={onOpenRecipe} />}
     {owner ? <FormulaSourcePreview state={state} owner={owner} part={part} onOpenFormula={onOpenFormula} showHeading />
       : <><div className="research-formula-relation-heading">{t("定义与计算公式")}</div>{definitions.length ? <div className="research-inline-symbol-definitions">{definitions.map(definition => <button type="button" key={formulaSourceKey(definition.reference)} onClick={() => onOpenFormula(definition.reference)}>

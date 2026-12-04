@@ -65,7 +65,7 @@ export default function AiFloatingLauncher({ libraryId, expanded, taskStatus, di
 
   const start = (event: PointerEvent<HTMLButtonElement>) => {
     if (disabled || event.button !== 0 || !event.isPrimary || gesture.current) return;
-    event.currentTarget.focus({ preventScroll: true }); event.currentTarget.setPointerCapture(event.pointerId);
+    event.currentTarget.setPointerCapture(event.pointerId);
     suppressClick.current = false;
     gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, frame: frame.current, moved: false };
   };

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
 export interface ResearchSidebarTab<T extends string> {
   id: T;
@@ -19,7 +19,29 @@ export default function ResearchSidebarTabs<T extends string>({ tabs, selected, 
   focusGroup?: string;
   onSelect: (id: T, trigger: HTMLButtonElement) => void;
 }) {
-  return <nav className={className} role="tablist" aria-label={label} data-sidebar-focus-group={focusGroup} aria-orientation={vertical ? 'vertical' : 'horizontal'} onKeyDown={event => {
+  const tabList = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const list = tabList.current;
+    const active = list?.querySelector('[role="tab"][aria-selected="true"]');
+    if (vertical || !list || !active) return;
+    const viewport = list.getBoundingClientRect();
+    const tab = active.getBoundingClientRect();
+    if (tab.left < viewport.left) list.scrollLeft += tab.left - viewport.left;
+    else if (tab.right > viewport.right) list.scrollLeft += tab.right - viewport.right;
+  }, [selected, vertical]);
+
+  const restoreFocus = (button: HTMLButtonElement, root: Element | null, keyboard = false) => {
+    if (!focusGroup) return;
+    if (!root) return;
+    requestAnimationFrame(() => {
+      if (!keyboard && (button.getClientRects().length || document.activeElement !== document.body)) return;
+      // Right side panels have separate headers and can replace one another.
+      const replacement = [...root.querySelectorAll<HTMLButtonElement>('[data-sidebar-focus-group] [role="tab"]')]
+        .find(tab => tab.closest<HTMLElement>('[data-sidebar-focus-group]')?.dataset.sidebarFocusGroup === focusGroup && tab.getAttribute('aria-label') === button.getAttribute('aria-label') && tab.getClientRects().length);
+      replacement?.focus({ preventScroll: true });
+    });
+  };
+  return <nav ref={tabList} className={className} role="tablist" aria-label={label} data-sidebar-focus-group={focusGroup} aria-orientation={vertical ? 'vertical' : 'horizontal'} onKeyDown={event => {
     const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
     if (index < 0) return;
@@ -30,18 +52,18 @@ export default function ResearchSidebarTabs<T extends string>({ tabs, selected, 
     event.preventDefault();
     if (next === index) return;
     const button = buttons[next], root = event.currentTarget.closest('.research-notebook-layout');
-    button.focus({ preventScroll: true }); button.click();
-    // Docked AI and the outline own separate headers; keep keyboard focus across them.
-    if (focusGroup && root) requestAnimationFrame(() => {
-      const replacement = [...root.querySelectorAll<HTMLButtonElement>('[data-sidebar-focus-group] [role="tab"]')]
-        .find(tab => tab.closest<HTMLElement>('[data-sidebar-focus-group]')?.dataset.sidebarFocusGroup === focusGroup && tab.getAttribute('aria-label') === button.getAttribute('aria-label') && tab.getClientRects().length);
-      replacement?.focus({ preventScroll: true });
-    });
+    button.focus({ preventScroll: true });
+    button.click();
+    restoreFocus(button, root, true);
   }}>
     {tabs.map(tab => <button key={tab.id} id={tab.elementId} type="button" role="tab" aria-label={tab.label} title={tab.label}
       aria-selected={selected === tab.id} aria-expanded={vertical ? expanded === tab.id : undefined}
       aria-controls={tab.controls} tabIndex={selected === tab.id ? 0 : -1}
-      onClick={event => onSelect(tab.id, event.currentTarget)}>{tab.icon}</button>)}
+      onClick={event => {
+        const button = event.currentTarget;
+        if (event.detail && document.activeElement === button) restoreFocus(button, button.closest('.research-notebook-layout'));
+        onSelect(tab.id, button);
+      }}>{tab.icon}</button>)}
     {trailing}
   </nav>;
 }

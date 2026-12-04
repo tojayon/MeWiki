@@ -3,15 +3,17 @@ import { createNotebookFixture } from "../src/domain/testUtils/notebook.ts";
 import { createResearchNote } from "../src/domain/researchNotebook.ts";
 import { createSymbolEntry } from "../src/domain/researchDictionary.ts";
 import { expectEditorSource, pasteEditorMarkdown } from "./helpers/referenceEditor.ts";
+import { runNotebookAction } from "./helpers/researchNotebook.ts";
 
 const source = "前文 [旧术语名](mewiki-term:visual-term) 与 [$x_i$](mewiki-symbol:visual-symbol?x2=i)，参见 [旧笔记名](#research-note/visual-target)，[文献第 3 页](webbench-asset:" + "a".repeat(64) + "#page=3) 后文";
-async function openReferences(page: Page, text = source, activate = true) {
+async function openReferences(page: Page, text = source, activate = true, ambiguousSymbol = false) {
   const state = createNotebookFixture();
   state.terms = [
     { id: "visual-term", name: "均方误差", englishName: "Mean squared error", englishAbbreviation: "MSE", aliases: ["平方误差均值"], meaning: "误差平方的均值。" },
     { id: "visual-other", name: "绝对误差", aliases: [], meaning: "误差的绝对值。" },
   ];
   state.symbols = [createSymbolEntry({ name: "观测值", notation: "x_{[x2]}", meaning: "一次观测的数值。", category: "custom", slots: [{ key: "x2", label: "下标", defaultValue: "n", description: "样本编号" }] }, "visual-symbol")];
+  if (ambiguousSymbol) state.symbols.push(createSymbolEntry({ name: "样本均值", notation: "x_{[x2]}", meaning: "一组观测的均值。", category: "custom", slots: [{ key: "x2", label: "下标", defaultValue: "m", description: "组编号" }] }, "visual-other-symbol"));
   state.notes = [{ ...createResearchNote("渲染引用编辑"), id: "visual-owner", blocks: [{ id: "visual-body", type: "paragraph", text }, { id: "visual-table", type: "paragraph", text: "| 名称 |\n| --- |\n| 待填写 |" }] }, { ...createResearchNote("当前来源笔记"), id: "visual-target", blocks: [] }];
   state.activeNoteId = "visual-owner"; state.view = "notes"; state.open = true;
   await page.addInitScript(value => {
@@ -26,6 +28,116 @@ async function openReferences(page: Page, text = source, activate = true) {
   if (activate) await block.getByRole("textbox", { name: "笔记段落", exact: true }).click();
   return { block, editor: block.locator('[contenteditable="true"]') };
 }
+
+test("reopens a rendered inline formula and edits its scripts without touching adjacent text", async ({ page }) => {
+  const { block, editor } = await openReferences(page, "起点 $q$，另一个 $q$ 结束。", false);
+  await block.locator(".research-inline-formula").nth(1).click();
+  const dialog = page.getByRole("dialog", { name: "编辑行内公式", exact: true });
+  const tex = dialog.getByRole("textbox", { name: "LaTeX 源码" });
+  await expect(tex).toHaveValue("q");
+  await tex.fill("q_{");
+  await expect(dialog.getByRole("button", { name: "应用公式修改", exact: true })).toBeDisabled();
+  await tex.fill("q_{i+1}^{2}");
+  await tex.press("Enter");
+  await expectEditorSource(editor, "起点 $q$，另一个 $q_{i+1}^{2}$ 结束。");
+  await editor.press("Control+z");
+  await expectEditorSource(editor, "起点 $q$，另一个 $q$ 结束。");
+  await editor.locator('[data-math-source="$q$"]').last().press("F2");
+  await tex.fill("q_{k}^3");
+  await dialog.getByRole("button", { name: "应用公式修改", exact: true }).click();
+  await editor.press("Escape");
+  await page.reload();
+  await expect(block.locator("annotation").last()).toHaveText("q_{k}^3");
+});
+
+test("opens the formula editor from a matched inline variable's details", async ({ page }) => {
+  const { block, editor } = await openReferences(page, "设 $x_n$ 为观测量。", false);
+  await block.getByRole("button", { name: /查看符号.*观测值/ }).click();
+  await page.getByRole("dialog", { name: "符号含义与推导来源", exact: true }).getByRole("button", { name: "编辑行内公式", exact: true }).click();
+  const tex = page.getByRole("textbox", { name: "LaTeX 源码" });
+  await expect(tex).toHaveValue("x_n");
+  await tex.fill("x_n^2");
+  await tex.press("Enter");
+  await expectEditorSource(editor, "设 $x_n^2$ 为观测量。");
+});
+
+test("edits only the selected dictionary symbol inside a repeated inline formula", async ({ page }) => {
+  const original = "起点 $$ x_i + x_j $$，另一个 **$$ x_i + x_j $$** 结束。";
+  const updated = "起点 $$ x_i + x_j $$，另一个 **$$ x_i + x^{2}_{k+1} $$** 结束。";
+  const { block, editor } = await openReferences(page, original, false);
+  const details = page.getByRole("dialog", { name: "符号含义与推导来源", exact: true });
+  const reference = page.getByRole("dialog", { name: "编辑引用", exact: true });
+  const editSymbol = details.getByRole("button", { name: "编辑此处引用", exact: true });
+  const subscript = reference.getByRole("textbox", { name: "本次引用：右下角标 x2", exact: true });
+  const superscript = reference.getByRole("textbox", { name: "本次引用：右上角标 x1", exact: true });
+  const apply = reference.getByRole("button", { name: "应用引用修改", exact: true });
+  await block.getByRole("button", { name: /查看符号.*观测值/ }).nth(3).click();
+  await editSymbol.click();
+  await expect(subscript).toHaveValue("j");
+  await expect(superscript).toBeEmpty();
+  await subscript.fill("{");
+  await expect(apply).toBeDisabled();
+  await subscript.press("Escape");
+  await expect(reference).toBeHidden();
+  await expectEditorSource(editor, original);
+
+  await editor.getByRole("button", { name: /查看符号.*观测值/ }).nth(3).click();
+  await editSymbol.click();
+  await subscript.fill("k+1");
+  await superscript.fill("2");
+  await apply.click();
+  await expectEditorSource(editor, updated);
+  await editor.press("Control+z");
+  await expectEditorSource(editor, original);
+  await editor.press("Control+Shift+z");
+  await editor.press("Escape");
+  await page.reload();
+  await expect(block.locator("strong annotation")).toHaveText("x_i + x^{2}_{k+1}");
+});
+
+test("opens the chosen dictionary entry for an ambiguous inline symbol and respects reading mode", async ({ page }) => {
+  const { block, editor } = await openReferences(page, "值为 $x_i+x_n$。", false, true);
+  const ambiguous = block.getByRole("button", { name: "查看符号的多个含义", exact: true });
+  const chooser = page.getByRole("dialog", { name: "选择符号含义", exact: true });
+  const details = page.getByRole("dialog", { name: "符号含义与推导来源", exact: true });
+  await ambiguous.click();
+  await chooser.getByRole("option", { name: "样本均值", exact: true }).click();
+  await details.getByRole("button", { name: "编辑此处引用", exact: true }).click();
+  const reference = page.getByRole("dialog", { name: "编辑引用", exact: true });
+  await expect(reference.getByText("样本均值", { exact: true })).toBeVisible();
+  await expect(reference.getByRole("textbox", { name: "本次引用：右下角标 x2", exact: true })).toHaveValue("i");
+  await reference.getByRole("button", { name: "取消", exact: true }).click();
+  await expectEditorSource(editor, "值为 $x_i+x_n$。");
+  await runNotebookAction(page.getByTestId("research-notebook"), "切换为只读模式");
+  await ambiguous.click();
+  await chooser.getByRole("option", { name: "样本均值", exact: true }).click();
+  await expect(details).toBeVisible();
+  await expect(details.getByRole("button", { name: "编辑此处引用", exact: true })).toHaveCount(0);
+});
+
+test("opens the inserted symbol settings and can edit full TeX for this occurrence", async ({ page }) => {
+  const { block, editor } = await openReferences(page, "设");
+  await editor.press("Control+End");
+  await page.keyboard.insertText(" ￥");
+  const picker = page.getByRole("dialog", { name: "插入词典符号", exact: true });
+  await picker.getByRole("option", { name: "观测值", exact: true }).first().click();
+  await editor.press("Escape");
+
+  await block.locator(".research-dictionary-symbol-reference").click();
+  const details = page.getByRole("dialog", { name: "符号含义与推导来源", exact: true });
+  await details.getByRole("button", { name: "编辑此处引用", exact: true }).click();
+  const reference = page.getByRole("dialog", { name: "编辑引用", exact: true });
+  await reference.getByRole("textbox", { name: "本次引用：右下角标 x2", exact: true }).fill("j");
+  await reference.getByRole("button", { name: "应用引用修改", exact: true }).click();
+  await expect(editor.locator('[data-reference-kind="symbol"] annotation')).toHaveText("x_{j}");
+  await editor.locator('[data-reference-kind="symbol"]').press("F2");
+  await reference.getByRole("button", { name: "转为行内公式", exact: true }).click();
+  const tex = page.getByRole("textbox", { name: "LaTeX 源码" });
+  await expect(tex).toHaveValue("x_{j}");
+  await tex.fill("x_{j}^{2}");
+  await tex.press("Enter");
+  await expectEditorSource(editor, "设 $x_{j}^{2}$");
+});
 
 const endingReferences = [
   ["note", "[来源笔记](#research-note/visual-target)"],

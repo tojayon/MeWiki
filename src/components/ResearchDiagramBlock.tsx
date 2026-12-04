@@ -1,13 +1,14 @@
 import { useLocale } from "../i18n/react.ts";
 import { t, localizeError } from "../i18n/locale.ts";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { ArrowUpRight, Braces, Circle, Download, Maximize2, Minus, Pencil, Redo2, Settings2, Square, Type, Undo2 } from "lucide-react";
-import { DRAWING_HEIGHT, DRAWING_WIDTH, MAX_DIAGRAM_CODE, MAX_DRAWING_STROKES, MAX_STROKE_POINTS, drawingSvg, mermaidSourceError, normalizeDiagramBlock, researchDiagramTemplates, type ResearchDiagramBlock as DiagramBlock, type ResearchDrawingPoint, type ResearchDrawingStroke, type ResearchDrawingTool } from "../domain/researchDiagram.ts";
+import { ArrowUpRight, Braces, Check, Circle, Download, Maximize2, Minus, Pencil, Redo2, Settings2, Square, Type, Undo2, Workflow } from "lucide-react";
+import { DRAWING_HEIGHT, DRAWING_WIDTH, MAX_DIAGRAM_CODE, MAX_DRAWING_STROKES, MAX_STROKE_POINTS, drawingSvg, mermaidSourceError, normalizeDiagramBlock, type ResearchDiagramBlock as DiagramBlock, type ResearchDrawingPoint, type ResearchDrawingStroke, type ResearchDrawingTool } from "../domain/researchDiagram.ts";
 import { useResearchContentLibrary } from "../state/ResearchContentLibraryContext.ts";
 import { useResolvedAppearance } from '../state/appearance.ts';
 import { renderMermaidDiagram } from '../styles/mermaidAppearance.ts';
 import { fitDiagramSvgViewport, sanitizeDiagramSvg } from "./researchDiagramSvg.ts";
 import ResearchDiagramViewer from "./ResearchDiagramViewer.tsx";
+import { useFormulaPopover } from "./useFormulaPopover.ts";
 import "./ResearchDiagramBlock.css";
 
 const message = (cause: unknown) => cause instanceof Error ? cause.message : String(cause);
@@ -35,12 +36,51 @@ const tools = [
   { kind: "rect", label: "矩形", icon: Square }, { kind: "ellipse", label: "椭圆", icon: Circle }, { kind: "text", label: "文字", icon: Type },
 ] as const;
 
+const diagramModes = [
+  { mode: "mermaid", label: "流程图", icon: Workflow },
+  { mode: "drawing", label: "草图", icon: Pencil },
+] as const;
+
+function DiagramModeMenu({ id, mode, trigger, onClose, onSelect }: {
+  id: string;
+  mode: DiagramBlock["mode"];
+  trigger: HTMLButtonElement;
+  onClose: (restoreFocus?: boolean) => void;
+  onSelect: (mode: DiagramBlock["mode"]) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef(trigger);
+  useFormulaPopover({ ref, triggerRef, getAnchor: () => trigger.getBoundingClientRect(), onCancel: onClose });
+  useLayoutEffect(() => {
+    ref.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
+  }, []);
+  return <div ref={ref} id={id} popover="manual" className="research-diagram-mode-menu" role="menu" aria-label={t("绘图类型")}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger) onClose(); }}
+    onKeyDown={event => {
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const items = [...event.currentTarget.querySelectorAll("button")];
+      const index = items.indexOf(document.activeElement as HTMLButtonElement);
+      const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+        : (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+      items[next]?.focus({ preventScroll: true });
+    }}>
+    {diagramModes.map(item => <button key={item.mode} type="button" role="menuitemradio" tabIndex={-1} aria-checked={item.mode === mode}
+      onClick={() => { onClose(true); if (item.mode !== mode) onSelect(item.mode); }}>
+      <item.icon size={15} aria-hidden="true" />{t(item.label)}
+      {item.mode === mode && <Check className="research-diagram-mode-check" size={14} aria-hidden="true" />}
+    </button>)}
+  </div>;
+}
+
 export default function ResearchDiagramBlock({ block, readOnly = false, onPatch }: { block: DiagramBlock; readOnly?: boolean; onPatch: (patch: Partial<DiagramBlock>) => void }) {
   useLocale();
   const appearance = useResolvedAppearance();
   const library = useResearchContentLibrary();
   const canEdit = !readOnly && !library.busy && library.status !== "loading";
   const [settings, setSettings] = useState(false);
+  const [modeTrigger, setModeTrigger] = useState<HTMLButtonElement | null>(null);
+  const modeMenuId = useId();
   const [sourceOpen, setSourceOpen] = useState(true);
   const [preview, setPreview] = useState<{ key: string; svg?: string; error?: string }>();
   const [tool, setTool] = useState<ResearchDrawingTool>("pen");
@@ -66,7 +106,7 @@ export default function ResearchDiagramBlock({ block, readOnly = false, onPatch 
   if (observedPreviewContext !== previewContextKey) { setObservedPreviewContext(previewContextKey); setExpanded(undefined); }
   const contextKey = JSON.stringify([block.id, block.mode, canEdit, library.directory]);
   const [observedContext, setObservedContext] = useState(contextKey);
-  if (observedContext !== contextKey) { setObservedContext(contextKey); setDraft(undefined); setTextEntry(undefined); }
+  if (observedContext !== contextKey) { setObservedContext(contextKey); setDraft(undefined); setTextEntry(undefined); setModeTrigger(null); }
   const redo = history.key === historyKey ? history.redo : [];
   useLayoutEffect(() => { latest.current = { block, canEdit, onPatch }; }, [block, canEdit, onPatch]);
   useLayoutEffect(() => {
@@ -170,13 +210,24 @@ export default function ResearchDiagramBlock({ block, readOnly = false, onPatch 
     if (svg) setExpanded(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
   };
   const changeMode = (mode: DiagramBlock["mode"]) => { drawing.current = undefined; setDraft(undefined); setTextEntry(undefined); onPatch({ mode }); };
+  const closeModeMenu = (restoreFocus = false) => {
+    if (restoreFocus) modeTrigger?.focus({ preventScroll: true });
+    setModeTrigger(null);
+  };
+  const currentMode = block.mode === "drawing" ? diagramModes[1] : diagramModes[0];
   return <div className="research-diagram-block" data-diagram-mode={block.mode} onKeyDown={event => { if (expanded && event.key === "Escape") event.stopPropagation(); }}>
     <div className="research-diagram-toolbar" role="toolbar" aria-label={t("绘图工具")}>
-      {canEdit ? <div className="research-diagram-mode">
-        <button type="button" aria-label={t("流程图模式")} title={t("通过 Mermaid 源码编辑流程、时序和结构图")} aria-pressed={block.mode === "mermaid"} onClick={() => changeMode("mermaid")}><Braces size={14} />{t("流程图")}</button>
-        <button type="button" aria-label={t("手绘模式")} title={t("自由绘制、图形与文字；两种模式分别保留内容")} aria-pressed={block.mode === "drawing"} onClick={() => changeMode("drawing")}><Pencil size={14} />{t("草图")}</button>
-      </div> : <strong>{block.title || (block.mode === "drawing" ? t("草图") : t("流程图"))}</strong>}
+      {!canEdit && <strong>{block.title || t(currentMode.label)}</strong>}
       <span className="research-diagram-toolbar-space" />
+      {canEdit && <>
+        <button type="button" data-ui="icon-action" aria-label={t("绘图类型")} title={`${t("绘图类型")} · ${t(currentMode.label)}`}
+          aria-haspopup="menu" aria-expanded={!!modeTrigger} aria-controls={modeTrigger ? modeMenuId : undefined}
+          onClick={event => modeTrigger ? closeModeMenu() : setModeTrigger(event.currentTarget)}
+          onKeyDown={event => { if (event.key === "ArrowDown") { event.preventDefault(); setModeTrigger(event.currentTarget); } }}>
+          <currentMode.icon size={15} aria-hidden="true" />
+        </button>
+        {modeTrigger && <DiagramModeMenu id={modeMenuId} mode={block.mode} trigger={modeTrigger} onClose={closeModeMenu} onSelect={changeMode} />}
+      </>}
       {canEdit && block.mode === "mermaid" && <button type="button" data-ui="icon-action" aria-label={sourceOpen ? t("收起流程图源码") : t("编辑流程图源码")} title={t("显示或收起源码")} aria-expanded={sourceOpen} onClick={() => setSourceOpen(value => !value)}><Braces size={15} /></button>}
       <button type="button" data-ui="icon-action" aria-label={block.mode === "drawing" ? t("放大草图") : t("放大流程图")} title={t("放大预览")} aria-haspopup="dialog" disabled={!canPreview} onClick={openPreview}><Maximize2 size={15} /></button>
       <button type="button" data-ui="icon-action" aria-label={t("导出绘图 SVG")} title={t("导出可缩放的矢量图")} disabled={block.mode === "mermaid" && (!visiblePreview?.svg || Boolean(sourceError))} onClick={exportSvg}><Download size={15} /></button>
@@ -185,10 +236,9 @@ export default function ResearchDiagramBlock({ block, readOnly = false, onPatch 
     {settings && canEdit && <label className="research-diagram-title">{t("图名")}<input aria-label={t("绘图名称")} maxLength={500} value={block.title ?? ""} onChange={event => onPatch({ title: event.target.value })} /></label>}
     {block.mode === "mermaid" ? <>
       {canEdit && sourceOpen && <div className="research-diagram-source">
-        <div className="research-diagram-templates"><select aria-label={t("流程图模板")} title={t("选择模板替换当前源码")} value="" onChange={event => { const key = event.target.value as keyof typeof researchDiagramTemplates; if (researchDiagramTemplates[key]) onPatch({ code: researchDiagramTemplates[key].code }); }}><option value="" disabled>{t("选择模板…")}</option>{Object.entries(researchDiagramTemplates).map(([key, template]) => <option key={key} value={key}>{t(template.label)}</option>)}</select></div>
         <textarea aria-label={t("流程图源码")} spellCheck={false} maxLength={MAX_DIAGRAM_CODE} rows={6} value={block.code} placeholder={t("flowchart LR&#10;  A[开始] --> B[完成]")} onChange={event => onPatch({ code: event.target.value })} />
       </div>}
-      {(sourceError || visiblePreview?.error) ? <pre className="research-diagram-error" role="alert">{sourceError || visiblePreview?.error}</pre> : visiblePreview?.svg ? <button ref={previewRef} type="button" data-ui="diagram-preview" className="research-diagram-preview" aria-label={t("查看流程图预览")} title={t("放大预览")} aria-haspopup="dialog" onClick={openPreview} dangerouslySetInnerHTML={{ __html: visiblePreview.svg }} /> : <div className="research-diagram-placeholder" role="status">{block.code.trim() ? t("正在生成图形…") : t("填写源码或选择模板")}</div>}
+      {(sourceError || visiblePreview?.error) ? <pre className="research-diagram-error" role="alert">{sourceError || visiblePreview?.error}</pre> : visiblePreview?.svg ? <button ref={previewRef} type="button" data-ui="diagram-preview" className="research-diagram-preview" aria-label={t("查看流程图预览")} title={t("放大预览")} aria-haspopup="dialog" onClick={openPreview} dangerouslySetInnerHTML={{ __html: visiblePreview.svg }} /> : <div className="research-diagram-placeholder" role="status">{block.code.trim() ? t("正在生成图形…") : t("输入 Mermaid 源码")}</div>}
     </> : <>
       {canEdit && <div className="research-drawing-tools" role="toolbar" aria-label={t("草图工具")}>
         {tools.map(item => <button type="button" key={item.kind} data-ui="icon-action" aria-label={t`草图${item.label}`} title={t(item.label)} aria-pressed={tool === item.kind} onClick={() => { setTool(item.kind); setTextEntry(undefined); }}><item.icon size={15} /></button>)}

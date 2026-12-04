@@ -176,7 +176,6 @@
 .mewiki-ai-floating-panel[data-placement=right] .mewiki-ai-history { padding-inline-end: 6px; }
 
 :is(
-  .research-outline-tabs,
   .research-dictionary-sidebar .research-symbol-entry-formula,
   .research-symbol-backlink-result,
   .research-outline-recipe-panel :is(.recipe-variable-math, .recipe-equation > div),
@@ -186,7 +185,7 @@
   scrollbar-color: var(--mewiki-ui-scrollbar) transparent;
 }
 
-:is(.research-outline-tabs, .research-symbol-backlink-result) { overflow-y: hidden; }
+.research-symbol-backlink-result { overflow-y: hidden; }
 :is(.research-dictionary-sidebar .research-symbol-entry-formula, .research-symbol-backlink-result) { padding-block-end: 5px; }
 
 :is(.research-notebook-sidebar, .research-dictionary-sidebar) .research-classified-list .research-note-tree {

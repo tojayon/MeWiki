@@ -6,6 +6,9 @@ import { createAiDraft } from './drafts.ts';
 import { applyAiProposal, undoAiChange } from './proposals.ts';
 import { createAiSession, readAiSession } from './session.ts';
 import { beginAiChatTask, retryAiChatTask } from './chatActions.ts';
+import { aiBlockReference, resolveAiReference } from './references.ts';
+import { insertAiInlineReference } from './inlineReferences.ts';
+import { resolveAiComposerContext } from './composerContext.ts';
 
 function fixture() {
   const state = createNotebookFixture(), note = state.notes.find(note => note.id === 'fixture-definition')!;
@@ -21,6 +24,30 @@ function fixture() {
 }
 
 describe('AI block menu references', () => {
+  it('keeps distinct row identities across notes and restricts both completed and streamed edits', () => {
+    const { state, note } = fixture();
+    const other = state.notes.find(item => item.id === 'fixture-summary')!;
+    const first = aiBlockReference(note.id, 'text'), second = aiBlockReference(other.id, other.blocks[0].id);
+    const a = insertAiInlineReference('请根据', [], resolveAiReference(state, first)!, 3, 3);
+    const taskText = a.text + ' 修改';
+    const b = insertAiInlineReference(taskText, a.references, resolveAiReference(state, second)!, taskText.length, taskText.length);
+    const draft = { ...createAiSession('a'), draft: b.text, inlineReferences: b.references };
+    const context = resolveAiComposerContext(state, draft);
+    expect(context.noteIds).toEqual([note.id, other.id]);
+    const provider = { id: 'provider', name: 'Test', baseUrl: 'http://127.0.0.1:9999', protocol: 'openai-chat' as const, model: 'model', hasApiKey: false };
+    const task = beginAiChatTask(draft, provider, 'model', b.text, [], state, { ...context, guidance: { instructions: '', skills: [] } });
+    const restored = readAiSession('a', { getItem: () => JSON.stringify({ ...task.session, status: 'error' }) });
+    expect(retryAiChatTask(restored, [provider], state).inlineReferences).toEqual(b.references);
+    expect(() => createAiToolContext(state, 'a', [note.id], undefined, [], task.support)).toThrow(/资料范围/);
+    const ctx = createAiToolContext(state, 'a', task.noteIds, undefined, [], task.support);
+    executeAiTool(ctx, 'read_block', { noteId: other.id, blockId: other.blocks[0].id });
+    executeAiTool(ctx, 'read_block', { noteId: note.id, blockId: 'formula' });
+    const forbidden = { action: 'block-update', noteId: note.id, blockId: 'formula', fields: { tex: 'x = 9' } };
+    expect(createAiDraft(ctx, { name: 'propose_edit', arguments: JSON.stringify(forbidden) }, 'forbidden')).toBeNull();
+    expect(() => executeAiTool(ctx, 'propose_edit', forbidden)).toThrow(/已引用的内容行/);
+    executeAiTool(ctx, 'propose_edit', { action: 'block-update', noteId: other.id, blockId: other.blocks[0].id, fields: { text: '按来源更新。' } });
+    expect(ctx.proposals).toHaveLength(1);
+  });
   it('attaches the whole actual block without selecting text and preserves its baseline across session restore', () => {
     const { state, note } = fixture();
     const selection = createAiBlockSelection(state, 'a', note.id, 'text');

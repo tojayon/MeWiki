@@ -1,5 +1,6 @@
 .mewiki-ai-native-review { min-width: 0; }
 .mewiki-ai-native-review > h1 { margin: 0 0 28px; font-size: calc(var(--mewiki-document-unit, 1px) * 25); line-height: 1.5; }
+.mewiki-ai-review-flow-settings { margin: 0 0 8px; color: var(--mewiki-ui-secondary); font-size: .85em; }
 .mewiki-ai-native-review .mewiki-ai-review-term-field { min-width: 0; }
 .mewiki-ai-native-review .mewiki-ai-review-term-field + .mewiki-ai-review-blocks { margin-top: 24px; }
 .mewiki-ai-native-review :is(dl, dd, ul) { min-width: 0; }

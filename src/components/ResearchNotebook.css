@@ -376,6 +376,9 @@
   overflow: auto;
   padding: 8px clamp(18px, 4vw, 58px) 36px;
 }
+.research-notebook-editor[data-reading-pane-id="primary"] :is(.research-note-scroll, .research-theory-drawer-content) {
+  scrollbar-gutter: stable;
+}
 .research-note-title {
   width: 100%;
   height: 28px;
@@ -569,28 +572,23 @@
   min-width: 0;
   flex-direction: column;
   gap: 5px;
-  margin-left: 27px;
 }
-/* Reading and static output have no insertion handles to reserve space for. */
-.research-note-blocks:not(:has(> .research-note-block > .research-block-insert, > .research-note-insert-tail > .research-block-insert)) {
-  margin-left: 0;
-}
+/* Live notes reserve the same action gutters across modes. */
+.research-note-blocks-with-controls { margin-left: 27px; }
 .research-note-block {
   position: relative;
   min-width: 0;
   border-radius: 4px;
   padding: 5px 8px;
 }
-.research-note-block:has(> .research-block-insert) {
+.research-note-blocks-with-controls > .research-note-block {
   padding-right: 28px;
 }
 .research-note-block.is-formula {
   min-height: 88px;
 }
-.research-note-block.is-formula:has(> .research-block-insert) {
+.research-note-blocks-with-controls > .research-note-block.is-formula {
   padding-right: 40px;
-}
-.research-note-block.is-formula:has(> .research-remove-block) {
   min-height: 115px;
 }
 .research-note-block:focus-within {
@@ -881,10 +879,16 @@
   min-width: 0;
   padding: 0 4px;
 }
+:is(.research-notebook-mode-tabs, .research-outline-tabs):not(.research-sidebar-ribbon) {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--mewiki-ui-scrollbar) transparent;
+}
 :is(.research-notebook-mode-tabs, .research-outline-tabs, .research-sidebar-ribbon) > button[role=tab] {
   display: inline-flex;
   box-sizing: border-box;
-  flex: 1 1 0;
+  flex: 0 0 36px;
   align-self: center;
   align-items: center;
   justify-content: center;
@@ -916,6 +920,7 @@
   width: 8px;
   cursor: col-resize;
   touch-action: none;
+  user-select: none;
   outline: none;
 }
 .research-notebook-divider:not(.is-right)::after,
@@ -2477,11 +2482,6 @@
   }
   :root .research-notebook-sidebar-toggle[data-ui="icon-action"][aria-label] {
     --action-size: 24px;
-  }
-  .research-notebook-mode-tabs button {
-    flex: 1 1 0;
-    padding-inline: 0;
-    font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
   }
   .research-notebook-toolbar {
     gap: 4px;

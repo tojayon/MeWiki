@@ -6,7 +6,7 @@ import ResearchRichBlock from "./ResearchRichBlock.tsx";
 import { isResearchRichBlock } from "../domain/researchRichContent.ts";
 import { ArrowLeft, ArrowRight, Plus, RotateCcw, Settings2, Trash2, X } from "lucide-react";
 import { useDeleteConfirmation } from "./useDeleteConfirmation.ts";
-import { createExampleTab, defaultTabsAppearance, normalizeTabsAppearance, researchTabsPresets, researchTabsTitle, type ResearchExampleTab, type ResearchExamplesBlock, type ResearchTabsAppearance, type ResearchTabsLabelPosition } from "../domain/researchExamples.ts";
+import { createExampleTab, defaultTabsAppearance, normalizeTabsAppearance, researchExampleTabStorageKey, researchTabsPresets, researchTabsTitle, type ResearchExampleTab, type ResearchExamplesBlock, type ResearchTabsAppearance, type ResearchTabsLabelPosition } from "../domain/researchExamples.ts";
 import { normalizeCalloutColor } from "../domain/researchCallout.ts";
 import { renderedFormulaTex, type ResearchNotebookBlock } from "../domain/researchNotebook.ts";
 import type { ResearchSymbolEntry } from "../domain/researchDictionary.ts";
@@ -171,7 +171,7 @@ export default function ResearchExamples({ block, readOnly, onPatch, renderBlock
   } as CSSProperties;
   const ref = useRef<HTMLDivElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
-  const storageKey = `mewiki:research-example-tab:${block.id}`;
+  const storageKey = researchExampleTabStorageKey(block.id);
   const [selectedId, setSelectedId] = useState(() => {
     try { return localStorage.getItem(storageKey); } catch { return null; }
   });

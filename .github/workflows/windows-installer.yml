@@ -1,0 +1,68 @@
+name: Windows installer
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+
+permissions:
+  contents: read
+
+jobs:
+  detect-version:
+    if: github.repository == 'tojayon/MeWiki' && github.event.before != '0000000000000000000000000000000000000000'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.compare.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare product versions
+        id: compare
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          git cat-file -e "$BEFORE^{commit}" || git fetch --no-tags origin "$BEFORE"
+          node --input-type=module <<'NODE'
+          import { execFileSync } from 'node:child_process';
+          import { appendFileSync, readFileSync } from 'node:fs';
+
+          const previous = JSON.parse(execFileSync('git', ['show', `${process.env.BEFORE}:package.json`], { encoding: 'utf8' })).version;
+          const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+          if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(version)) {
+            throw new Error('package.json must contain a valid product version.');
+          }
+          if (version !== previous) {
+            appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);
+          } else {
+            console.log(`Product version remains ${version}. Skipping the installer build.`);
+          }
+          NODE
+
+  build-windows:
+    needs: detect-version
+    if: needs.detect-version.outputs.version != ''
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24.13.0
+          cache: npm
+      - run: rustup target add x86_64-pc-windows-msvc
+      - run: npm ci --no-audit --no-fund
+      - run: npm run desktop:build
+      - name: Upload the Windows x64 installer
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: MeWiki-${{ needs.detect-version.outputs.version }}-windows-x64
+          path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/MeWiki_${{ needs.detect-version.outputs.version }}_x64-setup.exe
+          if-no-files-found: error
+          compression-level: 0

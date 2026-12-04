@@ -20,7 +20,7 @@ export interface AiReferencePickerProps {
   disabled?: boolean;
 }
 
-const icons = { module: Layers, note: FileText, symbol: Sigma, term: BookOpen, map: Network };
+const icons = { module: Layers, note: FileText, symbol: Sigma, term: BookOpen, map: Network, block: FileText };
 
 /** Object references and explicit library authorization share one entry; modules remain metadata. */
 export default function AiReferencePicker({ state, open, onOpenChange, onSelect, current, libraryScope, selectionLocked, onPinCurrent, onLibraryScopeChange, initialQuery = '', disabled = false }: AiReferencePickerProps) {
@@ -63,7 +63,7 @@ function AiReferenceOptions({ state, id, initialQuery, disabled, onSelect, onClo
   const [query, setQuery] = useState(initialQuery), [active, setActive] = useState(0);
   const needle = query.normalize('NFKC').toLocaleLowerCase().trim();
   const matches = (words: string[]) => !needle || words.some(word => word.toLocaleLowerCase().includes(needle));
-  const currentLabels = { note: t('当前笔记'), symbol: t('当前符号'), term: t('当前术语'), map: t('当前地图'), module: t('当前页面') };
+  const currentLabels = { note: t('当前笔记'), symbol: t('当前符号'), term: t('当前术语'), map: t('当前地图'), module: t('当前页面'), block: t('内容块') };
   const results = [
     ...(current && matches([t('当前页面'), currentLabels[current.kind], 'current page', '当前页面', '当前笔记', '当前符号', '当前术语', '当前地图']) ? [{ key: 'current', label: currentLabels[current.kind], detail: current.label, icon: icons[current.kind], blocked: selectionLocked, choose: onPinCurrent }] : []),
     ...(matches([t('整库检索'), '整库检索', '当前资料库', '资料库', '整个资料库', 'library', 'search library']) ? [{ key: 'library', label: t('整库检索'), detail: selectionLocked ? t('选区任务仅处理引用区域') : t('当前资料库，不含使用手册'), icon: LibraryBig, blocked: selectionLocked, choose: () => onLibraryScopeChange(!libraryScope) }] : []),

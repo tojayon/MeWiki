@@ -6,7 +6,7 @@ import { Formula } from "./Formula.tsx";
 import ResearchClassifiedList from './ResearchClassifiedList.tsx';
 import { researchSymbolChoice } from './researchChoices.ts';
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
-import { InlineSymbolDetailsContext } from "./ResearchInlineSymbolContext.ts";
+import { EditInlineSymbolContext, InlineSymbolDetailsContext, type InlineSymbolEdit } from "./ResearchInlineSymbolContext.ts";
 import { FormulaSymbolPopover } from "./ResearchFormulaRelations.tsx";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
 import { findInlineResearchSymbols, type InlineResearchSymbol } from "../domain/researchInlineSymbols.ts";
@@ -33,13 +33,17 @@ function SymbolChoices({ match, target, onChoose, onCancel }: {
   </div>;
 }
 
-export default function ResearchInlineFormula({ tex }: { tex: string }) {
+export default function ResearchInlineFormula({ tex, markdownInline, onEdit, popoverHost }: {
+  tex: string; markdownInline?: boolean; onEdit?: (symbol?: InlineSymbolEdit) => void; popoverHost?: HTMLElement | null;
+}) {
   useLocale();
   const context = useContext(ResearchNoteLinkContext);
+  const requestEdit = useContext(EditInlineSymbolContext);
   const enabled = useContext(InlineSymbolDetailsContext);
   const symbols = context?.symbols;
   const matches = useMemo(() => enabled && symbols ? findInlineResearchSymbols(tex, symbols) : [], [tex, symbols, enabled]);
   const root = useRef<HTMLSpanElement>(null);
+
   const [boxes, setBoxes] = useState<HitBox[]>([]);
   const [inspection, setInspection] = useState<{ match: InlineResearchSymbol; target: HTMLElement; sourceNoteId?: string; entry?: ResearchSymbolEntry } | null>(null);
   useLayoutEffect(() => {
@@ -77,7 +81,14 @@ export default function ResearchInlineFormula({ tex }: { tex: string }) {
   const close = (restore = false) => { if (restore) current?.target.focus({ preventScroll: true }); setInspection(null); };
   const entry = current?.entry && context?.symbols.find(entry => entry.id === current.entry!.id);
   const state = context?.state;
-  return <span ref={root} className="research-inline-formula">
+  const bindings = current && entry ? current.match.bindingsByEntryId?.[entry.id] ?? current.match.bindings : {};
+  const canEdit = !!onEdit || !!(markdownInline && requestEdit);
+  const edit = (symbol?: InlineSymbolEdit) => {
+    close();
+    if (onEdit) onEdit(symbol);
+    else if (root.current) requestEdit?.(root.current, symbol);
+  };
+  return <span ref={root} className="research-inline-formula" data-inline-math-tex={markdownInline ? tex : undefined}>
     <Formula tex={tex} />
     {matches.length > 0 && boxes.map(box => {
       const match = matches[box.index];
@@ -93,9 +104,11 @@ export default function ResearchInlineFormula({ tex }: { tex: string }) {
         }} onKeyDown={event => event.stopPropagation()} />;
     })}
     {current && state && createPortal(<InlineSymbolDetailsContext.Provider value={false}>
-      {entry ? <FormulaSymbolPopover key={entry.id} state={state} part={{ type: "symbol", entryId: entry.id, bindings: current.match.bindingsByEntryId?.[entry.id] ?? current.match.bindings }} instanceTex={tex.slice(current.match.start, current.match.end)} target={current.target} onCancel={close}
+      {entry ? <FormulaSymbolPopover key={entry.id} state={state} part={{ type: "symbol", entryId: entry.id, bindings }} instanceTex={tex.slice(current.match.start, current.match.end)} target={current.target} onCancel={close}
+        onEdit={canEdit ? () => edit({ entryId: entry.id, start: current.match.start, end: current.match.end, bindings }) : undefined}
+        onEditFormula={canEdit ? () => edit() : undefined}
         onOpenFormula={address => { const target = current.target; close(); context.openNote(address.noteId, address.formulaId, target); }} />
         : <SymbolChoices match={current.match} target={current.target} onCancel={close} onChoose={entry => setInspection({ ...current, entry })} />}
-    </InlineSymbolDetailsContext.Provider>, current.target.closest("dialog") ?? document.body)}
+    </InlineSymbolDetailsContext.Provider>, popoverHost ?? current.target.closest("dialog") ?? document.body)}
   </span>;
 }

@@ -88,10 +88,11 @@ export function insertAiInlineReference(text: string, refs: AiInlineReference[],
   const restored = restoreAiInlineReferences(refs, text), target = restoreAiReferences([reference]);
   if (!restored || !target?.length || typeof reference.label !== 'string' || !reference.label.trim()) throw new Error(formatError);
   const token = `@${reference.label.trim()}`;
+  const leading = reference.kind === 'block' && /[\p{Letter}\p{Number}_]$/u.test(text.slice(0, start)) ? ' ' : '';
   const separator = /^[\p{Letter}\p{Number}_]/u.test(text.slice(end)) ? ' ' : '';
-  const inserted = token + separator, nextText = text.slice(0, start) + inserted + text.slice(end);
+  const inserted = leading + token + separator, nextText = text.slice(0, start) + inserted + text.slice(end);
   if (nextText.length > AI_INLINE_REFERENCE_PROMPT_MAX) throw new Error('任务要求最多 12000 字符，请缩短后发送。');
-  const references = [...editRanges(restored, start, end, inserted.length), { start, end: start + token.length, text: token, reference: target[0] }].sort((a, b) => a.start - b.start);
+  const references = [...editRanges(restored, start, end, inserted.length), { start: start + leading.length, end: start + leading.length + token.length, text: token, reference: target[0] }].sort((a, b) => a.start - b.start);
   if (references.length > AI_INLINE_REFERENCES_MAX) throw new Error('一次最多添加 24 处句内引用。');
   if (uniqueObjects(references) > AI_INLINE_REFERENCE_OBJECTS_MAX) throw new Error('一次最多引用 12 个对象。');
   return { text: nextText, references, caret: start + inserted.length };
