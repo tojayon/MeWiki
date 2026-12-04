@@ -46,6 +46,60 @@ export function AiRowReference({ inline, onOpen, onRemove, suspended }: {
   </>;
 }
 
+function bindRowSelection(field: HTMLTextAreaElement, rows: readonly AiInlineReference[]) {
+  let composing = false;
+  const startComposition = () => { composing = true; };
+  const normalize = () => {
+    if (composing) return;
+    const { selectionStart: start, selectionEnd: end, selectionDirection: direction } = field;
+    const first = rows.find(row => row.start < start && start < row.end);
+    if (start === end) {
+      if (first) {
+        const boundary = start - first.start < first.end - start ? first.start : first.end;
+        field.setSelectionRange(boundary, boundary);
+      }
+      return;
+    }
+    const last = rows.find(row => row.start < end && end < row.end);
+    if (first || last) field.setSelectionRange(first?.start ?? start, last?.end ?? end, direction);
+  };
+  const finishComposition = () => { composing = false; normalize(); };
+  const keydown = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || composing) return;
+    const { selectionStart: start, selectionEnd: end, selectionDirection: direction } = field;
+    const deleting = event.key === 'Backspace' || event.key === 'Delete';
+    const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
+    if (!deleting && (!horizontal || event.altKey || event.metaKey)) return;
+    if (start !== end && (deleting || !event.shiftKey)) { normalize(); return; }
+    const forward = event.key === 'ArrowRight' || event.key === 'Delete';
+    const head = direction === 'backward' ? start : end;
+    const row = rows.find(({ start, end }) => forward ? start <= head && head < end : start < head && head <= end);
+    if (!row) return;
+    if (deleting) {
+      // Let the browser delete this selection in its native editing transaction.
+      field.setSelectionRange(row.start, row.end);
+      return;
+    }
+    event.preventDefault();
+    const boundary = forward ? row.end : row.start;
+    if (!event.shiftKey) field.setSelectionRange(boundary, boundary);
+    else {
+      const anchor = direction === 'backward' ? end : start;
+      field.setSelectionRange(Math.min(anchor, boundary), Math.max(anchor, boundary), boundary < anchor ? 'backward' : 'forward');
+    }
+  };
+  field.addEventListener('keydown', keydown);
+  field.addEventListener('selectionchange', normalize);
+  field.addEventListener('compositionstart', startComposition);
+  field.addEventListener('compositionend', finishComposition);
+  return () => {
+    field.removeEventListener('keydown', keydown);
+    field.removeEventListener('selectionchange', normalize);
+    field.removeEventListener('compositionstart', startComposition);
+    field.removeEventListener('compositionend', finishComposition);
+  };
+}
+
 export function AiDraftRows({ input, text, references, children, onOpen, onRemove, suspended }: {
   input: RefObject<HTMLTextAreaElement | null>; text: string; references: readonly AiInlineReference[]; children: ReactNode;
   onOpen: (noteId: string, blockId?: string, source?: HTMLElement) => void; onRemove: (inline: AiInlineReference) => void; suspended?: boolean;
@@ -53,6 +107,10 @@ export function AiDraftRows({ input, text, references, children, onOpen, onRemov
   const mirror = useRef<HTMLDivElement>(null);
   const rows = references.filter(ref => ref.reference.kind === 'block');
   const show = rows.length > 0;
+  useLayoutEffect(() => {
+    const field = input.current, atomic = references.filter(ref => ref.reference.kind === 'block');
+    if (field && atomic.length) return bindRowSelection(field, atomic);
+  }, [input, references]);
   useLayoutEffect(() => {
     const field = input.current, layer = mirror.current;
     if (!field || !layer) return;

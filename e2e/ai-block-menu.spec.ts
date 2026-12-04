@@ -123,6 +123,45 @@ test('inserts two clickable row references into one sentence and retains them af
   await expect(ai.getByRole('dialog', { name: '@内容行: 2', exact: true })).toContainText('初始条件');
   await expect(message).not.toContainText('无需选择就能发送的整行内容。');
   await expect.poll(requests).toBe(1);
+  await page.keyboard.press('Escape');
+  await message.getByRole('button', { name: '编辑消息', exact: true }).click();
+  const edit = ai.getByRole('textbox', { name: '编辑消息内容', exact: true });
+  await edit.press('End');
+  await edit.press('ArrowLeft');
+  await edit.press('ArrowLeft');
+  expect(await edit.evaluate((field: HTMLTextAreaElement) => field.selectionStart)).toBe((await edit.inputValue()).indexOf('@内容行: 2'));
+  await edit.press('Delete');
+  await expect(edit).toHaveValue(/@内容行: 1 的内容去修改 。$/);
+  await message.getByRole('button', { name: '取消编辑', exact: true }).click();
+  await expect(message.getByRole('button', { name: '@内容行: 2', exact: true })).toBeVisible();
+});
+
+test('moves and selects across a row reference atomically and deletes the full reference', async ({ page }) => {
+  const { ai } = await setup(page);
+  await attachRow(page, 'row-text');
+  const prompt = ai.getByRole('textbox', { name: '任务要求', exact: true });
+  const token = '@内容行: 1';
+  const value = '保留已有任务草稿 ' + token;
+  const start = value.indexOf(token), end = value.length;
+  const range = () => prompt.evaluate((field: HTMLTextAreaElement) => [field.selectionStart, field.selectionEnd]);
+  await expect(prompt).toHaveValue(value);
+  await prompt.press('End');
+  await prompt.press('ArrowLeft');
+  expect(await range()).toEqual([start, start]);
+  await prompt.press('ArrowRight');
+  expect(await range()).toEqual([end, end]);
+  await prompt.press('Shift+ArrowLeft');
+  expect(await range()).toEqual([start, end]);
+  await prompt.press('Shift+ArrowRight');
+  expect(await range()).toEqual([end, end]);
+  await prompt.press('Control+ArrowLeft');
+  expect(await range()).toEqual([start, start]);
+  await prompt.evaluate((field: HTMLTextAreaElement, position) => field.setSelectionRange(position, position), start + 1);
+  await expect.poll(range).toEqual([start, start]);
+  await prompt.press('ArrowRight');
+  await prompt.press('Backspace');
+  await expect(prompt).toHaveValue(value.slice(0, start));
+  await expect(ai.getByRole('button', { name: token, exact: true })).toHaveCount(0);
 });
 
 test('attaches a whole row without text selection, preserves the draft and restores the reference', async ({ page }, info) => {

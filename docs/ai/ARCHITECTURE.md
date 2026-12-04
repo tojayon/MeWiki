@@ -48,7 +48,7 @@ AI 字段契约使用 `fieldValidation.ts` 将受信任的 schema 子集转换�
 
 双侧竖栏临时打开不改变 Agent 的授权、读取投影、工具、建议或 controller 保存。`ResearchNotebook` 用独立临时状态复用右侧大纲／嵌入 AI，AI 保持同一 `AiWorkspace` 实例；悬停和点击导航不发请求。收起临时 AI 只挂起显示，不卸载、停止或清草稿；`AiFloatingPanel.onEscape` 仅临时侧栏传入，嵌套菜单先处理，独立浮窗行为不变。维护见[布局计划](../plans/2026-11-14-workspace-ribbons.md)、第 2／22 章及 `e2e/workspace-ribbons.spec.ts`。
 
-“发送到 AI”从行菜单将笔记 ID 和内容块 ID 交给 `AiWorkspace`。它用最新同库快照识别目标，在草稿原光标处插入句内 `block` 引用。行号取笔记块树的前序位置，文字写入时固定，地址在移动后仍有效。草稿、历史和请求复用原有句内引用范围校验。输入框保留原生编辑、IME 和撤销，句内按钮同步文字位置，详情弹窗复用只读正文。旧会话的整行 `AiTextSelection` 卡片继续按原范围恢复。
+“发送到 AI”从行菜单将笔记 ID 和内容块 ID 交给 `AiWorkspace`。它用最新同库快照识别目标，在草稿原光标处插入句内 `block` 引用。行号取笔记块树的前序位置，文字写入时固定，地址在移动后仍有效。草稿、历史和请求复用原有句内引用范围校验。主输入和旧消息编辑共用行号边界，左右方向键跨越整个引用，部分选中时扩展到完整范围，相邻删除交给浏览器处理。句内按钮同步文字位置，详情弹窗复用只读正文。旧会话的整行 `AiTextSelection` 卡片继续按原范围恢复。
 
 `aiReferencedNoteIds` 将行引用的所属笔记纳入本次读取范围。任务上下文保留每行的稳定地址，Agent 使用 `read_block` 读取实际内容，句内范围区分同名行和目标。`assertAiReferencedBlockEdit` 共享于正常工具调用和流式草稿，已有块更新限定于显式引用的行及其子块，保留原生字段校验、先读后改和建议审阅。回归见 `blockSelection.test.ts`、`e2e/ai-block-menu.spec.ts` 和使用手册第 4／22 章。
 
