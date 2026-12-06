@@ -1,9 +1,9 @@
 import { useLocale } from "../i18n/react.ts";
 import { t } from "../i18n/locale.ts";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AlignCenter, AlignLeft, AlignRight, Code2, Columns3, Plus, Redo2, Rows3, TableProperties, Trash2, Undo2, X } from "lucide-react";
-import { deleteTableColumn, deleteTableRow, insertTableColumn, insertTableRow, parseResearchTable, parseTableClipboard, pasteTableCells, serializeResearchTable, setTableAlignment, setTableCell, type ResearchTable } from "../domain/researchTable.ts";
+import { AlignCenter, AlignLeft, AlignRight, Code2, Columns3, Grip, Plus, Redo2, Rows3, TableProperties, Trash2, Undo2, X } from "lucide-react";
+import { canSwapTablePositions, deleteTableColumn, deleteTableRow, insertTableColumn, insertTableRow, parseResearchTable, parseTableClipboard, pasteTableCells, serializeResearchTable, setTableAlignment, setTableCell, swapTablePositions, type ResearchTable, type TablePosition, type TableSwapKind } from "../domain/researchTable.ts";
 import ResearchMarkdown from "./ResearchMarkdown.tsx";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
 import { useDeleteConfirmation } from "./useDeleteConfirmation.ts";
@@ -11,10 +11,20 @@ import "./ResearchTableBlock.css";
 import type { ResearchOutlineHeading } from "../domain/researchOutline.ts";
 import ResearchMentionTextarea from "./ResearchMentionTextarea.tsx";
 import ResearchReferenceEditor, { type ResearchReferenceEditorHandle } from "./ResearchReferenceEditor.tsx";
+import { ResearchTermDisplayContext, replaceRenderedTermReference } from "./ResearchTermDisplayContext.ts";
+import { ResearchTableSwapContext } from "./ResearchTableSwapContext.ts";
 
-type Position = { row: number; column: number };
+type Position = TablePosition;
 type CellEditor = Position & { id: number; cell: HTMLTableCellElement; host: HTMLDivElement; style: CSSProperties; initial: string };
 type History = { past: string[]; future: string[] };
+type Swap = { kind: TableSwapKind; from: Position; source: string };
+type SwapPointer = Swap & { pointerId: number; x: number; y: number };
+const tableSelector = ":scope > .research-markdown-table > table";
+
+function tablePosition(table: HTMLTableElement, element: Element | null): Position | undefined {
+  const cell = element?.closest<HTMLTableCellElement>("td, th");
+  if (cell?.closest("table") === table) return { row: (cell.parentElement as HTMLTableRowElement).rowIndex, column: cell.cellIndex };
+}
 
 function editorStyle(cell: HTMLTableCellElement, host: HTMLDivElement): CSSProperties {
   const rect = cell.getBoundingClientRect(), bounds = host.getBoundingClientRect(), style = getComputedStyle(cell);
@@ -91,6 +101,12 @@ export default function ResearchTableBlock({ value, model, label, headings, onCh
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const [sourceMode, setSourceMode] = useState(false);
   const sourceActive = useRef(false);
+  const [swapping, setSwapping] = useState(false);
+  const swapControls = useMemo(() => swapping ? { rows: model.rows.length > 2, columns: model.align.length > 1 } : null,
+    [swapping, model.rows.length, model.align.length]);
+  const [swap, setSwap] = useState<Swap | null>(null);
+  const [swapTarget, setSwapTarget] = useState<Position>();
+  const swapPointer = useRef<SwapPointer | null>(null);
   useLayoutEffect(() => { valueRef.current = value; modelRef.current = model; changeRef.current = onChange; }, [value, model, onChange]);
   useEffect(() => () => { cancelAnimationFrame(frame.current); activeRef.current?.cell.removeAttribute("data-research-table-editing"); }, []);
 
@@ -118,7 +134,7 @@ export default function ResearchTableBlock({ value, model, label, headings, onCh
   const activate = (position: Position, reveal = false) => {
     if (activeRef.current?.row === position.row && activeRef.current.column === position.column) return;
     closeCell(true);
-    const table = rootRef.current?.querySelector<HTMLTableElement>(":scope > .research-markdown-table > table");
+    const table = rootRef.current?.querySelector<HTMLTableElement>(tableSelector);
     const cell = table?.rows[position.row]?.cells[position.column];
     const host = cell?.closest<HTMLDivElement>(".research-markdown-table");
     const current = modelRef.current;
@@ -207,7 +223,7 @@ export default function ResearchTableBlock({ value, model, label, headings, onCh
     }
     rootRef.current?.focus({ preventScroll: true });
   };
-  const openSource = () => { closeCell(true); setTrigger(null); sourceActive.current = true; setSourceMode(true); };
+  const openSource = () => { closeCell(true); setTrigger(null); setSwapping(false); sourceActive.current = true; setSourceMode(true); };
   const finishSource = (save: boolean) => {
     if (!sourceActive.current) return true;
     sourceActive.current = false;
@@ -218,9 +234,54 @@ export default function ResearchTableBlock({ value, model, label, headings, onCh
   };
   useLayoutEffect(() => { if (sourceMode) sourceRef.current?.focus({ preventScroll: true }); }, [sourceMode]);
 
+  const visibleSwap = swap?.source === value ? swap : null;
+  useLayoutEffect(() => {
+    const table = rootRef.current?.querySelector<HTMLTableElement>(tableSelector);
+    if (!table || !visibleSwap) return;
+    const marks: HTMLElement[] = [];
+    const highlight = (position: Position, state: "from" | "to") => {
+      const { row, column } = position;
+      const cells = visibleSwap.kind === "row" ? Array.from(table.rows[row]?.cells ?? [])
+        : visibleSwap.kind === "column" ? Array.from(table.rows, item => item.cells[column]) : [table.rows[row]?.cells[column]];
+      for (const cell of cells) if (cell) { cell.dataset.tableSwapHighlight = state; marks.push(cell); }
+    };
+    highlight(visibleSwap.from, "from");
+    if (swapTarget) highlight(swapTarget, "to");
+    return () => { marks.forEach(cell => delete cell.dataset.tableSwapHighlight); };
+  }, [visibleSwap, swapTarget]);
+  const clearSwap = () => { swapPointer.current = null; setSwap(null); setSwapTarget(undefined); };
+  const toggleSwap = () => {
+    closeCell(true);
+    cancelAnimationFrame(frame.current);
+    clearSwap();
+    setTrigger(null);
+    setSwapping(!swapping);
+  };
+  const swapHandle = (element: EventTarget | null, owner: HTMLDivElement) => {
+    const handle = element instanceof Element ? element.closest<HTMLElement>("[data-table-swap]") : null;
+    const table = owner.querySelector<HTMLTableElement>(tableSelector);
+    const from = table && handle && tablePosition(table, handle);
+    if (!from || !handle) return;
+    return { kind: handle.dataset.tableSwap as TableSwapKind, from, source: valueRef.current };
+  };
+  const finishSwap = (operation: Swap, target: Position) => {
+    const table = modelRef.current;
+    if (!table || operation.source !== valueRef.current) return;
+    const next = swapTablePositions(table, operation.kind, operation.from, target);
+    if (next !== table && publish(next)) setSelected(target);
+  };
+  const pointerTarget = (event: PointerEvent<HTMLDivElement>, operation: SwapPointer) => {
+    if (operation.source !== valueRef.current || Math.hypot(event.clientX - operation.x, event.clientY - operation.y) < 5) return;
+    const table = event.currentTarget.querySelector<HTMLTableElement>(tableSelector);
+    const target = table && tablePosition(table, document.elementFromPoint(event.clientX, event.clientY));
+    if (target && canSwapTablePositions(operation.kind, operation.from, target)) return target;
+  };
+
   return <div ref={rootRef} className="research-table-editor research-editable-text research-markdown" role="group" aria-label={label} tabIndex={0}
+    data-table-swapping={swapping && !sourceMode}
     aria-description={t("点击单元格编辑，Tab 切换单元格，Enter 保存，Ctrl/Cmd+Enter 完成本块并选择下一内容块，Shift+Enter 换行，Esc 放弃当前输入。聚焦表格后按 Enter 开始编辑。")}
     onClickCapture={event => {
+      if (swapping) return;
       if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target) || event.target.closest(".research-reference-editor")) return;
       if (event.target.closest('[role="button"].research-dictionary-term-reference, button.research-dictionary-symbol-reference')) return;
       const reference = event.target.closest<HTMLElement>("[data-reference-href]"), cell = reference?.closest<HTMLTableCellElement>("td, th");
@@ -231,13 +292,30 @@ export default function ResearchTableBlock({ value, model, label, headings, onCh
       activate({ row: (cell.parentElement as HTMLTableRowElement).rowIndex, column: cell.cellIndex });
     }}
     onKeyDown={event => {
+      if (event.key === "Escape" && swapping && (visibleSwap || event.target instanceof Element && event.target.closest("[data-table-swap]"))) {
+        event.preventDefault(); event.stopPropagation(); clearSwap(); return;
+      }
       if (event.target !== event.currentTarget) return;
       if (event.nativeEvent.isComposing || event.keyCode === 229) return;
       if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && onComplete) { event.preventDefault(); onComplete(); }
       else if ((event.ctrlKey || event.metaKey) && ["z", "y"].includes(event.key.toLowerCase())) { event.preventDefault(); restoreHistory(event.shiftKey || event.key.toLowerCase() === "y"); }
-      else if (["Enter", "F2"].includes(event.key)) { event.preventDefault(); activate(selected, true); }
+      else if (!swapping && ["Enter", "F2"].includes(event.key)) { event.preventDefault(); activate(selected, true); }
     }}
     onPointerDown={event => {
+      if (swapping && event.isPrimary && event.button === 0 && !event.ctrlKey && !event.metaKey) {
+        const operation = swapHandle(event.target, event.currentTarget);
+        if (operation) {
+          event.preventDefault(); event.stopPropagation();
+          closeCell(true);
+          event.currentTarget.focus({ preventScroll: true });
+          const current = { ...operation, source: valueRef.current };
+          swapPointer.current = { ...current, pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+          setSwap(current); setSwapTarget(undefined);
+          event.currentTarget.setPointerCapture(event.pointerId);
+          return;
+        }
+      }
+      if (swapping) return;
       if (event.button !== 0 || event.ctrlKey || event.metaKey || !(event.target instanceof Element) || !event.currentTarget.contains(event.target) || event.target.closest("textarea, button, [role=button], a.research-note-link, .research-reference-editor")) return;
       const cell = event.target.closest<HTMLTableCellElement>("td, th");
       if (!cell) {
@@ -249,9 +327,41 @@ export default function ResearchTableBlock({ value, model, label, headings, onCh
       pendingPoint.current = { x: event.clientX, y: event.clientY };
       activate({ row: (cell.parentElement as HTMLTableRowElement).rowIndex, column: cell.cellIndex });
     }}
-    onClick={event => { if (event.target instanceof Element && event.target.closest("td, th")?.closest("table") === rootRef.current?.querySelector(":scope > .research-markdown-table > table") && !event.ctrlKey && !event.metaKey) event.preventDefault(); }}>
+    onPointerMove={event => {
+      const operation = swapPointer.current;
+      if (operation?.pointerId !== event.pointerId) return;
+      const target = pointerTarget(event, operation);
+      setSwapTarget(previous => previous?.row === target?.row && previous?.column === target?.column ? previous : target);
+    }}
+    onPointerUp={event => {
+      const operation = swapPointer.current;
+      if (operation?.pointerId !== event.pointerId) return;
+      const target = pointerTarget(event, operation);
+      clearSwap();
+      if (target) finishSwap(operation, target);
+    }}
+    onPointerCancel={event => { if (swapPointer.current?.pointerId === event.pointerId) clearSwap(); }}
+    onLostPointerCapture={event => { if (swapPointer.current?.pointerId === event.pointerId) clearSwap(); }}
+    onClick={event => {
+      if (swapping && event.detail === 0) {
+        const operation = swapHandle(event.target, event.currentTarget);
+        if (operation) {
+          if (visibleSwap?.kind === operation.kind && canSwapTablePositions(operation.kind, visibleSwap.from, operation.from)) {
+            finishSwap(visibleSwap, operation.from); clearSwap();
+          } else if (visibleSwap?.kind === operation.kind) clearSwap();
+          else setSwap(operation);
+          return;
+        }
+      }
+      if (event.target instanceof Element && event.target.closest("td, th")?.closest("table") === rootRef.current?.querySelector(tableSelector) && !event.ctrlKey && !event.metaKey) event.preventDefault();
+    }}>
     {!sourceMode && <button type="button" data-ui="icon-action" className="research-table-options" aria-label={t("表格操作")} title={t("表格行列、对齐与源码")} aria-expanded={!!trigger}
       onPointerDown={event => event.preventDefault()} onClick={event => { closeCell(true); setTrigger(trigger ? null : event.currentTarget); }}><TableProperties size={15} /></button>}
+    {!sourceMode && <button type="button" data-ui="icon-action" className="research-table-options research-table-direct-source" aria-label={t("编辑表格源码")} title={t("编辑表格源码")}
+      onPointerDown={event => event.preventDefault()} onClick={openSource}><Code2 size={15} /></button>}
+    {!sourceMode && (model.rows.length > 1 || model.align.length > 1) && <button type="button" data-ui="icon-action" className="research-table-options research-table-swap-toggle"
+      aria-label={t("交换表格行、列或单元格")} title={t("交换表格行、列或单元格")} aria-pressed={swapping}
+      onPointerDown={event => event.preventDefault()} onClick={toggleSwap}><Grip size={15} aria-hidden="true" /></button>}
     {sourceMode ? <div className="research-table-source">
       <header><strong>{t("表格源码")}</strong><button type="button" onPointerDown={event => event.preventDefault()} onClick={() => finishSource(true)}>{t("返回表格")}</button></header>
       <ResearchMentionTextarea ref={sourceRef} aria-label={t("表格 Markdown 源码")} defaultValue={value} rows={Math.min(16, value.split("\n").length + 1)} spellCheck={false}
@@ -263,7 +373,22 @@ export default function ResearchTableBlock({ value, model, label, headings, onCh
             if (accepted && event.key === "Enter" && !event.shiftKey && !event.altKey) onComplete?.();
           }
         }} />
-    </div> : <ResearchMarkdown text={value} headings={headings} />}
+    </div> : <ResearchTermDisplayContext.Provider value={(target, replacement) => {
+      const owner = rootRef.current;
+      if (!owner || activeRef.current) return false;
+      const cell = target.closest<HTMLTableCellElement>("td, th");
+      if (cell && cell.closest("table") === owner.querySelector(":scope > .research-markdown-table > table")) {
+        const table = modelRef.current;
+        const row = (cell.parentElement as HTMLTableRowElement).rowIndex, column = cell.cellIndex;
+        const source = table?.rows[row]?.[column];
+        const next = source === undefined ? null : replaceRenderedTermReference(cell, target, source, replacement);
+        return !!table && next !== null && publish(setTableCell(table, row, column, next));
+      }
+      const next = replaceRenderedTermReference(owner, target, valueRef.current, replacement);
+      return next !== null && publish(next);
+    }}><ResearchTableSwapContext.Provider value={swapControls}>
+      <ResearchMarkdown text={value} headings={headings} />
+    </ResearchTableSwapContext.Provider></ResearchTermDisplayContext.Provider>}
     {active && createPortal(<ResearchReferenceEditor key={active.id} ref={inputRef} className="research-table-cell-editor" aria-label={t("单元格内容")}
       aria-description={t("支持文字、行内 Markdown 和公式。Enter 保存，Esc 取消，Tab 切换，Shift+Enter 换行。")} aria-keyshortcuts="F2" spellCheck={false}
       style={active.style} defaultValue={active.initial} onBlur={() => closeCell(true)} onKeyDown={handleKeys}

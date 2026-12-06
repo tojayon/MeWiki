@@ -1,9 +1,9 @@
+import { readSavedAiSession } from './helpers/aiStorage.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
 import { defaultCalloutAppearance } from '../src/domain/researchCallout.ts';
 import { expandAiProposalCards, openAiWorkspace, setAiReferenceScope } from './helpers/ai.ts';
 
-const sessionKey = 'mewiki:library:default:ai-session:v1';
 const provider = { id: 'foundation', name: '理论测试', baseUrl: 'http://127.0.0.1:9999/v1', protocol: 'openai-chat', model: 'foundation-model', hasApiKey: false };
 
 async function setup(page: Page, initialView: 'notes' | 'foundations' = 'notes') {
@@ -55,7 +55,7 @@ test('attaches foundation text after opening its workspace tab and switches the 
     await selectBlock(page, id);
     const trigger = page.getByRole('button', { name: '用 AI 处理选中文字', exact: true }); await expect(trigger).toBeVisible(); await trigger.click();
     await expect(ai).toBeVisible(); await expect(ai.getByRole('group', { name: '选中文字', exact: true })).toContainText('选区理论');
-    await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null')?.selection?.blocks.map((block: { id: string }) => block.id), sessionKey)).toEqual([id]);
+    await expect.poll(() => readSavedAiSession(page).then(value => value?.selection?.blocks.map((block: { id: string }) => block.id))).toEqual([id]);
   }
 });
 
@@ -65,7 +65,7 @@ test('attaches visible foundation text in both condition and conclusion drawers'
   for (const id of ['foundation-given', 'foundation-conclusion']) {
     await selectBlock(page, id); await page.keyboard.press('Alt+Enter');
     await expect(ai).toBeVisible();
-    await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null')?.selection?.blocks.map((block: { id: string }) => block.id), sessionKey)).toEqual([id]);
+    await expect.poll(() => readSavedAiSession(page).then(value => value?.selection?.blocks.map((block: { id: string }) => block.id))).toEqual([id]);
   }
 });
 
@@ -76,7 +76,7 @@ test('attaches condition lists and conclusion callouts with their real source bl
     await selectBlock(page, id);
     const trigger = page.getByRole('button', { name: '用 AI 处理选中文字', exact: true }); await expect(trigger).toBeVisible(); await trigger.click();
     await expect(ai).toBeVisible();
-    await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null')?.selection?.blocks.map((block: { id: string }) => block.id), sessionKey)).toEqual([id]);
+    await expect.poll(() => readSavedAiSession(page).then(value => value?.selection?.blocks.map((block: { id: string }) => block.id))).toEqual([id]);
   }
 });
 

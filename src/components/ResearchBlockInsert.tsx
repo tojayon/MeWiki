@@ -69,7 +69,7 @@ function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence
   onChangeType: (type: BlockType) => void;
   onCopyMarkdown?: () => Promise<void>;
   onCopied: () => void;
-  onSendToAi?: (anchor: DOMRect) => void;
+  onSendToAi?: () => void;
   onClose: (restoreFocus?: boolean) => void;
   contentArea?: TheoryContentArea;
   chapter?: boolean;
@@ -131,7 +131,7 @@ function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence
       <button type="button" data-menu-action="change" disabled={!canChangeType} title={!canChangeType ? t("该公式仍存在来源关联，解除关联后才能更改类型") : undefined} onClick={() => onModeChange("change")}><RefreshCw size={15} /><span>{t("更改类型")}</span></button>
       {onCopyMarkdown && <button type="button" data-menu-action="copy-markdown" onClick={() => void copyMarkdown()}><Copy size={15} /><span>{t("复制为MD")}</span></button>}
       {copyError && <p className="research-block-copy-error" role="alert">{copyError}</p>}
-      {onSendToAi && <button type="button" data-menu-action="ai" onClick={() => { const anchor = trigger.getBoundingClientRect(); onClose(); onSendToAi(anchor); }}><Sparkles size={15} /><span>{t("发送到 AI")}</span></button>}
+      {onSendToAi && <button type="button" data-menu-action="ai" onClick={() => { onClose(); onSendToAi(); }}><Sparkles size={15} /><span>{t("发送到 AI")}</span></button>}
       {onAreaChange && <div className="research-block-section-options">
         <strong>{chapter ? t("分区 · 本节及下级内容") : t("内容分区")}</strong>
         {(["given", "conclusion", "derivation"] as const).map((area) => <button type="button" key={area} data-menu-action={`section-${area}`} aria-pressed={(contentArea ?? "derivation") === area}
@@ -171,7 +171,7 @@ export default function ResearchBlockInsert({ ref, atEnd = false, currentType, c
   onInsert: (type: BlockType, position?: BlockInsertPosition, provider?: string) => void;
   onChangeType?: (type: BlockType) => void;
   onCopyMarkdown?: () => Promise<void>;
-  onSendToAi?: (anchor: DOMRect) => void;
+  onSendToAi?: () => void;
   contentArea?: TheoryContentArea;
   onAreaChange?: (area: TheoryContentArea) => void;
   insertionLabel?: string;

@@ -1,8 +1,8 @@
 import type { AiToolContext } from './tools.ts';
 import type { AiToolDefinition } from './types.ts';
-import { aiBlockFields, aiMapFields, aiNativeEditSchema, aiNoteFields, aiObject, aiRelationFields, aiString, aiSymbolFields, aiSymbolSnapshotFields, aiTermFields, validateAiFields, type AiNativeAction } from './nativeSchema.ts';
-import { createNativeProposal } from './nativeProposals.ts';
-import { ensureAiTheoryMaps } from './nativeEdits.ts';
+import { aiBlockFields, aiFlowStepFields, aiMapFields, aiNativeEditSchema, aiNoteFields, aiObject, aiRelationFields, aiString, aiSymbolFields, aiSymbolSnapshotFields, aiTermFields, validateAiFields, type AiNativeAction } from './nativeSchema.ts';
+import { createNativeProposal, type AiNativeProposal } from './nativeProposals.ts';
+import { ensureAiTheoryMaps, nativeFingerprint, runNativeEdit } from './nativeEdits.ts';
 import { findResearchBlock, flattenResearchBlocks, getResearchBlockContainer, type ResearchExampleContainer } from '../domain/researchBlockTree.ts';
 import { getResearchNoteMetadata } from '../domain/researchFrontmatter.ts';
 import type { TheoryMapDocument } from '../domain/researchTheoryMap.ts';
@@ -69,7 +69,7 @@ export function nativeBlockLocation(note: ResearchNote, block: ResearchNotebookB
       const parent = findResearchBlock(note.blocks, container.exampleBlockId)?.block;
       return { ...container, title: parent?.type === 'examples' ? (parent.tabs.find(tab => tab.id === container.tabId)?.title ?? '').slice(0, 1000) : '' };
     }),
-    operations: ['block-update', 'block-delete', 'block-move', ...(block.type === 'examples' ? ['tab-insert', 'tab-update', 'tab-delete', 'tab-move'] : [])],
+    operations: ['block-update', 'block-delete', 'block-move', ...(block.type === 'flow' ? ['flow-step-update'] : []), ...(block.type === 'examples' ? ['tab-insert', 'tab-update', 'tab-delete', 'tab-move'] : [])],
     ...(block.type === 'examples' ? { tabCount: block.tabs.length, ...(includeTabs ? { tabs: block.tabs.map(tab => ({ id: tab.id, title: tab.title, blockIds: tab.blocks.map(child => child.id) })) } : {}) } : {}),
   };
 }
@@ -153,6 +153,7 @@ const actionKeys: Record<AiNativeAction, string[]> = {
   'note-update': ['noteId', 'fields'], 'note-delete': ['noteId'],
   'block-insert': ['noteId', 'blockType', 'fields', 'container', 'beforeBlockId'],
   'block-update': ['noteId', 'blockId', 'fields'], 'block-delete': ['noteId', 'blockId'],
+  'flow-step-update': ['noteId', 'blockId', 'stepId', 'fields'],
   'block-move': ['noteId', 'blockId', 'container', 'beforeBlockId'],
   'tab-insert': ['noteId', 'blockId', 'title', 'beforeTabId'], 'tab-update': ['noteId', 'blockId', 'tabId', 'title'],
   'tab-delete': ['noteId', 'blockId', 'tabId'], 'tab-move': ['noteId', 'blockId', 'tabId', 'beforeTabId'],
@@ -165,7 +166,8 @@ function nativeEditContract(action: AiNativeAction, blockType?: unknown) {
   if (action === 'block-insert' || action === 'block-update') {
     if (typeof blockType !== 'string' || !Object.hasOwn(aiBlockFields, blockType)) fail('读取内容块字段契约时必须指定有效的 blockType 内容类型。');
     fields = aiBlockFields[blockType as keyof typeof aiBlockFields];
-  } else if (action === 'note-update') fields = aiNoteFields;
+  } else if (action === 'flow-step-update') fields = aiFlowStepFields;
+  else if (action === 'note-update') fields = aiNoteFields;
   else if (action === 'symbol-save') fields = aiSymbolFields;
   else if (action === 'term-save') fields = aiTermFields;
   else if (action === 'map-create' || action === 'map-update') fields = aiMapFields;
@@ -175,6 +177,7 @@ function nativeEditContract(action: AiNativeAction, blockType?: unknown) {
   const base = aiNativeEditSchema.properties as Record<string, unknown>;
   const properties = { action: { const: action }, ...Object.fromEntries(actionKeys[action].map(key => [key, key === 'fields' ? fieldSchema : base[key]])) };
   const required = ['action'];
+  if (action === 'flow-step-update') required.push('noteId', 'blockId', 'stepId', 'fields');
   if (action.startsWith('note-') || action.startsWith('block-') || action.startsWith('tab-')) required.push('noteId');
   if ((action.startsWith('block-') && action !== 'block-insert') || action.startsWith('tab-')) required.push('blockId');
   if (action === 'block-insert') required.push('blockType');
@@ -205,6 +208,10 @@ export function assertNativeEditAccess(ctx: AiToolContext, args: Record<string, 
   const contract = nativeEditContract(action, args.blockType ?? current?.type);
   validateAiFields(args, contract.parameters.properties, contract.parameters.required);
   const fields = (args.fields ?? {}) as Record<string, unknown>;
+  if (action === 'flow-step-update') {
+    const block = blockReadRequired(ctx, note!, args.blockId);
+    if (block.type !== 'flow' || !block.steps.some(step => step.id === args.stepId)) fail('目标流程步骤已不存在。');
+  }
   if (action.startsWith('note-')) fullReadRequired(ctx, note!.id);
   if (action.startsWith('block-') || action.startsWith('tab-')) {
     const block = action === 'block-insert' ? undefined : blockReadRequired(ctx, note!, args.blockId);
@@ -247,10 +254,42 @@ export function assertNativeEditAccess(ctx: AiToolContext, args: Record<string, 
   }
   requireKnownResources(ctx, fields);
 }
+
+/** Convert a complete replacement of existing card fields to independently reviewable proposals. */
+function separateFlowSteps(ctx: AiToolContext, proposal: AiNativeProposal): AiNativeProposal[] {
+  const { edit, before } = proposal;
+  if (edit.action !== 'block-update' || !Array.isArray(edit.fields.steps) || !before || !('blocks' in before)) return [proposal];
+  const original = findResearchBlock(before.blocks, edit.blockId!)?.block;
+  if (original?.type !== 'flow') return [proposal];
+  const nextNote = runNativeEdit(ctx.state, edit).notes.find(note => note.id === edit.noteId)!;
+  const next = findResearchBlock(nextNote.blocks, original.id)?.block;
+  if (next?.type !== 'flow' || next.steps.length !== original.steps.length) return [proposal];
+  const keys = Object.keys(aiFlowStepFields) as (keyof typeof aiFlowStepFields)[];
+  const geometry = (step: typeof original.steps[number]) => {
+    const { title: _title, text: _text, number: _number, appearance: _appearance, ...rest } = step;
+    return nativeFingerprint(rest);
+  };
+  const requests: Record<string, unknown>[] = [];
+  for (const [index, step] of original.steps.entries()) {
+    const updated = next.steps[index];
+    if (geometry(step) !== geometry(updated) || step.appearance && !updated.appearance) return [proposal];
+    const fields = Object.fromEntries(keys.filter(key => nativeFingerprint(step[key]) !== nativeFingerprint(updated[key]))
+      .map(key => [key, updated[key] ?? '']));
+    if (Object.keys(fields).length) requests.push({ action: 'flow-step-update', noteId: edit.noteId, blockId: original.id, stepId: step.id, fields });
+  }
+  if (!requests.length) return [proposal];
+  const { steps: _steps, ...fields } = edit.fields;
+  if (nativeFingerprint(original) !== nativeFingerprint({ ...next, steps: original.steps })) {
+    requests.push({ action: 'block-update', noteId: edit.noteId, blockId: original.id, fields });
+  }
+  if (ctx.proposals.length + requests.length > 20) fail('本次建议数量已达到上限。');
+  return requests.map(input => createNativeProposal(ctx.state, ctx.libraryId, input));
+}
+
 export const nativeAiTools: AiExecutableTool[] = [
   { name: 'get_edit_schema', description: '读取原生操作的精确字段契约。action 指定操作，内容块更新/插入还应传 blockType。fields 只接受返回的属性；省略属性保留原值，数组整体替换，空字符串清除可选文字。', parameters: aiObject({ action: aiNativeEditSchema.properties.action, blockType: aiNativeEditSchema.properties.blockType }, ['action']), execute: (_ctx, args) => {
     const action = id(args.action) as AiNativeAction;
-    return { action, ...nativeEditContract(action, args.blockType), notes: '稳定 ID 由读取结果提供。examples 是标签页容器，子块可单独编辑；新增或改名标签用 tab-*，不要替换整个容器。符号槽位使用 x1/x2/x3。新标签页及新词条子项 ID 可省略，由程序生成。' };
+    return { action, ...nativeEditContract(action, args.blockType), notes: '稳定 ID 由读取结果提供。examples 是标签页容器，子块可单独编辑；新增或改名标签用 tab-*。修改已有流程卡的标题、编号、正文或样式时，每张卡使用一次 flow-step-update，stepId 取自 read_block 的 steps。增删步骤、调整布局或连线用 block-update。符号槽位使用 x1/x2/x3。新标签页及新词条子项 ID 可省略，由程序生成。' };
   } },
   { name: 'read_block', description: '读取授权笔记中一个内容块的完整可编辑字段、所属标签页路径和操作列表。修改、删除、移动块或标签页前先调用；不读取附件原件和插件私有数据。', parameters: aiObject({ noteId: aiString, blockId: aiString }, ['noteId', 'blockId']), execute: (ctx, args) => {
     const note = nativeReadNote(ctx, args.noteId), block = findResearchBlock(note.blocks, id(args.blockId))?.block ?? fail('目标内容块已不存在。');
@@ -292,14 +331,15 @@ export const nativeAiTools: AiExecutableTool[] = [
     if (!readableMap(doc)) fail('理论地图不在本次授权笔记的相关范围内。');
     const result = budgetAiRead(ctx, scoped(doc)); if (result.scopeComplete) ctx.readMapIds.add(doc.id); return result;
   } },
-  { name: 'propose_edit', description: '提出待用户审阅的原生操作，不保存。支持笔记属性/删除，所有原生块的字段修改/插入/删除/移动，标签页增删改排序，完整符号/术语增删改，理论地图和关系。先 get_edit_schema 了解 fields；已有目标必须先读取。examples 内文字可通过具体子块 ID 编辑。外部来源仅能改备注或移动/删除，不改插件私有数据。', parameters: aiNativeEditSchema, execute: (ctx, args) => {
+  { name: 'propose_edit', description: '提出待用户审阅的原生操作，不保存。支持笔记属性/删除，所有原生块的字段修改/插入/删除/移动，标签页增删改排序，完整符号/术语增删改，理论地图和关系。先 get_edit_schema 了解 fields；已有目标必须先读取。通过 flow-step-update 逐张修改已有流程卡，布局及连线通过 block-update 修改。examples 内文字可通过具体子块 ID 编辑。外部来源仅能改备注或移动/删除，不改插件私有数据。', parameters: aiNativeEditSchema, execute: (ctx, args) => {
     if (ctx.proposals.length >= 20) fail('本次建议数量已达到上限。');
     const action = id(args.action);
     assertNativeEditAccess(ctx, args);
-    const proposal = createNativeProposal(ctx.state, ctx.libraryId, args);
-    assertAiProposalSymbolNotation(ctx.state, proposal);
-    ctx.proposals.push(proposal);
-    return { proposalId: proposal.id, status: '等待用户审阅', title: proposal.title, action };
+    const proposals = separateFlowSteps(ctx, createNativeProposal(ctx.state, ctx.libraryId, args));
+    for (const proposal of proposals) assertAiProposalSymbolNotation(ctx.state, proposal);
+    ctx.proposals.push(...proposals);
+    const first = proposals[0];
+    return { proposalId: first.id, ...(proposals.length > 1 ? { proposalIds: proposals.map(proposal => proposal.id) } : {}), status: '等待用户审阅', title: first.title, action };
   } },
 ];
 export function nativeNoteMetadata(note: ResearchNote): unknown { return cleanAiReadable(getResearchNoteMetadata(note)); }

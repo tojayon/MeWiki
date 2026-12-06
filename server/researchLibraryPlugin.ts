@@ -84,7 +84,14 @@ export function createResearchLibraryMiddleware(store: ResearchLibraryStore) {
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
       const libraryId = url.searchParams.get("library") ?? "default";
       let result: unknown;
-      if (request.method === "GET" && route === prefix + "/catalog")
+      if (route === prefix + "/ai-conversations") {
+        const operation = url.searchParams.get("operation") ?? "";
+        if (request.method === "GET" && operation === "list")
+          result = await store.aiConversations(libraryId, operation, {});
+        else if (request.method === "POST" && ["open", "save", "activate"].includes(operation))
+          result = await store.aiConversations(libraryId, operation, await body(request));
+        else throw new ResearchLibraryError("AI 对话接口不存在。", 404);
+      } else if (request.method === "GET" && route === prefix + "/catalog")
         result = await store.catalog();
       else if (request.method === "GET" && route === prefix)
         result = await store.read(libraryId);

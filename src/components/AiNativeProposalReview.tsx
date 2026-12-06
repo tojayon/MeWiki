@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useState, type ReactNode } from 'react';
 import type { AiNativeProposal } from '../ai/nativeProposals.ts';
 import type { AiProposal } from '../ai/proposals.ts';
 import type { AiReviewLocation } from '../ai/reviewDecisions.ts';
@@ -6,9 +6,10 @@ import { flattenResearchBlocks } from '../domain/researchBlockTree.ts';
 import { aiDiffRanges, diffAiText } from '../ai/diff.ts';
 import { isTextBlock } from '../ai/reviewContent.ts';
 import { nativeFingerprint, type AiNativeEntity } from '../ai/nativeEdits.ts';
-import { aiMapFields, aiNoteFields, aiSymbolFields, aiTermFields } from '../ai/nativeSchema.ts';
+import { aiFlowStepFields, aiMapFields, aiNoteFields, aiSymbolFields, aiTermFields } from '../ai/nativeSchema.ts';
 import type { ResearchNote, ResearchNotebookBlock, ResearchNotebookState } from '../domain/researchNotebook.ts';
-import type { ResearchFlowBlock } from '../domain/researchFlow.ts';
+import { flowStepName, type ResearchFlowBlock, type ResearchFlowStep } from '../domain/researchFlow.ts';
+import { defaultCalloutAppearance } from '../domain/researchCallout.ts';
 import { getResearchNoteMetadata } from '../domain/researchFrontmatter.ts';
 import { resolveSymbolEntry, type ResearchSymbolEntry } from '../domain/researchDictionary.ts';
 import { researchTabsTitle, type ResearchExamplesBlock } from '../domain/researchExamples.ts';
@@ -22,9 +23,12 @@ import ResearchMarkdown from './ResearchMarkdown.tsx';
 import ResearchMathText from './ResearchMathText.tsx';
 import ResearchReadOnlyContent from './ResearchReadOnlyContent.tsx';
 import ResearchExamples from './ResearchExamples.tsx';
+import { ResearchCalloutFrame } from './ResearchCallout.tsx';
 import ResearchStaticFlow, { type FlowTextField } from './ResearchStaticFlow.tsx';
 import { AiReviewPair, RenderedChange, RenderedTextDiff, TextDiff, type AiReviewComparison, type AiReviewPresentation } from './AiReviewChanges.tsx';
 import './AiNativeProposalReview.css';
+
+const ResearchFlowBlockView = lazy(() => import('./ResearchFlowBlock.tsx'));
 
 function fieldLabel(field: string) {
   const labels: Record<string, string> = { title: t('标题'), name: t('名称'), meaning: t('定义'), englishName: t('英文名称'), englishAbbreviation: t('英文缩写'), chineseAbbreviation: t('中文缩写'),
@@ -99,38 +103,55 @@ function flowSettings(block: ResearchFlowBlock) {
   });
 }
 
+function markFlowText(text: string, counterpart: string, kind: 'remove' | 'add', body = false): ReactNode {
+  const Mark = kind === 'remove' ? 'del' : 'ins';
+  const title = kind === 'remove' ? t('删除的内容') : t('新增的内容');
+  const lines = kind === 'remove' ? diffAiText(text, counterpart) : diffAiText(counterpart, text);
+  const ranges = aiDiffRanges(lines, kind);
+  if (body && (!isPlainResearchText(text) || /\n[ \t]*\n/.test(text))) {
+    return <div className="research-markdown research-read-text" data-kind="callout">
+      <ResearchMarkdown text={text} changes={{ kind, ranges, counterpart }} />
+    </div>;
+  }
+  let offset = 0;
+  const marked = <>{ranges.map(({ start, end }) => {
+    const shared = text.slice(offset, start);
+    offset = end;
+    return <Fragment key={start}>{shared}<Mark className="mewiki-ai-inline-change" aria-label={title}>{text.slice(start, end)}</Mark></Fragment>;
+  })}{text.slice(offset)}</>;
+  return body ? <div className="research-markdown research-read-text" data-kind="callout" data-plain-text><p>{marked}</p></div> : marked;
+}
+
 function FlowReviewSide({ before, after, kind }: { before: ResearchFlowBlock; after: ResearchFlowBlock; kind: 'remove' | 'add' }) {
   const block = kind === 'remove' ? before : after;
   const other = kind === 'remove' ? after : before;
   const steps = new Map(other.steps.map(step => [step.id, step]));
   const edges = new Map(other.edges.map(edge => [edge.id, edge]));
-  const Mark = kind === 'remove' ? 'del' : 'ins';
-  const title = kind === 'remove' ? t('删除的内容') : t('新增的内容');
   const renderText = (text: string, field: FlowTextField): ReactNode => {
     const counterpart = (field.kind === 'title' ? other.title
       : field.kind === 'edge' ? edges.get(field.id)?.label
       : field.field === 'title' ? steps.get(field.id)?.title.trim()
       : steps.get(field.id)?.[field.field]) ?? '';
-    if (text === counterpart) return undefined;
-    const lines = kind === 'remove' ? diffAiText(text, counterpart) : diffAiText(counterpart, text);
-    const ranges = aiDiffRanges(lines, kind);
-    const body = field.kind === 'step' && field.field === 'text';
-    if (body && (!isPlainResearchText(text) || /\n[ \t]*\n/.test(text))) {
-      return <div className="research-markdown research-read-text" data-kind="callout" data-plain-text={false}>
-        <ResearchMarkdown text={text} changes={{ kind, ranges, counterpart }} />
-      </div>;
-    }
-    let offset = 0;
-    const marked = <>{ranges.map(({ start, end }) => {
-      const shared = text.slice(offset, start);
-      offset = end;
-      return <Fragment key={start}>{shared}<Mark className="mewiki-ai-inline-change" aria-label={title}>{text.slice(start, end)}</Mark></Fragment>;
-    })}{text.slice(offset)}</>;
-    return body ? <div className="research-markdown research-read-text" data-kind="callout" data-plain-text><p>{marked}</p></div> : marked;
+    return text === counterpart ? undefined : markFlowText(text, counterpart, kind, field.kind === 'step' && field.field === 'text');
   };
   return <div className="mewiki-ai-diff-row mewiki-ai-rendered-diff-row" data-kind={kind} data-review-text-row>
     <span className="mewiki-ai-diff-sign" aria-hidden="true">{kind === 'remove' ? '−' : '+'}</span>
     <div className="mewiki-ai-review-rendered-change"><ResearchStaticFlow block={block} renderText={renderText} /></div>
+  </div>;
+}
+
+function flowStepReviewSide(step: ResearchFlowStep, other: ResearchFlowStep, index: number, kind: 'remove' | 'add', source: boolean) {
+  const fields = (value: ResearchFlowStep) => ({ title: value.title, number: value.number, text: value.text, appearance: value.appearance });
+  if (source) return <pre>{JSON.stringify(fields(step), null, 2)}</pre>;
+  const name = flowStepName(step, index, t('步骤')), otherName = flowStepName(other, index, t('步骤'));
+  const title = <>{step.number && <>{markFlowText(step.number, other.number ?? '', kind)}{' '}</>}{markFlowText(name, otherName, kind)}</>;
+  const body = markFlowText(step.text, other.text, kind, true);
+  const styled = nativeFingerprint(step.appearance) !== nativeFingerprint(other.appearance);
+  return <div className="mewiki-ai-diff-row mewiki-ai-rendered-diff-row" data-kind={kind} data-review-text-row>
+    <span className="mewiki-ai-diff-sign" aria-hidden="true">{kind === 'remove' ? '−' : '+'}</span>
+    <div className="mewiki-ai-review-rendered-change">{styled
+      ? <ResearchCalloutFrame appearance={step.appearance ?? defaultCalloutAppearance} label={title}>{body}</ResearchCalloutFrame>
+      : <>{(name !== otherName || step.number !== other.number) && <strong>{title}</strong>}{body}</>}</div>
   </div>;
 }
 
@@ -219,7 +240,9 @@ export default function AiNativeProposalReview({ proposal, before, after, state,
     {content}
   </ResearchNoteLinkContext.Provider>;
   const renderBlock = (block: ResearchNotebookBlock, note: ResearchNote, viewState: ResearchNotebookState) => inNote(
-    <ResearchReadOnlyContent block={block} note={note} state={viewState} onOpenNote={onOpenNote} staticView selectedTabs={selectedTabs} onSelectTab={onSelectTab} />, note, viewState);
+    block.type === 'flow'
+      ? <Suspense fallback={null}><ResearchFlowBlockView block={block} readOnly staticView={false} onPatch={() => {}} /></Suspense>
+      : <ResearchReadOnlyContent block={block} note={note} state={viewState} onOpenNote={onOpenNote} staticView selectedTabs={selectedTabs} onSelectTab={onSelectTab} />, note, viewState);
   const renderBlocks = (left: ResearchNotebookBlock[], right: ResearchNotebookBlock[], previous: ResearchNote | null, current: ResearchNote | null, viewState = state, showMoves = true): ReactNode => pairEntries(left, right, block => block.id, showMoves ? movedBlocks : undefined).map(pair => {
     const a = pair.before, b = pair.after;
     const nested = (a?.type === 'examples' && (!b || b.type === 'examples')) || (!a && b?.type === 'examples');
@@ -231,6 +254,33 @@ export default function AiNativeProposalReview({ proposal, before, after, state,
     const location: AiReviewLocation = { kind: 'block', blockId: pair.id };
     const decisionsHere = !!b || !afterBlockIds.has(pair.id);
     const compare = (before: ReactNode, after: ReactNode, presentation?: AiReviewPresentation) => renderComparison && decisionsHere ? renderComparison(location, before, after, presentation) : presentation ? presentation.render(undefined, content => content) : <AiReviewPair before={before} after={after} />;
+    const stepIds = new Set(edits.filter(edit => edit.action === 'flow-step-update' && edit.blockId === pair.id).map(edit => edit.stepId));
+    if (stepIds.size && a?.type === 'flow' && b?.type === 'flow') {
+      const nextSteps = new Map(b.steps.map(step => [step.id, step]));
+      const originalSteps = new Map(a.steps.map(step => [step.id, step]));
+      const hasWholeSteps = edits.some(edit => edit.action === 'block-update' && edit.blockId === pair.id && Object.hasOwn(edit.fields, 'steps'));
+      const groupAfter = hasWholeSteps ? b : { ...b, steps: b.steps.map(step => {
+        const original = originalSteps.get(step.id);
+        if (!original || !stepIds.has(step.id)) return step;
+        return { ...step, ...Object.fromEntries(Object.keys(aiFlowStepFields).map(key => [key, original[key as keyof typeof aiFlowStepFields]])) };
+      }) };
+      const groupChanged = nativeFingerprint(a) !== nativeFingerprint(groupAfter);
+      return <div key={pair.key} className="mewiki-ai-review-block" data-review-block-id={pair.id} data-review-changed={changed}>
+        {inNote(<Suspense fallback={null}><ResearchFlowBlockView block={a} readOnly staticView={false} onPatch={() => {}}
+          renderStepReview={step => {
+            if (!stepIds.has(step.id)) return null;
+            const next = nextSteps.get(step.id) ?? step, index = a.steps.indexOf(step);
+            const location: AiReviewLocation = { kind: 'flow-step', blockId: a.id, stepId: step.id };
+            const before = inNote(flowStepReviewSide(step, next, index, 'remove', source), previous!, originalState);
+            const after = inNote(flowStepReviewSide(next, step, index, 'add', source), current!, viewState);
+            return renderComparison ? renderComparison(location, before, after) : <>{renderActions?.(location)}<AiReviewPair before={before} after={after} /></>;
+          }} /></Suspense>, previous!, originalState)}
+        {(groupChanged || hasReview?.(location)) && (source
+          ? compare(<pre>{JSON.stringify(a, null, 2)}</pre>, <pre>{JSON.stringify(groupAfter, null, 2)}</pre>)
+          : compare(inNote(<FlowReviewSide before={a} after={groupAfter} kind="remove" />, previous!, originalState),
+            inNote(<FlowReviewSide before={a} after={groupAfter} kind="add" />, current!, viewState)))}
+      </div>;
+    }
     return <div key={pair.key} className="mewiki-ai-review-block" data-review-block-id={pair.id} data-review-changed={changed}>
       {!renderComparison && (b || !afterBlockIds.has(pair.id)) && renderActions?.(location)}
       {flowDiff && flowSettings(a) !== flowSettings(b) && <p className="mewiki-ai-review-flow-settings">{t('流程结构或设置有变更，可切换到源码差异查看。')}</p>}

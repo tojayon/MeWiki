@@ -1,6 +1,12 @@
 .mewiki-ai-native-review { min-width: 0; }
 .mewiki-ai-native-review > h1 { margin: 0 0 28px; font-size: calc(var(--mewiki-document-unit, 1px) * 25); line-height: 1.5; }
 .mewiki-ai-review-flow-settings { margin: 0 0 8px; color: var(--mewiki-ui-secondary); font-size: .85em; }
+[data-review-flow-step-id] .research-flow-body-scroll { container: flow-card-review / inline-size; }
+@container flow-card-review (max-width: 360px) {
+  .mewiki-ai-review[data-review-layout=split] [data-review-flow-step-id] .mewiki-ai-review-pair:not(.mewiki-ai-review-pair-inline) { grid-template-columns: minmax(0, 1fr); }
+  .mewiki-ai-review[data-review-layout=split] [data-review-flow-step-id] .mewiki-ai-review-after { grid-column: auto; border-left: 0; }
+  .mewiki-ai-review[data-review-layout=split] [data-review-flow-step-id] .mewiki-ai-inline-actions { flex-direction: row; }
+}
 .mewiki-ai-native-review .mewiki-ai-review-term-field { min-width: 0; }
 .mewiki-ai-native-review .mewiki-ai-review-term-field + .mewiki-ai-review-blocks { margin-top: 24px; }
 .mewiki-ai-native-review :is(dl, dd, ul) { min-width: 0; }

@@ -38,6 +38,10 @@ const flowRouteShift = aiObject({ segment: { type: 'integer', minimum: 0, maximu
   axis: enumeration(flowWireAxes), offset: flowOffset, alignTo: enumeration(flowWireAlignmentSides) }, ['segment', 'axis', 'offset']);
 const flowPortPosition = { type: 'number', minimum: flowPortMin, maximum: flowPortMax };
 const flowStepInset = { type: 'number', minimum: 0, maximum: 1 - flowStepMinShare };
+export const aiFlowStepFields = { title: { ...short, maxLength: flowLimits.title },
+  number: { type: 'string', maxLength: flowLimits.stepNumber, description: '用户设定的步骤编号，如 2A 或 2.1。' },
+  text: { ...aiString, maxLength: flowLimits.text },
+  appearance: { ...calloutAppearance, description: '完整步骤外观。修改其中一项时，保留读取到的其他外观字段。' } };
 const section = enumeration(['given', 'conclusion']);
 
 /** Exhaustive against the native union: new content types must choose an AI contract. */
@@ -65,10 +69,7 @@ export const aiBlockFields = {
       rowHeight: { type: 'number', minimum: 1, maximum: flowLimits.position },
     }), flowLimits.steps * 2 - 1),
     title: { ...short, maxLength: flowLimits.title },
-    steps: array(aiObject({ id: { ...short, maxLength: 160 }, title: { ...short, maxLength: flowLimits.title },
-      number: { type: 'string', maxLength: flowLimits.stepNumber, description: '用户设定的步骤编号，如 2A 或 2.1。' },
-      text: { ...aiString, maxLength: flowLimits.text }, x: number, y: number,
-      appearance: calloutAppearance,
+    steps: array(aiObject({ id: { ...short, maxLength: 160 }, ...aiFlowStepFields, x: number, y: number,
       ports: aiObject(Object.fromEntries(flowPorts.map(port => [port, flowPortPosition]))),
       bounds: aiObject({ left: flowStepInset, right: flowStepInset, top: flowStepInset, bottom: flowStepInset,
         regionHeight: { type: 'number', minimum: 1, maximum: flowLimits.position },
@@ -106,10 +107,10 @@ export const aiTermFields = {
 };
 export const aiMapFields = { title: short, noteIds: strings, annotations: array(annotation), view: aiObject({ expandedNoteIds: strings, showAllBlocks: boolean, selectedNodeId: short, layout }) };
 export const aiRelationFields = { source: reference, target: reference, kind: enumeration(['derivation', 'assumption', 'adaptation']), description: aiString };
-export const aiNativeActions = ['note-update', 'note-delete', 'block-insert', 'block-update', 'block-delete', 'block-move', 'tab-insert', 'tab-update', 'tab-delete', 'tab-move', 'symbol-save', 'symbol-delete', 'term-save', 'term-delete', 'map-create', 'map-update', 'map-delete', 'relation-save', 'relation-delete'] as const;
+export const aiNativeActions = ['note-update', 'note-delete', 'block-insert', 'block-update', 'block-delete', 'block-move', 'flow-step-update', 'tab-insert', 'tab-update', 'tab-delete', 'tab-move', 'symbol-save', 'symbol-delete', 'term-save', 'term-delete', 'map-create', 'map-update', 'map-delete', 'relation-save', 'relation-delete'] as const;
 export type AiNativeAction = typeof aiNativeActions[number];
 export const aiNativeEditSchema = aiObject({
-  action: enumeration(aiNativeActions), noteId: short, blockId: short, blockType: enumeration(Object.keys(aiBlockFields)), tabId: short,
+  action: enumeration(aiNativeActions), noteId: short, blockId: short, blockType: enumeration(Object.keys(aiBlockFields)), tabId: short, stepId: short,
   entryId: short, mapId: short, relationId: short, title: short, beforeBlockId: short, beforeTabId: short,
   container: aiObject({ exampleBlockId: short, tabId: short }, ['exampleBlockId', 'tabId']),
   fields: { type: 'object', maxProperties: 30 },
@@ -128,6 +129,7 @@ export function validateAiNativeInput(value: unknown): asserts value is Record<s
   validateAiFields(value, aiNativeEditSchema.properties, ['action']);
   const action = value.action as AiNativeAction;
   const allowed = action === 'block-insert' ? ['noteId', 'blockType', 'container', 'beforeBlockId']
+    : action === 'flow-step-update' ? ['noteId', 'blockId', 'stepId']
     : action === 'block-move' ? ['noteId', 'blockId', 'container', 'beforeBlockId']
     : action.startsWith('block-') ? ['noteId', 'blockId']
     : action === 'tab-insert' ? ['noteId', 'blockId', 'title', 'beforeTabId']
@@ -139,6 +141,7 @@ export function validateAiNativeInput(value: unknown): asserts value is Record<s
     : action.startsWith('relation-') ? ['mapId', 'noteId', 'relationId'] : ['noteId'];
   if (Object.keys(value).some(key => !['action', 'fields', ...allowed].includes(key))) throw new Error('AI 操作包含无关字段。');
   const required = action.startsWith('note-') ? ['noteId']
+    : action === 'flow-step-update' ? ['noteId', 'blockId', 'stepId']
     : action === 'block-insert' ? ['noteId', 'blockType']
     : action.startsWith('block-') ? ['noteId', 'blockId']
     : action.startsWith('tab-') ? ['noteId', 'blockId', ...(action === 'tab-insert' ? [] : ['tabId']), ...(action === 'tab-update' ? ['title'] : [])]
@@ -147,5 +150,6 @@ export function validateAiNativeInput(value: unknown): asserts value is Record<s
     : action === 'relation-delete' ? ['relationId'] : [];
   if (required.some(key => typeof value[key] !== 'string' || !(value[key] as string).trim())) throw new Error('AI 操作缺少目标或必填字段。');
   if (action.startsWith('relation-') && !!value.noteId === !!value.mapId) throw new Error('请选择一个笔记或理论地图保存关系。');
-  if ((!action.endsWith('-save') && !['note-update', 'block-insert', 'block-update', 'map-create', 'map-update'].includes(action)) && Object.keys(value.fields ?? {}).length) throw new Error('此操作不接受内容字段。');
+  if ((!action.endsWith('-save') && !['note-update', 'block-insert', 'block-update', 'flow-step-update', 'map-create', 'map-update'].includes(action)) && Object.keys(value.fields ?? {}).length) throw new Error('此操作不接受内容字段。');
+  if (action === 'flow-step-update') validateAiFields(value.fields ?? {}, aiFlowStepFields);
 }

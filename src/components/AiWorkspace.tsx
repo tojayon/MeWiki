@@ -8,16 +8,18 @@ import { undoAiChange, type AiChange, type AiProposal } from '../ai/proposals.ts
 import { aiProposalTargetKey, applyAiProposalGroup } from '../ai/proposalGroup.ts';
 import { rebaseAiReviewProposals, reviseAiProposal, type AiProposalAdjustment } from '../ai/reviewDecisions.ts';
 import { runAiTask, type AiRunProgress } from '../ai/runner.ts';
-import { createAiSession, isAiProposalApplied, readAiSession, writeAiSession, type AiSession } from '../ai/session.ts';
+import { createAiSession, isAiProposalApplied, readAiSession, type AiSession } from '../ai/session.ts';
 import { aiMessageContextForEdit, beginAiChatTask, continueAiChatTask, copyAiConversationText, retryAiChatTask, forkAiChatBeforeMessage, type AiChatTask } from '../ai/chatActions.ts';
 import { aiTextSelectionError, type AiTextSelection } from '../ai/textSelection.ts';
-import { aiConversationHasContent, aiConversationTitle, identifyAiConversation, listAiConversations, readAiConversations, switchAiConversation, touchAiConversation } from '../ai/conversations.ts';
+import { aiConversationHasContent, aiConversationTitle, identifyAiConversation, listAiConversations, touchAiConversation, type AiConversationSummary } from '../ai/conversations.ts';
+import { openAiConversationStore, type AiConversationStore } from '../ai/conversationStore.ts';
+import { openDiskAiConversationStore } from '../ai/diskConversationStore.ts';
 import { finishAiUsage } from '../ai/usage.ts';
 import { createAiToolContext } from '../ai/tools.ts';
 import { aiFailure, type AiFailure } from '../ai/failures.ts';
 import type { AiExecutionStep } from '../ai/execution.ts';
 import type { AiSettings } from '../ai/types.ts';
-import { aiBlockReferenceAddress, aiCurrentReference, aiReferenceError, combineAiReferences, quickAiPrompts, resolveAiReference, type AiObjectReference } from '../ai/references.ts';
+import { aiBlockReferenceAddress, aiCurrentReference, aiReferenceError, aiReferencedNoteIds, combineAiReferences, quickAiPrompts, resolveAiReference, type AiObjectReference } from '../ai/references.ts';
 import { insertAiInlineReference, reconcileAiInlineReferences, type AiInlineReference, type AiInlineReferenceEditRange } from '../ai/inlineReferences.ts';
 import { resolveAiComposerContext } from '../ai/composerContext.ts';
 import { createAiLibraryGuidance, readAiLibraryGuidance, resolveAiGuidance, writeAiLibraryGuidance, type AiLibraryGuidance } from '../ai/skills.ts';
@@ -41,12 +43,17 @@ import { addAiMaterial, selectAiMaterials, type AiMaterial } from '../ai/materia
 import { nativeOperationLabel } from './aiNativeLabels.ts';
 import ResearchMarkdown from './ResearchMarkdown.tsx';
 import { ResearchNoteLinkContext } from './ResearchNoteLinkContext.ts';
-import { AiDraftRows, AiRowReference } from './AiRowReference.tsx';
+import { AiDraftReferences, AiRowReference } from './AiRowReference.tsx';
 import './AiWorkspace.css';
 
 function restoreSession(libraryId: string): AiSession {
   try { return identifyAiConversation(readAiSession(libraryId, localStorage)); }
   catch { return identifyAiConversation(createAiSession(libraryId)); }
+}
+function updatePromptText(session: AiSession, draft: string, edit?: AiInlineReferenceEditRange): AiSession {
+  const inlineReferences = reconcileAiInlineReferences(session.draft ?? '', draft, session.inlineReferences ?? [], edit);
+  const removedLastReference = !!session.inlineReferences?.length && !inlineReferences.length;
+  return { ...session, draft, inlineReferences, referenceMode: removedLastReference ? 'explicit' : session.referenceMode };
 }
 function errorMessage(cause: unknown): string {
   if (cause instanceof TypeError) return '网络连接失败，请检查连接后重试。';
@@ -118,10 +125,10 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
   useEffect(() => { try { localStorage.setItem(footerPreferenceKey, String(footerCollapsed)); } catch { /* Keep the footer usable without saved preferences. */ } }, [footerCollapsed, footerPreferenceKey]);
   const reviewLocation = JSON.stringify([library.notebook.view, library.notebook.activeNoteId, library.notebook.activeSymbolId, library.notebook.activeTermId, library.notebook.theoryMaps?.activeMapId]);
   const reviewLocationRef = useRef(reviewLocation);
-  const [session, setSession] = useState(() => restoreSession(libraryId));
+  const [session, setSession] = useState(() => identifyAiConversation(createAiSession(libraryId)));
   useEffect(() => { onTaskStatusChange?.(session.status); }, [onTaskStatusChange, session.status]);
   const sessionRef = useRef(session);
-  const [savedConversations, setSavedConversations] = useState<AiSession[]>([]);
+  const [savedConversations, setSavedConversations] = useState<AiConversationSummary[]>([]);
   const [activePanel, setActivePanel] = useState<'history' | 'usage' | 'model' | 'quick' | 'memory' | 'references' | 'skills' | 'help' | null>(null);
   const popoverRoot = useRef<HTMLElement>(null);
   const closePopover = () => {
@@ -154,6 +161,10 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
   const [model, setModel] = useState('');
   const prompt = session.draft ?? '';
   const [storageError, setStorageError] = useState('');
+  const [storageReady, setStorageReady] = useState(false);
+  const [storageAttempt, setStorageAttempt] = useState(0);
+  const [legacyWarning, setLegacyWarning] = useState(false);
+  const [conversationError, setConversationError] = useState('');
   const [actionError, setActionError] = useState('');
   const [notice, setNotice] = useState('');
   const [copied, setCopied] = useState('');
@@ -180,7 +191,9 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
   }
   useLayoutEffect(() => { if (panelHidden) liveFollow.current = false; }, [panelHidden]);
   const previewId = previewSelection?.location === reviewLocation ? previewSelection.id : null;
-  if (previewSelection && previewSelection.location !== reviewLocation) {
+  const [previousReviewLocation, setPreviousReviewLocation] = useState(reviewLocation);
+  if (previousReviewLocation !== reviewLocation) {
+    setPreviousReviewLocation(reviewLocation);
     setPreviewSelection(null); setLiveFollowing(false); setLiveDraft(null);
   }
   useLayoutEffect(() => { reviewLocationRef.current = reviewLocation; liveFollow.current = false; draftRef.current = null; }, [reviewLocation]);
@@ -191,6 +204,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
   const lastPromptSelection = useRef<{ text: string; start: number; end: number } | null>(null);
   const pendingReferenceCaret = useRef<number | null>(null);
+  const pendingMessageReferenceCaret = useRef<number | null>(null);
   const composerContentRef = useRef<HTMLDivElement | null>(null);
   const toggleFooter = () => { setActivePanel(null); setFooterCollapsed(value => !value); };
   const editRef = useRef<HTMLTextAreaElement | null>(null);
@@ -207,13 +221,19 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
   const generation = useRef(0);
   const request = useRef<AbortController | null>(null);
   const writeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const conversationStore = useRef<AiConversationStore | null>(null);
+  const historyRequest = useRef(0);
+  const savedSnapshot = useRef<AiSession | null>(null);
   const mutatingRef = useRef(false);
   const access = useRef({ readOnly, switching: workspace.switching });
   useLayoutEffect(() => { access.current = { readOnly, switching: workspace.switching }; }, [readOnly, workspace.switching]);
 
-  const persist = useCallback((value: AiSession): boolean => {
+  const persist = useCallback(async (value: AiSession): Promise<boolean> => {
+    const store = conversationStore.current;
+    if (!store) return false;
     try {
-      writeAiSession(value, localStorage);
+      await store.save(value);
+      savedSnapshot.current = value;
       if (mounted.current) setStorageError('');
       return true;
     } catch (cause) {
@@ -222,32 +242,72 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     }
   }, []);
   const publish = useCallback((update: AiSession | ((current: AiSession) => AiSession), save: 'now' | 'later' | 'none' = 'later') => {
-    const value = typeof update === 'function' ? update(sessionRef.current) : update;
-    const next = touchAiConversation(value);
+    const previous = sessionRef.current;
+    const value = typeof update === 'function' ? update(previous) : update;
+    const next = save === 'none' ? value : touchAiConversation(value);
     sessionRef.current = next;
     if (mounted.current) setSession(next);
     if (save === 'none') return;
+    if (next.status !== 'running' || next.draft !== previous.draft || next.messageEdit !== previous.messageEdit) conversationStore.current?.stage(next, save === 'now');
     if (save === 'now') {
       if (writeTimer.current !== null) clearTimeout(writeTimer.current);
       writeTimer.current = null;
-      persist(next);
+      void persist(next);
     } else if (writeTimer.current === null) {
-      writeTimer.current = setTimeout(() => { writeTimer.current = null; persist(sessionRef.current); }, 250);
+      writeTimer.current = setTimeout(() => {
+        writeTimer.current = null;
+        if (!mutatingRef.current) void persist(sessionRef.current);
+      }, 250);
     }
   }, [persist]);
-  function setPrompt(draft: string, edit?: AiInlineReferenceEditRange) { publish(current => ({ ...current, draft, referenceMode: current.inlineReferences?.length ? 'explicit' : current.referenceMode, inlineReferences: reconcileAiInlineReferences(current.draft ?? '', draft, current.inlineReferences ?? [], edit) })); }
-  const openHistory = useCallback((open: boolean) => {
+  function setPrompt(draft: string, edit?: AiInlineReferenceEditRange) { publish(current => updatePromptText(current, draft, edit)); }
+  const openHistory = useCallback(async (open: boolean) => {
+    const token = ++historyRequest.current;
     if (!open) { setActivePanel(panel => panel === 'history' ? null : panel); return; }
-    try { setSavedConversations(readAiConversations(libraryId, localStorage)); setActionError(''); }
-    catch (cause) { setActionError(errorMessage(cause)); return; }
+    const store = conversationStore.current;
+    if (!store || mutatingRef.current) return;
+    setConversationError(''); setActionError('');
     setActivePanel('history');
-  }, [libraryId]);
+    try {
+      const sessions = await store.list();
+      if (mounted.current && historyRequest.current === token) setSavedConversations(sessions);
+    } catch (cause) {
+      if (mounted.current && historyRequest.current === token) setConversationError(errorMessage(cause));
+    }
+  }, []);
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        let recovery: Storage | undefined;
+        try { recovery = sessionStorage; } catch { /* Tab recovery is optional. */ }
+        const store = client === localAiClient
+          ? await openDiskAiConversationStore(libraryId, recovery)
+          : await openAiConversationStore(libraryId, localStorage, recovery);
+        if (!active) return;
+        conversationStore.current = store;
+        savedSnapshot.current = store.recovered ? null : store.session;
+        publish(store.session, 'none');
+        setLegacyWarning(!!store.legacyWarning);
+        setStorageReady(true); setStorageError('');
+        if (store.recovered) void persist(store.session);
+      } catch (cause) {
+        if (!active) return;
+        if (client !== localAiClient) publish(restoreSession(libraryId), 'none');
+        setStorageError(errorMessage(cause));
+      }
+    })();
+    return () => { active = false; };
+  }, [client, libraryId, storageAttempt, publish, persist]);
   const openUsage = useCallback((open: boolean) => setActivePanel(panel => open ? 'usage' : panel === 'usage' ? null : panel), []);
   useEffect(() => {
     const flush = () => {
       if (writeTimer.current !== null) clearTimeout(writeTimer.current);
       writeTimer.current = null;
-      persist(sessionRef.current);
+      if (!mutatingRef.current && savedSnapshot.current !== sessionRef.current) {
+        conversationStore.current?.stage(sessionRef.current, true);
+        void persist(sessionRef.current);
+      }
     };
     const onVisibilityChange = () => { if (document.visibilityState === 'hidden') flush(); };
     window.addEventListener('pagehide', flush);
@@ -263,12 +323,22 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     writeTimer.current = null;
     const current = sessionRef.current;
     const latest = current.status === 'running' ? finishSession(current, 'interrupted') : current;
-    sessionRef.current = latest; persist(latest);
+    if (!mutatingRef.current && savedSnapshot.current !== latest) void persist(latest);
+    sessionRef.current = latest;
   }, [persist]);
 
   useEffect(() => { mounted.current = true; return dispose; }, [dispose]);
   useEffect(() => {
-    if (!selectionRequest || consumedSelection.current === selectionRequest.id || ('selection' in selectionRequest ? selectionRequest.selection.libraryId : selectionRequest.libraryId) !== libraryId) return;
+    if (!storageReady || !storageError) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      if (savedSnapshot.current === sessionRef.current) return;
+      event.preventDefault(); event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [storageReady, storageError]);
+  useEffect(() => {
+    if (!storageReady || mutating || !selectionRequest || consumedSelection.current === selectionRequest.id || ('selection' in selectionRequest ? selectionRequest.selection.libraryId : selectionRequest.libraryId) !== libraryId) return;
     consumedSelection.current = selectionRequest.id;
     onSelectionConsumed?.(selectionRequest.id);
     setActivePanel(null); setActionError(''); setClearing(false);
@@ -279,17 +349,16 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
       try {
         if (!item) throw new Error(t('引用对象不可用'));
         const result = insertAiInlineReference(draft, current.inlineReferences ?? [], item, range.start, range.end);
-        const next = { ...current, draft: result.text, inlineReferences: result.references, referenceMode: 'explicit' as const };
+        const next = { ...current, draft: result.text, inlineReferences: result.references, referenceMode: current.referenceMode ?? 'auto' as const };
         resolveAiComposerContext(controller.getSnapshot().notebook, next);
-        if (!persist(next)) return;
         pendingReferenceCaret.current = result.caret;
-        publish(next, 'none');
+        publish(next, 'now');
       } catch (cause) { setActionError(errorMessage(cause)); }
       return;
     }
-    publish(current => ({ ...current, selection: selectionRequest.selection, libraryScope: undefined, referenceMode: 'explicit' }));
+    publish(current => ({ ...current, selection: selectionRequest.selection, libraryScope: undefined, referenceMode: current.referenceMode ?? 'auto' }));
     requestAnimationFrame(() => { if (mounted.current) (sessionRef.current.messageEdit ? editRef.current : promptRef.current)?.focus({ preventScroll: true }); });
-  }, [selectionRequest, libraryId, controller, persist, publish, onSelectionConsumed]);
+  }, [selectionRequest, libraryId, controller, publish, onSelectionConsumed, storageReady, mutating]);
   useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(''), 1800);
@@ -327,7 +396,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
   const noteCount = composerContext.value?.noteIds.length ?? 0;
   const modelScopeInfo = `${t('选定资料会发送给所选服务，请按需要选择范围。')}${session.libraryScope ? ` ${t('整库范围不包含使用手册。')}` : ''}`;
   const selectionError = session.selection ? aiTextSelectionError(library.notebook, libraryId, session.selection) : '';
-  const availableToRun = !running && !materialImporting && !mutating && !clearing && !adjustingIds.length && !workspace.switching && !library.busy && !['loading', 'error', 'conflict'].includes(library.status);
+  const availableToRun = storageReady && !running && !materialImporting && !mutating && !clearing && !adjustingIds.length && !workspace.switching && !library.busy && !['loading', 'error', 'conflict'].includes(library.status);
   const readyToRun = availableToRun && !session.messageEdit && session.proposals.length < 40;
   const materialError = (() => { try { selectAiMaterials(session.materials ?? [], session.activeMaterialIds ?? []); return ''; } catch (cause) { return errorMessage(cause); } })();
   const referenceError = session.inlineReferencesInvalid ? '句内引用已失效，请检查引用文字后重新选择。' : composerContext.error || aiReferenceError(library.notebook, draftReferences);
@@ -352,6 +421,12 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     input.focus({ preventScroll: true }); input.setSelectionRange(caret, caret);
   }, [prompt, session.inlineReferences, session.conversationId]);
   useLayoutEffect(() => {
+    const caret = pendingMessageReferenceCaret.current, input = editRef.current;
+    if (caret === null || !input) return;
+    pendingMessageReferenceCaret.current = null;
+    input.focus({ preventScroll: true }); input.setSelectionRange(caret, caret);
+  }, [session.messageEdit]);
+  useLayoutEffect(() => {
     promptInputEdit.current = null; messageInputEdit.current = null;
     const track = (input: HTMLTextAreaElement | null, pending: typeof promptInputEdit, editing = false) => {
       if (!input) return () => {};
@@ -369,7 +444,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
             const refs = draft.inlineReferences ?? reconcileAiInlineReferences(original.content, draft.content, original.inlineReferences ?? []);
             return { ...current, messageEdit: { ...draft, inlineReferences: reconcileAiInlineReferences(edit.before, input.value, refs, edit.range) } };
           }
-          return current.draft === edit.before ? { ...current, referenceMode: current.inlineReferences?.length ? 'explicit' : current.referenceMode, inlineReferences: reconcileAiInlineReferences(edit.before, input.value, current.inlineReferences ?? [], edit.range) } : current;
+          return current.draft === edit.before ? updatePromptText(current, input.value, edit.range) : current;
         });
       };
       input.addEventListener('beforeinput', remember);
@@ -468,27 +543,52 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     publish(current => finishSession(current, 'cancelled'), 'now');
   }
   function editMessage(index: number, trigger: HTMLButtonElement) {
-    if (mutatingRef.current || clearing || adjustingIds.length || workspace.switching || library.busy || sessionRef.current.messageEdit) return;
+    if (!storageReady || mutatingRef.current || clearing || adjustingIds.length || workspace.switching || library.busy || sessionRef.current.messageEdit) return;
     const message = sessionRef.current.history[index];
     if (message?.role !== 'user' || message.content.length > 12000) return;
     stop(); closeReview(); editTriggerRef.current = trigger; setActionError(''); setActivePanel(null);
     publish(current => ({ ...current, messageEdit: { index, content: message.content, inlineReferences: message.inlineReferences ?? [], inlineReferencesInvalid: message.inlineReferencesInvalid } }), 'now');
   }
   function cancelMessageEdit() {
+    if (!storageReady || mutatingRef.current) return;
+    setActivePanel(panel => panel === 'references' ? null : panel);
     publish(current => ({ ...current, messageEdit: undefined })); setActionError('');
     requestAnimationFrame(() => editTriggerRef.current?.isConnected ? editTriggerRef.current.focus({ preventScroll: true }) : promptRef.current?.focus({ preventScroll: true }));
   }
-  function activateConversation(target: AiSession): boolean {
-    if (mutatingRef.current || adjustingIds.length || clearing && target.conversationId !== sessionRef.current.conversationId) return false;
-    const current = sessionRef.current;
-    const stopped = current.status === 'running' ? finishSession(current, 'interrupted') : current;
-    const next = touchAiConversation(target);
-    setMaterialPreview(null);
-    try { setSavedConversations(switchAiConversation(stopped, next, localStorage)); }
-    catch (cause) { setActionError(errorMessage(cause)); return false; }
+  async function saveBeforeChanging(next: AiSession): Promise<boolean> {
+    if (!conversationStore.current || mutatingRef.current) return false;
+    if (writeTimer.current !== null) clearTimeout(writeTimer.current);
+    writeTimer.current = null;
+    mutatingRef.current = true; setMutating(true);
+    try {
+      const value = touchAiConversation(next);
+      if (!await persist(value) || !mounted.current) return false;
+      publish(value, 'none');
+      return true;
+    } finally { mutatingRef.current = false; if (mounted.current) setMutating(false); }
+  }
+  async function activateConversation(target: AiSession | string, current = sessionRef.current): Promise<boolean> {
+    const store = conversationStore.current;
+    if (!store || mutatingRef.current || adjustingIds.length || clearing && (typeof target === 'string' || target.conversationId !== current.conversationId)) return false;
     generation.current++; request.current?.abort(); request.current = null;
     if (writeTimer.current !== null) clearTimeout(writeTimer.current);
     writeTimer.current = null;
+    const stopped = current.status === 'running' ? touchAiConversation(finishSession(current, 'interrupted')) : current;
+    if (stopped !== current) { finishLiveDraft(); publish(stopped, 'none'); }
+    mutatingRef.current = true; setMutating(true); setConversationError('');
+    let next: AiSession;
+    try { next = await store.activate(stopped, typeof target === 'string' ? target : touchAiConversation(target)); }
+    catch (cause) {
+      if (mounted.current) {
+        const error = errorMessage(cause);
+        if (activePanel === 'history') setConversationError(error);
+        else setActionError(error);
+        if (savedSnapshot.current !== sessionRef.current) void persist(sessionRef.current);
+      }
+      return false;
+    } finally { mutatingRef.current = false; if (mounted.current) setMutating(false); }
+    if (!mounted.current) return false;
+    savedSnapshot.current = next;
     followLatest.current = true; setFollowing(true);
     publish(next, 'none'); setStorageError(''); setActionError(''); setNotice(''); setCopied(''); setClearing(false); setPreviewSelection(null); setMaterialPreview(null); setActivePanel(null); setAdjustingIds([]);
     pauseLiveReview(); setLiveDraft(null); draftRef.current = null; lastGenerated.current = null;
@@ -496,15 +596,17 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     return true;
   }
   function newConversation() {
+    if (mutatingRef.current) return;
     if (!aiConversationHasContent(sessionRef.current)) { setActivePanel(null); promptRef.current?.focus(); return; }
-    activateConversation(identifyAiConversation(createAiSession(libraryId)));
+    void activateConversation(identifyAiConversation(createAiSession(libraryId)));
   }
   function clearSession() {
-    activateConversation(identifyAiConversation(createAiSession(libraryId), sessionRef.current.conversationId));
+    void activateConversation(identifyAiConversation(createAiSession(libraryId), sessionRef.current.conversationId));
   }
-  function selectConversation(target: AiSession) {
+  function selectConversation(target: AiConversationSummary) {
+    if (mutatingRef.current) return;
     if (target.conversationId === sessionRef.current.conversationId) { setActivePanel(null); (sessionRef.current.messageEdit ? editRef.current : promptRef.current)?.focus({ preventScroll: true }); return; }
-    activateConversation(target);
+    if (target.conversationId) void activateConversation(target.conversationId);
   }
   async function run(event?: FormEvent<HTMLFormElement>, retry = false, editingMessage = false, continuing = false) {
     event?.preventDefault();
@@ -539,17 +641,12 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     try { context = createAiToolContext(snapshot.notebook, libraryId, task.noteIds, task.selection, task.materials, task.support); }
     catch (cause) { setActionError(errorMessage(cause)); return; }
     const next = editingMessage ? { ...task.session, draft: original.draft, selection: original.selection, references: original.references, referenceMode: original.referenceMode, libraryScope: original.libraryScope, inlineReferences: original.inlineReferences, inlineReferencesInvalid: original.inlineReferencesInvalid, activeMaterialIds: original.activeMaterialIds } : task.session;
-    if (editingMessage) {
-      try { setSavedConversations(switchAiConversation({ ...original, messageEdit: undefined }, touchAiConversation(next), localStorage)); }
-      catch (cause) { setActionError(errorMessage(cause)); return; }
-      if (writeTimer.current !== null) clearTimeout(writeTimer.current);
-      writeTimer.current = null;
-    } else if (!persist(next)) return;
+    if (editingMessage ? !await activateConversation(next, { ...original, messageEdit: undefined }) : !await saveBeforeChanging(next)) return;
     followLatest.current = true; setFollowing(true);
     setActivePanel(null);
-    publish(next, 'none'); setActionError(''); setNotice('');
-    liveFollow.current = true; setLiveFollowing(true); setLiveDraft(null); draftRef.current = null; lastGenerated.current = null;
-    setPreviewSelection({ id: 'live:waiting', location: reviewLocation });
+    setActionError(''); setNotice('');
+    setLiveDraft(null); draftRef.current = null; lastGenerated.current = null;
+    setPreviewSelection(liveFollow.current ? { id: 'live:waiting', location: reviewLocation } : null);
     const abort = new AbortController(); request.current = abort; const token = ++generation.current;
     const accept = () => mounted.current && generation.current === token && !abort.signal.aborted;
     const progress = (value: AiRunProgress) => {
@@ -592,15 +689,15 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     if (!remaining.length) { closeReview(); return; }
     setPreviewSelection(selection => selection ? { ...selection, id: remaining.find(item => item.id === selection.id)?.id ?? remaining[0].id } : null);
   }
-  function rejectProposal(proposal: AiProposal, restore = false) {
+  async function rejectProposal(proposal: AiProposal, restore = false) {
     if (mutatingRef.current || sessionRef.current.status === 'running' || storageError || adjustingIds.includes(proposal.id)) return;
     const reason = unavailableReason(controller.getSnapshot(), access.current.readOnly, access.current.switching);
     if (reason) { setActionError(reason); return; }
     const current = sessionRef.current;
     if (!current.proposals.includes(proposal) || isAiProposalApplied(current, proposal.id)) return;
     const next: AiSession = { ...current, rejectedIds: restore ? (current.rejectedIds ?? []).filter(id => id !== proposal.id) : [...new Set([...(current.rejectedIds ?? []), proposal.id])] };
-    if (!persist(next)) return;
-    publish(next, 'none'); setActionError(''); setNotice('');
+    if (!await saveBeforeChanging(next)) return;
+    setActionError(''); setNotice('');
     if (restore) selectReview(proposal.id);
     else if (previewSelection) continueReview(next, proposal);
   }
@@ -613,8 +710,8 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     if (!current.proposals.includes(proposal) || isAiProposalApplied(current, proposal.id) || current.rejectedIds?.includes(proposal.id)) return false;
     const adjusted = reviseAiProposal(snapshot.notebook, proposal, adjustment, libraryId, current.changes);
     const next = { ...current, proposals: current.proposals.map(item => item.id === proposal.id ? adjusted : item) };
-    if (!persist(next)) return false;
-    publish(next, 'none'); setActionError(''); setNotice('');
+    if (!await saveBeforeChanging(next)) return false;
+    setActionError(''); setNotice('');
     return true;
   }
   async function changeProposal(proposal: AiProposal, undo = false, group?: AiProposal[], keepReview = false) {
@@ -658,7 +755,13 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
       const rebased = new Map(rebaseAiReviewProposals(snapshot.notebook, nextState, pending, libraryId, current.changes).map(item => [item.id, item]));
       nextSession = { ...nextSession, proposals: nextSession.proposals.map(item => rebased.get(item.id) ?? item) };
       // Record approval before changing the notebook, including when its durable save later fails.
-      if (!persist(nextSession)) return;
+      nextSession = touchAiConversation(nextSession);
+      if (!await persist(nextSession)) return;
+      if (!mounted.current || generation.current !== token || controller.getSnapshot().notebook !== snapshot.notebook) {
+        await persist(current);
+        if (mounted.current) setActionError('笔记在保存建议时已变化，请重新核对后再试。');
+        return;
+      }
       publish(nextSession, 'none'); controller.setState(nextState);
       if (keepReview || undo && previewSelection) continueReview(nextSession, proposal);
       else if (!undo) closeReview();
@@ -693,9 +796,14 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     pauseLiveReview();
   }
   function selectReview(id: string) { pauseLiveReview(); setPreviewSelection({ id, location: reviewLocation, focus: ++reviewFocus.current }); }
-  function resumeLiveReview() {
+  function toggleLiveReview() {
+    if (liveFollow.current) {
+      if (running) closeReview();
+      else pauseLiveReview();
+      return;
+    }
     liveFollow.current = true; setLiveFollowing(true);
-    setPreviewSelection({ id: draftRef.current?.id ?? lastGenerated.current?.id ?? 'live:waiting', location: reviewLocation });
+    if (running) setPreviewSelection({ id: draftRef.current?.id ?? lastGenerated.current?.id ?? 'live:waiting', location: reviewLocation });
   }
   const pendingProposals = session.proposals.filter(proposal => !isAiProposalApplied(session, proposal.id) && !session.rejectedIds?.includes(proposal.id));
   const previewProposal = liveDraft?.id === previewId ? liveDraft : pendingProposals.find(proposal => proposal.id === previewId);
@@ -780,9 +888,8 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
       next = { ...next, draft: text, inlineReferences: reconcileAiInlineReferences(draft, text, next.inlineReferences ?? [], { ...range, inputType: 'deleteContent' }) };
       caret = range.start;
     }
-    if (!persist(next)) return;
     pendingReferenceCaret.current = caret;
-    publish(next, 'none'); mentionRange.current = null; setActivePanel(null); setActionError('');
+    publish(next, 'now'); mentionRange.current = null; setActivePanel(null); setActionError('');
   }
   function changeLibraryScope(enabled: boolean, consumeMention = true) {
     const current = sessionRef.current;
@@ -792,30 +899,49 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
   function addReference(reference: AiObjectReference) {
     const current = sessionRef.current, item = resolveAiReference(library.notebook, reference);
     if (!item) return;
-    if (current.selection && reference.kind === 'note' && reference.id !== current.selection.noteId) { setActionError('当前任务限定在选区，请先移除其他笔记引用，或取消选区后发送。'); return; }
     try {
-      const draft = current.draft ?? '', range = mentionRange.current ?? { start: draft.length, end: draft.length };
-      const result = insertAiInlineReference(draft, current.inlineReferences ?? [], item, range.start, range.end);
-      combineAiReferences(current.references ?? [], result.references.map(value => value.reference));
-      const next = { ...current, draft: result.text, inlineReferences: result.references, referenceMode: 'explicit' as const };
-      if (!persist(next)) return;
-      pendingReferenceCaret.current = result.caret;
-      publish(next, 'none'); mentionRange.current = null; setActivePanel(null); setActionError('');
+      const edit = current.messageEdit;
+      const text = edit?.content ?? current.draft ?? '';
+      const range = mentionRange.current ?? { start: text.length, end: text.length };
+      const result = insertAiInlineReference(text, (edit ? edit.inlineReferences : current.inlineReferences) ?? [], item, range.start, range.end);
+      const fixed = edit ? aiMessageContextForEdit(current, edit.index).references : current.references ?? [];
+      const references = combineAiReferences(fixed, result.references.map(value => value.reference));
+      const selection = edit ? current.history[edit.index].selection : current.selection;
+      if (selection && aiReferencedNoteIds(references).some(id => id !== selection.noteId)) throw new Error('当前任务限定在选区，请先移除其他笔记引用，或取消选区后发送。');
+      if (edit) {
+        pendingMessageReferenceCaret.current = result.caret;
+        publish({ ...current, messageEdit: { ...edit, content: result.text, inlineReferences: result.references } }, 'now');
+      } else {
+        pendingReferenceCaret.current = result.caret;
+        publish({ ...current, draft: result.text, inlineReferences: result.references, referenceMode: current.referenceMode ?? 'auto' }, 'now');
+      }
+      mentionRange.current = null; setActivePanel(null); setActionError('');
     } catch (cause) { setActionError(errorMessage(cause)); }
+  }
+  function referencePickerOpen(open: boolean, input: HTMLTextAreaElement | null) {
+    if (open && activePanel !== 'references') {
+      mentionRange.current = input ? { start: input.selectionStart, end: input.selectionEnd } : null;
+      setMentionQuery('');
+    }
+    setActivePanel(panel => open ? 'references' : panel === 'references' ? null : panel);
   }
   function changePrompt(input: HTMLTextAreaElement) {
     const pending = promptInputEdit.current; promptInputEdit.current = null;
     setPrompt(input.value, pending?.before === (sessionRef.current.draft ?? '') ? pending.range : undefined);
-    if (composing.current || sessionRef.current.messageEdit) return;
+    if (!sessionRef.current.messageEdit) openTypedReference(input, sessionRef.current.inlineReferences);
+  }
+  function openTypedReference(input: HTMLTextAreaElement, references?: AiInlineReference[]) {
+    if (composing.current) return;
     const end = input.selectionStart, match = /(?:^|[^a-zA-Z0-9_])@([^\s@]*)$/.exec(input.value.slice(0, end));
     if (match) {
       const start = end - match[1].length - 1;
-      if (sessionRef.current.inlineReferences?.some(item => item.start === start && item.end <= end)) return;
+      if (references?.some(item => item.start === start && item.end <= end)) return;
       mentionRange.current = { start, end };
       setMentionQuery(match[1]); setActivePanel('references');
     }
   }
-  function changeMessage(content: string) {
+  function changeMessage(input: HTMLTextAreaElement) {
+    const content = input.value;
     const pending = messageInputEdit.current; messageInputEdit.current = null;
     publish(current => {
       const edit = current.messageEdit;
@@ -824,6 +950,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
       const refs = edit.inlineReferences ?? reconcileAiInlineReferences(original.content, edit.content, original.inlineReferences ?? []);
       return { ...current, messageEdit: { ...edit, content, inlineReferences: reconcileAiInlineReferences(edit.content, content, refs, pending?.before === edit.content ? pending.range : undefined) } };
     });
+    openTypedReference(input, sessionRef.current.messageEdit?.inlineReferences);
   }
   function openObject(reference: AiObjectReference) {
     if (!resolveAiReference(controller.getSnapshot().notebook, reference)) return;
@@ -951,19 +1078,21 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
                   return <button key={`${reference.kind}:${reference.id}`} type="button" disabled={!item} onClick={() => openObject(reference)}>@{item?.label ?? t('引用对象不可用')}</button>;
                 })}</div>}
                 <label className="visually-hidden" htmlFor="mewiki-ai-message-edit">{t('编辑消息内容')}</label>
-                <AiDraftRows input={editRef} text={session.messageEdit.content} references={session.messageEdit.inlineReferences ?? []} onOpen={openReplyNote} onRemove={inline => removeDraftRow(inline, true)} suspended={panelHidden || settingsOpen}>
-                <textarea ref={editRef} id="mewiki-ai-message-edit" value={session.messageEdit.content} maxLength={12000} rows={3}
-                  onChange={event => changeMessage(event.currentTarget.value)}
+                <AiDraftReferences input={editRef} text={session.messageEdit.content} references={session.messageEdit.inlineReferences ?? []} onOpen={openReplyNote} onRemove={inline => removeDraftRow(inline, true)} suspended={panelHidden || settingsOpen}>
+                <textarea ref={editRef} id="mewiki-ai-message-edit" value={session.messageEdit.content} readOnly={!storageReady || mutating} maxLength={12000} rows={3}
+                  onChange={event => changeMessage(event.currentTarget)} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={event => { composing.current = false; changeMessage(event.currentTarget); }}
                   onKeyDown={event => {
                     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-                    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelMessageEdit(); }
+                    if (event.key === 'Escape' && activePanel !== 'references') { event.preventDefault(); event.stopPropagation(); cancelMessageEdit(); }
                     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); if (canResend) event.currentTarget.form?.requestSubmit(); }
                   }} />
-                </AiDraftRows>
+                </AiDraftReferences>
                 {editSelectionError && <p role="alert">{localizeError(editSelectionError)}</p>}
                 {editedContext.error && <p role="alert">{localizeError(editedContext.error)}</p>}
                 {session.messageEdit.inlineReferencesInvalid && <p role="alert">{t('句内引用已失效，请检查引用文字后重新选择。')} <button type="button" className="mewiki-ai-text-button" onClick={() => publish(current => ({ ...current, messageEdit: current.messageEdit ? { ...current.messageEdit, inlineReferences: [], inlineReferencesInvalid: undefined } : undefined }))}>{t('清除失效引用')}</button></p>}
-                <div><button type="button" onClick={cancelMessageEdit}>{t('取消编辑')}</button><button type="submit" disabled={!canResend}>{t('重新发送')}</button></div>
+                <div><AiReferencePicker state={library.notebook} open={activePanel === 'references'} initialQuery={mentionQuery} disabled={!storageReady || mutating || !!editedContext.error}
+                  onOpenChange={open => referencePickerOpen(open, editRef.current)} onSelect={addReference} />
+                  <button type="button" onClick={cancelMessageEdit}>{t('取消编辑')}</button><button type="submit" disabled={!canResend}>{t('重新发送')}</button></div>
               </form> : !!message.content && (message.role === 'assistant' ? <TextOutput text={message.content} markdown /> : renderUserText(message))}
               </div>
               {message.role === 'assistant' && renderProposals(session.proposals.filter(proposal => message.activity?.proposalIds.includes(proposal.id)))}
@@ -988,13 +1117,18 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
         {session.status === 'interrupted' && <p role="status">{t('上次任务已中断，已生成的结果仍可查看。')}</p>}
         {session.proposals.length >= 40 && <p>{t('本会话建议已达到上限，请新建会话后继续。')}</p>}
         {blockedReason && <p>{localizeError(blockedReason)}</p>}
-        {storageError && <p className="mewiki-ai-error" role="alert">{localizeError(storageError)}</p>}
+        {!storageReady && !storageError && <p role="status">{t('正在读取 AI 对话…')}</p>}
+        {legacyWarning && <p className="mewiki-ai-error" role="status">{t('已迁移可读取的旧对话。无法读取的旧记录仍保留在原处。')}</p>}
+        {storageError && (activePanel !== 'history' || storageError !== conversationError) && <p className="mewiki-ai-error" role="alert">{localizeError(storageError)} <button type="button" className="mewiki-ai-text-button" disabled={mutating} onClick={() => {
+          if (storageReady) void persist(sessionRef.current);
+          else { setStorageError(''); setStorageAttempt(attempt => attempt + 1); }
+        }}>{storageReady ? t('重试保存') : t('重新读取')}</button></p>}
         {session.error && <p className="mewiki-ai-error" role="alert">{localizeError(session.error)}{session.failure?.recovery === 'settings' && <> <button type="button" className="mewiki-ai-text-button" onClick={() => { close(); onSettings(); }}>{t('前往 AI 服务设置')}</button></>}{!!retrySeconds && <span className="mewiki-ai-retry-wait">{t`${retrySeconds} 秒后可重试`}</span>}</p>}
         {session.failure?.recovery === 'revise' && session.lastRequest && <p><button type="button" className="mewiki-ai-text-button" disabled={!availableToRun} onClick={event => {
           const index = session.history.findIndex(message => message.id === session.lastRequest?.messageId && message.role === 'user');
           if (index >= 0) editMessage(index, event.currentTarget);
         }}>{t('修改要求后重新发送')}</button></p>}
-        {actionError && <p className="mewiki-ai-error" role="alert">{localizeError(actionError)}</p>}
+        {actionError && actionError !== storageError && <p className="mewiki-ai-error" role="alert">{localizeError(actionError)}</p>}
         {selectionError && <p className="mewiki-ai-error" role="alert">{localizeError(selectionError)}</p>}
         {materialError && <p className="mewiki-ai-error" role="alert">{localizeError(materialError)}</p>}
         {referenceError && <p className="mewiki-ai-error" role="alert">{localizeError(referenceError)}{session.inlineReferencesInvalid && <> <button type="button" className="mewiki-ai-text-button" onClick={() => publish(current => ({ ...current, inlineReferences: [], inlineReferencesInvalid: undefined, referenceMode: 'explicit' }), 'now')}>{t('清除失效引用')}</button></>}</p>}
@@ -1012,24 +1146,23 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     <form className="mewiki-ai-task-form" data-footer-collapsed={footerCollapsed} onSubmit={event => void run(event)}>
       {clearing && <div className="mewiki-ai-clear-confirmation" role="group" aria-label={t('清空会话确认')}>
         <p>{t('清空当前对话、建议和撤回记录，其他对话与已应用的内容保留。')}</p>
-        <div><button type="button" onClick={clearSession}>{t('确认清空')}</button><button type="button" onClick={() => setClearing(false)}>{t('取消')}</button></div>
+        <div><button type="button" disabled={mutating} onClick={clearSession}>{t('确认清空')}</button><button type="button" disabled={mutating} onClick={() => setClearing(false)}>{t('取消')}</button></div>
       </div>}
       <AiMaterials key={`${libraryId}:${session.conversationId}`} libraryId={libraryId} materials={session.materials ?? []} activeIds={session.activeMaterialIds ?? []}
-        disabled={running || mutating || clearing || workspace.switching || !!session.messageEdit || !!adjustingIds.length} onBusyChange={setMaterialImporting} onPreview={setMaterialPreview}
-        onAdd={material => {
+        disabled={!storageReady || running || mutating || clearing || workspace.switching || !!session.messageEdit || !!adjustingIds.length} onBusyChange={setMaterialImporting} onPreview={setMaterialPreview}
+        onAdd={async material => {
           const current = sessionRef.current;
           if (!mounted.current || current.conversationId !== session.conversationId || current.libraryId !== material.libraryId) return;
           const materials = addAiMaterial(current.materials ?? [], material);
           const activeMaterialIds = [...new Set([...(current.activeMaterialIds ?? []), material.id])];
           if (activeMaterialIds.length > 6) throw new Error('一次最多使用 6 份辅助材料。');
           const next = { ...current, materials, activeMaterialIds };
-          if (!persist(next)) throw new Error('AI 会话未能保存，请保持窗口打开。');
-          publish(next, 'none');
+          if (!await saveBeforeChanging(next)) throw new Error('AI 会话未能保存，请保持窗口打开。');
         }} onRemove={id => {
           const current = sessionRef.current, activeMaterialIds = (current.activeMaterialIds ?? []).filter(item => item !== id);
           const referenced = current.history.some(message => message.materialIds?.includes(id));
           const next = { ...current, activeMaterialIds, materials: referenced ? current.materials : current.materials?.filter(item => item.id !== id) };
-          if (persist(next)) publish(next, 'none');
+          publish(next, 'now');
         }}>
       <div className="mewiki-ai-composer">
         <div ref={composerContentRef} className="mewiki-ai-composer-content">
@@ -1049,22 +1182,20 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
           <blockquote title={session.selection.text}>{session.selection.text}</blockquote>
         </div>}
         <label className="visually-hidden" htmlFor="mewiki-ai-task-prompt">{t('任务要求')}</label>
-        <AiDraftRows input={promptRef} text={prompt} references={session.inlineReferences ?? []} onOpen={openReplyNote} onRemove={removeDraftRow} suspended={panelHidden || settingsOpen}>
+        <AiDraftReferences input={promptRef} text={prompt} references={session.inlineReferences ?? []} onOpen={openReplyNote} onRemove={removeDraftRow} suspended={panelHidden || settingsOpen}>
         <textarea ref={promptRef} id="mewiki-ai-task-prompt" value={prompt} onFocus={revealPrompt} onBlur={event => {
           const input = event.currentTarget;
           lastPromptSelection.current = { text: input.value, start: input.selectionStart, end: input.selectionEnd };
-        }} onChange={event => changePrompt(event.currentTarget)} disabled={mutating || clearing} maxLength={12000} rows={2} placeholder={t('向 AI 提问，或描述要完成的笔记任务…')} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={event => { composing.current = false; changePrompt(event.currentTarget); }} onKeyDown={event => {
+        }} onChange={event => changePrompt(event.currentTarget)} readOnly={!storageReady || mutating} disabled={clearing} maxLength={12000} rows={2} placeholder={t('向 AI 提问，或描述要完成的笔记任务…')} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={event => { composing.current = false; changePrompt(event.currentTarget); }} onKeyDown={event => {
           if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || composing.current) return;
           event.preventDefault();
           if (canRun) event.currentTarget.form?.requestSubmit();
         }} />
-        </AiDraftRows>
+        </AiDraftReferences>
         </div>
         <div className="mewiki-ai-composer-controls">
-          <AiReferencePicker state={library.notebook} open={activePanel === 'references'} initialQuery={mentionQuery} current={currentObject} libraryScope={!!session.libraryScope} selectionLocked={!!session.selection} onPinCurrent={() => { if (currentObject) pinReference(currentObject); }} onLibraryScopeChange={changeLibraryScope} disabled={mutating || clearing || !!session.messageEdit} onOpenChange={open => {
-            if (open && activePanel !== 'references') { const input = promptRef.current; mentionRange.current = input ? { start: input.selectionStart, end: input.selectionEnd } : null; setMentionQuery(''); }
-            setActivePanel(panel => open ? 'references' : panel === 'references' ? null : panel);
-          }} onSelect={addReference} />
+          {!session.messageEdit && <AiReferencePicker state={library.notebook} open={activePanel === 'references'} initialQuery={mentionQuery} current={currentObject} libraryScope={!!session.libraryScope} selectionLocked={!!session.selection} onPinCurrent={() => { if (currentObject) pinReference(currentObject); }} onLibraryScopeChange={changeLibraryScope} disabled={!storageReady || mutating || clearing}
+            onOpenChange={open => referencePickerOpen(open, promptRef.current)} onSelect={addReference} />}
           <AiSkillsPanel guidance={guidanceState.value} selectedIds={session.skillIds ?? []} disabled={running || mutating || clearing || !!session.messageEdit || !!guidanceState.error} open={activePanel === 'skills'} onOpenChange={open => setActivePanel(panel => open ? 'skills' : panel === 'skills' ? null : panel)} onSave={saveGuidance} onSelectionChange={skillIds => publish(current => ({ ...current, skillIds }), 'now')} prompt={prompt} moduleId={currentReference?.kind === 'symbol' ? 'symbols' : currentReference?.kind === 'term' ? 'terms' : currentReference?.kind === 'map' ? 'maps' : library.notebook.view === 'foundations' ? 'foundations' : 'notes'} />
           <div ref={quickMenuRef} className="mewiki-ai-quick-menu" onKeyDown={event => {
             if (event.key === 'Escape' && activePanel === 'quick') { event.preventDefault(); event.stopPropagation(); setActivePanel(null); quickTriggerRef.current?.focus(); }
@@ -1097,7 +1228,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
               <div className="mewiki-ai-model-scope"><FileText size={13} aria-hidden="true" /><span>{noteCount === 1 ? t('1 篇笔记与词典') : t`${noteCount} 篇笔记与词典`}</span><span role="img" aria-label={modelScopeInfo} title={modelScopeInfo} tabIndex={0}><Info size={13} aria-hidden="true" /></span></div>
             </div>
           </details>
-          {running && <button type="button" data-ui="icon-action" aria-label={t('跟随 AI 修改')} title={t('跟随 AI 修改')} aria-pressed={liveFollowing} onClick={() => liveFollowing ? closeReview() : resumeLiveReview()}><Eye size={15} /></button>}
+          <button type="button" data-ui="icon-action" aria-label={t('跟随 AI 修改')} title={t('跟随 AI 修改')} aria-pressed={liveFollowing} onClick={toggleLiveReview}><Eye size={15} /></button>
           {running ? <button type="button" className="mewiki-ai-send mewiki-ai-stop" aria-label={t('停止任务')} title={t('停止任务')} onClick={stop}><Square size={15} fill="currentColor" /></button>
             : <button type="submit" className="mewiki-ai-send" aria-label={t('发送消息')} title={t('发送消息')} disabled={!canRun}><ArrowUp size={18} /></button>}
         </div>
@@ -1107,14 +1238,14 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
       <button type="button" className="mewiki-ai-footer-handle" aria-label={footerCollapsed ? t('展开底部导航栏') : t('收起底部导航栏')} title={footerCollapsed ? t('展开底部导航栏') : t('收起底部导航栏')} aria-expanded={!footerCollapsed} aria-controls="mewiki-ai-session-bar" onClick={toggleFooter}><span aria-hidden="true" /></button>
       <footer id="mewiki-ai-session-bar" className="mewiki-ai-session-bar" hidden={footerCollapsed}>
         <div id="mewiki-ai-session-navigation" className="mewiki-ai-session-navigation" hidden={footerCollapsed}>
-        <AiConversationPanel sessions={listAiConversations(savedConversations, session)} currentId={session.conversationId!} open={activePanel === 'history'} disabled={mutating || clearing || !!adjustingIds.length} onOpenChange={openHistory} onSelect={selectConversation} onCreate={newConversation} />
+        <AiConversationPanel sessions={listAiConversations(savedConversations, session)} currentId={session.conversationId!} open={activePanel === 'history'} unavailable={!storageReady} disabled={mutating || clearing || !!adjustingIds.length} error={conversationError} onOpenChange={openHistory} onSelect={selectConversation} onCreate={newConversation} />
         <span className="mewiki-ai-session-title" title={conversationTitle}>{conversationTitle}</span>
         <div role="toolbar" aria-label={t('AI 会话操作')}>
           <button type="button" data-ui="icon-action" aria-label={t('复制对话')} title={t('复制对话')} disabled={running || !messages.some(message => !!message.content)} onClick={() => void copyText(copyAiConversationText(messages, t('你'), t('觅维')), 'conversation')}>{copied === 'conversation' ? <Check size={14} /> : <Copy size={14} />}</button>
           <AiUsagePanel session={session} open={activePanel === 'usage'} onOpenChange={openUsage} />
-          <AiMemoryPanel value={session.memoryInstructions ?? ''} count={session.history.length} open={activePanel === 'memory'} disabled={running || mutating || clearing || !!session.messageEdit} onOpenChange={open => setActivePanel(panel => open ? 'memory' : panel === 'memory' ? null : panel)} onChange={memoryInstructions => publish(current => ({ ...current, memoryInstructions }))} />
+          <AiMemoryPanel value={session.memoryInstructions ?? ''} count={session.history.length} open={activePanel === 'memory'} disabled={!storageReady || running || mutating || clearing || !!session.messageEdit} onOpenChange={open => setActivePanel(panel => open ? 'memory' : panel === 'memory' ? null : panel)} onChange={memoryInstructions => publish(current => ({ ...current, memoryInstructions }))} />
           <AiProductHelp open={activePanel === 'help'} onOpenChange={open => setActivePanel(panel => open ? 'help' : panel === 'help' ? null : panel)} onOpenModule={(id: AiProductModuleId) => openObject({ kind: 'module', id })} />
-          <button type="button" data-ui="icon-action" aria-label={t('清空会话')} title={t('清空会话')} disabled={running || mutating || clearing || !!adjustingIds.length} onClick={() => { setActivePanel(null); setClearing(true); }}><Eraser size={14} /></button>
+          <button type="button" data-ui="icon-action" aria-label={t('清空会话')} title={t('清空会话')} disabled={!storageReady || running || mutating || clearing || !!adjustingIds.length} onClick={() => { setActivePanel(null); setClearing(true); }}><Eraser size={14} /></button>
           <button type="button" data-ui="icon-action" aria-label={t('AI 服务设置')} title={t('AI 服务设置')} onClick={() => { close(); onSettings(); }}><Settings2 size={14} /></button>
         </div>
         </div>

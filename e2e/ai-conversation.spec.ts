@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { createAiSession } from '../src/ai/session.ts';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
 import { expandAiProposalCards, expectAiPanelInViewport, openAiWorkspace as openAi } from './helpers/ai.ts';
+import { readSavedAiSession, replaceSavedAiSession } from './helpers/aiStorage.ts';
 
 async function setup(page: Page, locale = 'zh-CN') {
   const state = createNotebookFixture();
@@ -20,6 +21,40 @@ async function setup(page: Page, locale = 'zh-CN') {
   return state;
 }
 const done = (message: unknown) => JSON.stringify({ type: 'done', result: { message, usage: { inputTokens: 10, outputTokens: 2 } } }) + '\n';
+
+test('creates a conversation with a full legacy archive and preserves the previous draft after reload', async ({ page }) => {
+  await setup(page);
+  const previous = { ...createAiSession('default'), conversationId: 'old-0', conversationTitle: '之前的对话', draft: '需要保留的旧草稿' };
+  const sessions = Array.from({ length: 50 }, (_, index) => ({ ...previous, conversationId: `old-${index}`, conversationTitle: index ? `历史对话 ${index}` : previous.conversationTitle }));
+  await page.evaluate(({ previous, sessions }) => {
+    localStorage.setItem('mewiki:library:default:ai-session:v1', JSON.stringify(previous));
+    localStorage.setItem('mewiki:library:default:ai-conversations:v1', JSON.stringify({ version: 1, libraryId: 'default', sessions }));
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (this === localStorage && /:ai-(session|conversations):v1$/.test(key)) throw new DOMException('旧存储已满', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    };
+  }, { previous, sessions });
+  const ai = await openAi(page);
+  const prompt = ai.getByRole('textbox', { name: '任务要求', exact: true });
+  const historyButton = ai.getByRole('button', { name: '对话历史', exact: true });
+  const history = ai.getByRole('dialog', { name: '对话历史', exact: true });
+  await expect(prompt).toHaveValue(previous.draft);
+  await historyButton.click();
+  await history.getByRole('button', { name: '新建对话', exact: true }).click();
+  await expect(prompt).toHaveValue('');
+  await prompt.fill('新对话草稿');
+  await historyButton.click();
+  await expect(history.locator('ol button')).toHaveCount(51);
+  await history.getByRole('button', { name: '之前的对话', exact: true }).click();
+  await expect(prompt).toHaveValue(previous.draft);
+  await page.reload();
+  await expect(prompt).toHaveValue(previous.draft);
+  await historyButton.click();
+  await history.getByRole('button', { name: '新对话', exact: true }).click();
+  await expect(prompt).toHaveValue('新对话草稿');
+  expect(await page.evaluate(() => localStorage.getItem('mewiki:library:default:ai-conversations:v1'))).toBeNull();
+});
 
 test('keeps suggestions with their replies and places tools before branded MeWiki answers after reload', async ({ page }, info) => {
   await setup(page);
@@ -97,23 +132,16 @@ test('keeps suggestions with their replies and places tools before branded MeWik
   await firstProposal.getByRole('button', { name: '撤回此修改', exact: true }).click();
   await expect(firstProposal.getByText('已撤回', { exact: true })).toBeVisible();
   await page.getByTestId('mewiki-ai-launcher').click();
-  await page.evaluate(() => {
-    const key = 'mewiki:library:default:ai-session:v1';
-    const session = JSON.parse(localStorage.getItem(key)!);
-    session.history = session.history.slice(-2);
-    localStorage.setItem(key, JSON.stringify(session));
-  });
+  const stored = (await readSavedAiSession(page))!;
+  await replaceSavedAiSession(page, { ...stored, history: stored.history.slice(-2) });
   await page.reload(); ai = await openAi(page);
   await expect(ai.getByRole('region', { name: '历史建议', exact: true }).locator('.mewiki-ai-proposal')).toHaveCount(1);
   await expect(ai.locator('.mewiki-ai-message[data-role=assistant] .mewiki-ai-proposal')).toHaveCount(1);
   await expect(ai).not.toContainText('补充内容');
   await page.getByTestId('mewiki-ai-launcher').click();
-  await page.evaluate(() => {
-    const key = 'mewiki:library:default:ai-session:v1';
-    const session = JSON.parse(localStorage.getItem(key)!);
-    session.history.forEach((message: Record<string, unknown>) => { delete message.activity; });
-    localStorage.setItem(key, JSON.stringify(session));
-  });
+  const trimmed = (await readSavedAiSession(page))!;
+  trimmed.history.forEach(message => { delete message.activity; });
+  await replaceSavedAiSession(page, trimmed);
   await page.reload(); ai = await openAi(page);
   await expect(ai.getByRole('region', { name: '历史建议', exact: true }).locator('.mewiki-ai-proposal')).toHaveCount(2);
   await expect(ai.locator('.mewiki-ai-message[data-role=assistant]')).toContainText('第 2 轮回复正文。');
@@ -258,6 +286,7 @@ test('restores chat and an unsent draft across panel tabs, view tabs, closing an
   await expect(ai.getByText('需要保留的聊天答复。', { exact: true })).toBeVisible();
   await ai.getByRole('button', { name: '清空会话', exact: true }).click();
   await ai.getByRole('button', { name: '确认清空', exact: true }).click();
+  await expect(ai.getByRole('textbox', { name: '任务要求', exact: true })).toHaveValue('');
   await page.reload();
   await expect(ai).toBeVisible();
   await expect(ai.getByLabel('任务要求', { exact: true })).toHaveValue('');

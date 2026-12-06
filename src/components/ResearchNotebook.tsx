@@ -160,6 +160,7 @@ import {
   type ResearchNoteLibrary,
 } from "../domain/researchNoteLibraries.ts";
 import { useResearchLibrary } from "../state/useResearchNotebook.ts";
+import { librarySaveLabel } from "./researchLibraryStatus.ts";
 import ResearchTheoryDrawer from "./ResearchTheoryDrawer.tsx";
 import {
   partitionTheoryBlocks,
@@ -493,6 +494,9 @@ export default function ResearchNotebook({
   const [drawersExiting, setDrawersExiting] = useState(false);
   const [exampleTabs, setExampleTabs] = useState<Record<string, string>>({});
   const library = useResearchLibrary();
+  const { controller } = library;
+  const saveFocus = useRef<HTMLElement>(null);
+  const [manualSaveNote, setManualSaveNote] = useState("");
   const [fullPage, setFullPage] = useState(false);
   const [readOnly, setReadOnly] = useState(loadReadOnlyMode);
   const [sidebarCollapsed, setSidebarCollapsed] =
@@ -608,6 +612,29 @@ export default function ResearchNotebook({
   const outlinedNote =
     state.notes.find((note) => note.id === activeReadingPane?.noteId) ?? note;
   const showingNotes = state.view === "notes" || state.view === "foundations";
+  useEffect(() => {
+    if (!state.open || !showingNotes || settingsSection || !note.id) return;
+    const save = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "s") return;
+      const focusTarget = saveFocus.current;
+      if (!focusTarget) return;
+      const notebook = focusTarget.closest('dialog[data-testid="research-notebook"]');
+      const active = document.activeElement;
+      if (!notebook || !active || active.closest("dialog[open]") !== notebook || event.defaultPrevented) return;
+      event.preventDefault();
+      if (event.repeat || event.isComposing || event.keyCode === 229 || controller.getSnapshot().busy || workspace.switching) return;
+      // A real focus destination lets text editors commit through their normal blur handlers.
+      if (active instanceof HTMLElement && (active.isContentEditable || active.matches("input, textarea")) &&
+          (focusTarget.contains(active) || active.hasAttribute("data-research-text-picker-search")) &&
+          (!active.closest("[popover]") || active.hasAttribute("data-research-text-picker-search"))) {
+        focusTarget.focus({ preventScroll: true });
+      }
+      setManualSaveNote(note.id);
+      void controller.flush().catch(() => { /* The library controller publishes the existing conflict or save error. */ });
+    };
+    window.addEventListener("keydown", save, true);
+    return () => window.removeEventListener("keydown", save, true);
+  }, [controller, note.id, settingsSection, showingNotes, state.open, workspace.switching]);
   const compactHeader =
     showingNotes &&
     !!primaryPane &&
@@ -1008,7 +1035,7 @@ export default function ResearchNotebook({
     setAiPanelVisibility('visible');
     setAiActivation({ id: crypto.randomUUID() });
   };
-  const attachAiContent = (attachment: AiComposerAttachment, anchor: AiPanelActivation['anchor']) => {
+  const attachAiContent = (attachment: AiComposerAttachment, anchor?: AiPanelActivation['anchor']) => {
     closeEdgePanel();
     setImportError('');
     setAiSelectionRequest(attachment);
@@ -1017,9 +1044,9 @@ export default function ResearchNotebook({
     if (aiPlacement.mode === 'right') { setOutlineCollapsed(false); setAiDockActive(true); }
   };
   const attachAiSelection = (selection: AiTextSelection, anchor: AiPanelActivation['anchor']) => attachAiContent({ id: crypto.randomUUID(), selection }, anchor);
-  const sendBlockToAi = (blockId: string, anchor: DOMRect) => {
+  const sendBlockToAi = (blockId: string) => {
     if (workspace.switching || library.busy || library.status === 'loading') return;
-    attachAiContent({ id: crypto.randomUUID(), libraryId: workspace.profile.id, reference: aiBlockReference(note.id, blockId) }, anchor);
+    attachAiContent({ id: crypto.randomUUID(), libraryId: workspace.profile.id, reference: aiBlockReference(note.id, blockId) });
   };
   const copyBlockMarkdown = async (blockId: string) => {
     const snapshot = library.controller.getSnapshot().notebook;
@@ -1598,7 +1625,7 @@ export default function ResearchNotebook({
           }
           onChangeType={(type) => changeBlockType(block.id, type)}
           onCopyMarkdown={() => copyBlockMarkdown(block.id)}
-          onSendToAi={(anchor) => sendBlockToAi(block.id, anchor)}
+          onSendToAi={() => sendBlockToAi(block.id)}
         />
       )}
       {block.type === "heading" && (
@@ -2506,6 +2533,8 @@ export default function ResearchNotebook({
                           }}
                         >
                           <section
+                            ref={saveFocus}
+                            tabIndex={-1}
                             className={`research-notebook-editor${readOnly ? " is-readonly" : ""}`}
                             aria-label={t("研究笔记编辑器")}
                             data-reading-pane-id="primary"
@@ -2878,6 +2907,10 @@ export default function ResearchNotebook({
                               />
                               <div className="research-note-times">
                                 <ResearchNoteReviewTime note={note} />
+                                {manualSaveNote === note.id && <span className="research-note-updated" role="status" data-testid="research-note-save-feedback"
+                                  title={localizeError(library.error || library.cacheError)}>
+                                  {library.cacheError ? t("保存异常") : library.status === "browser" ? t("浏览器中已保存") : librarySaveLabel(library)}
+                                </span>}
                                 <span className="research-note-updated" title={`${t("最近编辑：")}${new Date(note.updatedAt).toLocaleString(interfaceLocale(), { hour12: false })}`}>
                                   {t("最近编辑：")}<time dateTime={note.updatedAt}>
                                     {new Date(note.updatedAt).toLocaleString(

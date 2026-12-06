@@ -29,6 +29,16 @@ async function openReferences(page: Page, text = source, activate = true, ambigu
   return { block, editor: block.locator('[contenteditable="true"]') };
 }
 
+test("saves the current browser note with the keyboard shortcut", async ({ page }) => {
+  const { block, editor } = await openReferences(page, "原始正文");
+  await editor.fill("浏览器保存正文");
+  await editor.press("Meta+s");
+  await expect(page.getByTestId("research-note-save-feedback")).toHaveText("浏览器中已保存");
+  await expect(editor).toHaveCount(0);
+  await page.reload();
+  await expect(block).toContainText("浏览器保存正文");
+});
+
 test("reopens a rendered inline formula and edits its scripts without touching adjacent text", async ({ page }) => {
   const { block, editor } = await openReferences(page, "起点 $q$，另一个 $q$ 结束。", false);
   await block.locator(".research-inline-formula").nth(1).click();
@@ -386,6 +396,31 @@ test("announces the active candidate and edits an atom from the keyboard", async
   const activeId = await editor.getAttribute("aria-activedescendant"); expect(activeId).toBeTruthy();
   await expect(page.locator(`[id="${activeId}"]`)).toHaveAttribute("role", "option");
   await expect(editor).toHaveAttribute("aria-autocomplete", "list");
+});
+
+for (const colorScheme of ["light", "dark"] as const) test(`highlights the full active term and symbol candidate in ${colorScheme} mode`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme });
+  const { editor } = await openReferences(page, "前文", true, true);
+  for (const [trigger, label] of [["#", "插入术语"], ["￥", "插入词典符号"]]) {
+    await editor.fill(trigger);
+    const picker = page.getByRole("dialog", { name: label, exact: true });
+    const options = picker.getByRole("listbox").getByRole("option");
+    await expect(options).toHaveCount(2);
+    const darkBackground = "rgb(1, 53, 124)";
+    const first = options.first(), second = options.last();
+    await expect(first).toHaveCSS("background-color", darkBackground);
+    await expect(second).not.toHaveCSS("background-color", darkBackground);
+    await editor.press("ArrowDown");
+    await expect(second).toHaveCSS("background-color", darkBackground);
+    await expect(second.locator("strong")).toHaveCSS("color", "rgb(255, 255, 255)");
+    await expect(second.locator(trigger === "#" ? "svg" : ".research-symbol-entry-formula")).toHaveCSS("color", "rgb(255, 255, 255)");
+    await expect(first).not.toHaveCSS("background-color", darkBackground);
+    await expect.poll(() => second.evaluate(option => getComputedStyle(option, "::before").content)).toBe("none");
+    await expect(editor).toHaveAttribute("aria-activedescendant", (await second.getAttribute("id"))!);
+    await editor.press("Enter");
+    await expect(picker).toBeHidden();
+    await expect(editor.locator(`[data-reference-kind="${trigger === "#" ? "term" : "symbol"}"]`)).toHaveCount(1);
+  }
 });
 
 test("uses the visible caret when a command arrives before selectionchange", async ({ page }) => {

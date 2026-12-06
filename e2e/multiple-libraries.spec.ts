@@ -53,6 +53,49 @@ async function note(page: Page, title: string) {
   await panel.getByLabel("笔记标题", { exact: true }).fill(title);
   await panel.getByLabel("笔记标题", { exact: true }).press("Tab");
 }
+
+test("saves the focused note text to disk on Ctrl+S before the autosave timer runs", async ({ page }) => {
+  await page.goto("/");
+  const directory = path.join(root, "Save shortcut");
+  await create(page, "快捷键测试库", directory);
+  const panel = page.getByTestId("research-notebook");
+  await note(page, "快捷键保存");
+  await panel.getByRole("button", { name: "在笔记末尾插入", exact: true }).click();
+  await page.getByRole("dialog", { name: "插入笔记内容" }).getByRole("button", { name: "段落", exact: true }).click();
+  const saveStatus = panel.getByTestId("research-library-save-status");
+  await expect(saveStatus).toHaveAttribute("data-save-status", "saved");
+  const block = panel.locator(".research-note-content-frame .research-editable-text").first();
+  if (!await block.locator('[contenteditable="true"]').count()) await block.click();
+  const editor = block.locator('[contenteditable="true"]');
+  await editor.fill("刚输入的正文");
+  const clockStart = new Date();
+  await page.clock.install({ time: clockStart });
+  await page.clock.pauseAt(new Date(clockStart.getTime() + 1000));
+  const filename = path.join(directory, "research-library.webbench.json");
+  expect(await readFile(filename, "utf8")).not.toContain("刚输入的正文");
+  const saved = page.waitForResponse(response => response.request().method() === "PUT" && /\/api\/research-library(?:\?|$)/.test(response.url()), { timeout: 8000 });
+  await page.evaluate(() => document.addEventListener("keydown", event => {
+    if (event.ctrlKey && event.key.toLowerCase() === "s") document.body.dataset.savePrevented = String(event.defaultPrevented);
+  }));
+  await editor.press("Control+s");
+  expect((await saved).ok()).toBe(true);
+  await expect(page.locator("body")).toHaveAttribute("data-save-prevented", "true");
+  await expect(panel.getByTestId("research-note-save-feedback")).toContainText("已保存到本地");
+  expect(await readFile(filename, "utf8")).toContain("刚输入的正文");
+  await page.clock.resume();
+  await page.reload();
+  await expect(panel).toContainText("刚输入的正文");
+
+  await page.route(/\/api\/research-library(?:\?|$)/, route => route.request().method() === "PUT"
+    ? route.fulfill({ status: 409, json: { error: "测试版本冲突" } }) : route.fallback());
+  await enableNotebookEditing(panel);
+  await block.click();
+  await editor.fill("保留冲突草稿");
+  await editor.press("Control+s");
+  await expect(panel.getByTestId("research-note-save-feedback")).toContainText("发现版本冲突 · 当前修改已保留");
+  await expect(block).toContainText("保留冲突草稿");
+  expect(await readFile(filename, "utf8")).toContain("刚输入的正文");
+});
 test("creates separate libraries, flushes before switching and remembers each entry independently", async ({
   page,
   context,

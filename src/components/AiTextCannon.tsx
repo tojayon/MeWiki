@@ -291,7 +291,8 @@ function mountScene(layer: HTMLDivElement, scroll: HTMLDivElement, svg: SVGSVGEl
     const block = location.blockId ? [...scroll.querySelectorAll<HTMLElement>('[data-review-block-id]')].find(element => element.dataset.reviewBlockId === location.blockId) : undefined;
     const tab = location.tabId ? [...(block ?? scroll).querySelectorAll<HTMLElement>('[data-review-tab-id]')].find(element => element.dataset.reviewTabId === location.tabId) : undefined;
     const field = location.field ? [...scroll.querySelectorAll<HTMLElement>('[data-review-field]')].find(element => element.dataset.reviewField === location.field) : undefined;
-    const scope = tab ?? block ?? field ?? scroll;
+    const step = location.stepId ? [...(block ?? scroll).querySelectorAll<HTMLElement>('[data-review-flow-step-id]')].find(element => element.dataset.reviewFlowStepId === location.stepId) : undefined;
+    const scope = step ?? tab ?? block ?? field ?? scroll;
     const additions = [...scope.querySelectorAll<HTMLElement>(cannonAdditions)];
     const removals = [...scope.querySelectorAll<HTMLElement>(cannonRemovals)].filter(element => {
       const pair = cannonPair(element);
@@ -302,7 +303,7 @@ function mountScene(layer: HTMLDivElement, scroll: HTMLDivElement, svg: SVGSVGEl
     const cues: Cue[] = [], changed: Cue[] = [];
     for (const [index, element] of candidates.entries()) {
       const blockId = element.closest<HTMLElement>('[data-review-block-id]')?.dataset.reviewBlockId ?? '';
-      const key = JSON.stringify([blockId, location.tabId, location.field, index]);
+      const key = JSON.stringify([blockId, location.tabId, location.field, location.stepId, index]);
       const text = element.textContent ?? '';
       const cue = { key, element, text, blockId };
       cues.push(cue);

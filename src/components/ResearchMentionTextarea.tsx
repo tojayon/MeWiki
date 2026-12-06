@@ -40,19 +40,25 @@ export function MentionPicker({ getAnchor, popupRef, kind, choices, total, activ
   const symbol = kind === "symbol";
   const term = kind === "term";
   const [termForm, setTermForm] = useState<TermReferenceForm>("name");
+  const aliasQuery = query.trim().toLocaleLowerCase();
   const anchorRef = useRef(getAnchor);
   useLayoutEffect(() => { anchorRef.current = getAnchor; });
   const displayChoices: (ResearchChoice & { termSelection?: TermReferenceSelection })[] = choices.flatMap(choice => {
     if (choice.kind === "note") return [researchNoteChoice(choice.note)];
     if (choice.kind === "symbol") return [researchSymbolChoice(choice.symbol)];
     const base = researchTermChoice(choice.term);
-    return termReferenceFormats(choice.term).filter(selection => selection.form === termForm).map(selection => ({
-      ...base,
-      id: selection.form === "alias" ? JSON.stringify([base.id, selection.aliasId]) : base.id,
-      label: formatTermReference(choice.term, selection),
-      detail: selection.form === "name" ? base.detail : [choice.term.name, choice.term.meaning].join(" · "),
-      termSelection: selection,
-    }));
+    return termReferenceFormats(choice.term).flatMap(selection => {
+      const label = formatTermReference(choice.term, selection);
+      const matchesAlias = termForm === "name" && selection.form === "alias" && aliasQuery && label.toLocaleLowerCase().includes(aliasQuery);
+      if (selection.form !== termForm && !matchesAlias) return [];
+      return [{
+        ...base,
+        id: selection.form === "alias" ? JSON.stringify([base.id, selection.aliasId]) : base.id,
+        label,
+        detail: selection.form === "name" ? base.detail : [choice.term.name, choice.term.meaning].join(" · "),
+        termSelection: selection,
+      }];
+    });
   });
   useLayoutEffect(() => {
     const popup = popupRef.current!;
@@ -74,7 +80,7 @@ export function MentionPicker({ getAnchor, popupRef, kind, choices, total, activ
       window.visualViewport?.removeEventListener("resize", place); window.visualViewport?.removeEventListener("scroll", place);
     };
   }, [popupRef]);
-  return <div ref={popupRef} id={id} popover="manual" className="research-note-mention-picker" role="dialog" aria-label={symbol ? t("插入词典符号") : term ? t("插入术语") : t("插入笔记引用")}
+  return <div ref={popupRef} id={id} popover="manual" className="research-note-mention-picker" data-dictionary-mention={term || symbol || undefined} role="dialog" aria-label={symbol ? t("插入词典符号") : term ? t("插入术语") : t("插入笔记引用")}
     onBlur={onSessionBlur}
     onKeyDown={event => { event.stopPropagation(); if (event.key === "Escape") { event.preventDefault(); if (!event.nativeEvent.isComposing) onCancel(); } }}
     onPointerDown={event => { if (!(event.target instanceof Element) || !event.target.closest("input, select, option")) event.preventDefault(); }}>
@@ -86,9 +92,9 @@ export function MentionPicker({ getAnchor, popupRef, kind, choices, total, activ
     {term && <label className="research-term-mention-format"><span>{t("术语引用形式")}</span><select aria-label={t("术语引用形式")} value={termForm} onChange={event => setTermForm(event.target.value as TermReferenceForm)}>
       {termReferenceForms.map(form => <option key={form} value={form}>{termReferenceFormLabel(form)}</option>)}
     </select></label>}
-    <ResearchClassifiedList choices={displayChoices} filterKey={JSON.stringify([query, termForm])}
+    <ResearchClassifiedList choices={displayChoices} filtering={!!query.trim() || term && termForm !== "name"} filterKey={JSON.stringify([query, termForm])}
       className="research-mention-options" listId={`${id}-list`} listRef={listRef} query={query} label={symbol ? t("选择要插入的符号") : term ? t("选择要插入的术语") : t("选择要引用的笔记")}
-      storageKey={`mewiki:mention-${kind}-folds`} onActiveChange={onActiveChange}
+      storageKey={`mewiki:mention-${kind}-folds`} activeOptionId={term || symbol ? active : undefined} onActiveChange={onActiveChange}
       onSelect={choice => onPick(choice.note ? { kind: 'note', note: choice.note } : choice.term ? { kind: 'term', term: choice.term } : { kind: 'symbol', symbol: choice.symbol! }, displayChoices.find(item => item.id === choice.id)?.termSelection)}
       empty={t`${symbol ? t('没有匹配的符号') : term ? t('没有匹配的术语') : t('没有匹配的笔记')}，可调整搜索词或按 Escape 取消。`} />
     <footer>{total > choices.length ? t`显示前 ${choices.length} 项，共 ${total} 项 · 可继续搜索` : t("↑↓ 选择 · Enter 插入 · Esc 取消")}{symbol && <span>{t("按词典默认角标插入行内公式")}</span>}</footer>

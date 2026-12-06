@@ -1,13 +1,14 @@
 import { ArrowLeftRight, Columns2, Expand, Lock, LockOpen, Minimize2, Pencil, Plus, RotateCcw, Rows2, Settings2, Trash2, X } from "lucide-react";
-import { useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { defaultCalloutAppearance, normalizeCalloutAppearance, type FrameAppearance } from "../domain/researchCallout.ts";
 import {
-  clampFlowPort, clampFlowSplitRatio, defaultFlowAppearance, fitFlowGroup, flowEdgeWithEndpoint, flowExpansionLayout, flowGroupChildSizes, flowGroupDefaultHeight, flowGroupHasColumns, flowGroupMinimumHeight, flowGroupRegionMinHeight, flowGroupStackWidth, flowLabelWidth, flowLayout, flowLimits, flowPorts, flowRouteShifts, flowSplitMin, flowSplitMax, flowStepExpansionLimit, flowStepMinShare, flowWireOffsetLimit, flowWireSegmentLimit,
+  clampFlowPort, clampFlowSplitRatio, defaultFlowAppearance, fitFlowGroup, flowEdgeWithEndpoint, flowExpansionLayout, flowGroupChildSizes, flowGroupDefaultHeight, flowGroupHasColumns, flowGroupMinimumHeight, flowGroupRegionMinHeight, flowGroupRowShare, flowGroupStackWidth, flowLabelWidth, flowLayout, flowLimits, flowPorts, flowRouteShifts, flowSplitMin, flowSplitMax, flowStepExpansionLimit, flowStepMinShare, flowWireOffsetLimit, flowWireSegmentLimit,
   flowStepName, numberedFlowStepName, removeFlowStep, resizeFlowSplit, splitFlowStep, swapFlowSteps,
   type FlowDirection, type FlowEdgeEnd, type FlowEndpoint, type FlowLayout, type FlowPort, type FlowRegionSize, type FlowPortPositions, type FlowSplitPath, type FlowStepBounds, type ResearchFlowBlock as FlowBlock, type ResearchFlowEdge, type ResearchFlowStep,
 } from "../domain/researchFlow.ts";
 import { t } from "../i18n/locale.ts";
 import { useLocale } from "../i18n/react.ts";
+import { ResearchContentLibraryContext } from "../state/ResearchContentLibraryContext.ts";
 import { AppearanceBorder, CalloutLabelColors, FrameAppearanceSettings, ResearchCalloutFrame } from "./ResearchCallout.tsx";
 import ResearchTextBlock from "./ResearchTextBlock.tsx";
 import ResearchStaticFlow from "./ResearchStaticFlow.tsx";
@@ -193,7 +194,7 @@ function FlowAppearanceControl({ appearance, change, numbering }: {
   </>;
 }
 
-function FlowStepCard({ step, name, editable, layoutEditable, change, remove, swapHandle, swapState, fixed, autoLayout, ports, rectangles, showGuide, previewExpansion }: {
+function FlowStepCard({ step, name, editable, layoutEditable, change, remove, swapHandle, swapState, fixed, autoLayout, ports, rectangles, showGuide, previewExpansion, review, publication }: {
   step: ResearchFlowStep;
   name: string;
   editable: boolean;
@@ -208,6 +209,8 @@ function FlowStepCard({ step, name, editable, layoutEditable, change, remove, sw
   rectangles: ReadonlyMap<string, FlowRect>;
   showGuide: (guide?: FlowAlignmentGuide) => void;
   previewExpansion: (expansion: FlowStepBounds["expansion"]) => void;
+  review?: ReactNode;
+  publication: boolean;
 }) {
   const card = useRef<HTMLElement>(null);
   const drag = useRef<{ side: FlowPort; pointerId: number; start: number; extent: number; bounds: FlowStepBounds;
@@ -335,7 +338,8 @@ function FlowStepCard({ step, name, editable, layoutEditable, change, remove, sw
       maxLength={flowLimits.title} value={step.title} onChange={event => change({ title: event.target.value })} />
     : name;
   return <article ref={card} className="research-flow-step" aria-label={numberedFlowStepName(step, name)} data-flow-step={step.id} data-swap={swapState}
-    data-card-sized={!!bounds || undefined} data-card-expanded={!!bounds?.expansion || undefined} style={geometry}>
+    data-card-sized={!!bounds || undefined} data-card-expanded={!!bounds?.expansion || undefined}
+    data-review-flow-step-id={review == null ? undefined : step.id} style={geometry}>
     <ResearchCalloutFrame appearance={step.appearance ?? defaultCalloutAppearance}
       overlays={<>{layoutEditable && !autoLayout && flowPorts.map(resizeBorder)}{ports}</>} label={step.number
       ? <span className="research-flow-numbered-title"><span className="research-flow-step-number" title={step.number}>{step.number}</span>
@@ -345,7 +349,7 @@ function FlowStepCard({ step, name, editable, layoutEditable, change, remove, sw
         role={(bounds || fixed) && !autoLayout && !editable ? "region" : undefined}
         aria-label={(bounds || fixed) && !autoLayout && !editable ? t("步骤正文") : undefined}
         tabIndex={(bounds || fixed) && !autoLayout && !editable ? 0 : undefined}>
-        <ResearchTextBlock kind="callout" markdownParagraphs value={rejectedText ?? step.text} label={t("步骤正文")} readOnly={!editable}
+        {review ?? <ResearchTextBlock kind="callout" markdownParagraphs value={rejectedText ?? step.text} label={t("步骤正文")} readOnly={!editable}
           placeholder={t("填写步骤说明…")} onChange={text => {
             if (text.length > flowLimits.text) {
               setRejectedText(text);
@@ -353,11 +357,11 @@ function FlowStepCard({ step, name, editable, layoutEditable, change, remove, sw
             }
             setRejectedText(null);
             change({ text });
-          }} onComplete={() => {}} />
+          }} onComplete={() => {}} />}
         {rejectedText !== null && <small role="alert">{t("步骤正文超过 24,000 字符，请缩短后再保存。")}</small>}
       </div></div>
     </ResearchCalloutFrame>
-    <div className="research-flow-step-tools" aria-hidden={!editable || undefined}>
+    {!publication && <div className="research-flow-step-tools" aria-hidden={!editable || undefined}>
       {editable && <>
         <FlowAppearanceControl appearance={step.appearance} numbering={{ value: step.number, change: number => change({ number }) }}
           change={value => change({ appearance: normalizeCalloutAppearance(value) })} />
@@ -365,13 +369,13 @@ function FlowStepCard({ step, name, editable, layoutEditable, change, remove, sw
           aria-label={t("交换步骤位置")} title={t("按住并拖到另一张卡片")} {...swapHandle}><ArrowLeftRight size={14} /></button>}
         {layoutEditable && <FlowIcon label={t("删除步骤")} onClick={remove}><Trash2 size={14} /></FlowIcon>}
       </>}
-    </div>
+    </div>}
   </article>;
 }
 
 type FlowBranchProps = {
   layout: FlowLayout;
-  renderCard: (stepId: string) => ReactNode;
+  renderCard: (stepId: string, size?: FlowRegionSize) => ReactNode;
   onResize?: (path: FlowSplitPath, ratio?: number, startingHeight?: number) => void;
   showGuide: (guide?: FlowAlignmentGuide) => void;
   path?: FlowSplitPath;
@@ -394,7 +398,7 @@ function constrainFlowRatio(raw: number, initial: number, fits: (ratio: number) 
 }
 
 function FlowBranch({ layout, ...props }: FlowBranchProps) {
-  if ("stepId" in layout) return props.renderCard(layout.stepId);
+  if ("stepId" in layout) return props.renderCard(layout.stepId, props.size);
   return <FlowSplitBranch {...props} layout={layout} path={props.path ?? []} />;
 }
 
@@ -408,14 +412,16 @@ function FlowSplitBranch({ layout, renderCard, onResize, showGuide, path, size, 
   const stacked = !!size && layout.direction === "columns" && !columns;
   const axis = columns ? "x" : "y";
   const ratio = draft?.ratio ?? layout.ratio;
-  const share = autoLayout ? 0.5 : ratio ?? 0.5;
+  const preferredShare = autoLayout ? 0.5 : ratio ?? 0.5;
+  const share = size ? flowGroupRowShare(layout, size, preferredShare) : preferredShare;
   const rowHeight = columns || size || autoLayout ? undefined : draft?.rowHeight ?? layout.rowHeight;
   const childSizes = size ? flowGroupChildSizes(layout.direction, size, share) : undefined;
   const fits = (ratio: number) => {
     if (ratio < flowSplitMin || ratio > flowSplitMax) return false;
     if (!size) return true;
     if (columns && Math.min(ratio, 1 - ratio) * size.width < 104) return false;
-    return flowGroupMinimumHeight({ ...layout, ratio }, size.width, size.stackColumns) <= size.height + 0.5;
+    if (!columns) return Math.abs(flowGroupRowShare(layout, size, ratio) - ratio) * size.height <= 0.5;
+    return flowGroupMinimumHeight({ ...layout, ratio }, size.width, size.stackColumns, false) <= size.height + 0.5;
   };
   const constrainedRatio = (raw: number, initial: number) => constrainFlowRatio(raw, initial, fits);
   const dividerOffset = expansion?.dividers.get(path.map(side => side === "first" ? "0" : "1").join(""));
@@ -510,7 +516,7 @@ function FlowSplitBranch({ layout, renderCard, onResize, showGuide, path, size, 
           event.preventDefault();
           event.stopPropagation();
           const tracks = trackSizes();
-          const current = layout.ratio ?? (tracks ? tracks.first / tracks.total : 0.5);
+          const current = tracks ? tracks.first / tracks.total : share;
           const next = event.key === "Home" ? flowSplitMin : event.key === "End" ? flowSplitMax
             : clampFlowSplitRatio(current + (event.key === less ? -0.05 : 0.05));
           onResize(path, constrainedRatio(next, current));
@@ -522,7 +528,7 @@ function FlowSplitBranch({ layout, renderCard, onResize, showGuide, path, size, 
 function findFlowRegion(layout: FlowLayout | null, id: string, size: FlowRegionSize): FlowRegionSize | undefined {
   if (!layout) return;
   if ("stepId" in layout) return layout.stepId === id ? size : undefined;
-  const [first, second] = flowGroupChildSizes(layout.direction, size, layout.ratio ?? 0.5);
+  const [first, second] = flowGroupChildSizes(layout.direction, size, flowGroupRowShare(layout, size, layout.ratio ?? 0.5));
   return findFlowRegion(layout.first, id, first) ?? findFlowRegion(layout.second, id, second);
 }
 
@@ -659,7 +665,22 @@ function FlowAlignment({ guide, movingPort, rectangles }: {
   </svg>;
 }
 
-function FlowDocument({ block, readOnly, change }: { block: FlowBlock; readOnly: boolean; change: ChangeFlow }) {
+function FlowWireArrow({ start, end }: { start: FlowPoint; end: FlowPoint }) {
+  const x = Math.sign(end.x - start.x);
+  const y = Math.sign(end.y - start.y);
+  const baseX = end.x - x * 9;
+  const baseY = end.y - y * 9;
+  return <polygon className="research-flow-wire-arrow" fill="currentColor"
+    points={`${end.x},${end.y} ${baseX + y * 4.5},${baseY - x * 4.5} ${baseX - y * 4.5},${baseY + x * 4.5}`} />;
+}
+
+function FlowDocument({ block, readOnly, change, renderStepReview, publication }: {
+  block: FlowBlock;
+  readOnly: boolean;
+  change: ChangeFlow;
+  renderStepReview?: (step: ResearchFlowStep) => ReactNode;
+  publication: boolean;
+}) {
   const routeId = useId();
   const area = useRef<HTMLDivElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -685,21 +706,23 @@ function FlowDocument({ block, readOnly, change }: { block: FlowBlock; readOnly:
   const structure = useMemo(() => flowLayout(block), [block]);
   const [expansionPreview, setExpansionPreview] = useState<{ id: string; sides: NonNullable<FlowStepBounds["expansion"]> }>();
   const { rectangles, width, height, groupWidth } = useFlowRectangles(area, group, structure, expansionPreview);
-  const stackColumns = width > 0 && groupWidth + 44 <= flowGroupStackWidth;
-  const minimumHeight = flowGroupMinimumHeight(structure, groupWidth, stackColumns);
+  const stackColumns = !publication && width > 0 && groupWidth + 44 <= flowGroupStackWidth;
+  // The layout helpers use width for responsive column folding. Export keeps authored splits.
+  const layoutWidth = publication ? Number.POSITIVE_INFINITY : groupWidth;
+  const minimumHeight = flowGroupMinimumHeight(structure, layoutWidth, stackColumns, false);
   const layoutEditable = !readOnly && !block.layoutLocked;
   const autoLayout = arranging || block.autoLayout === true;
   const requestedHeight = heightPreview ?? block.groupHeight;
   const renderedHeight = autoLayout || requestedHeight === undefined ? undefined : Math.max(minimumHeight, requestedHeight);
-  const groupSize = renderedHeight === undefined ? undefined : { width: groupWidth, height: renderedHeight, stackColumns };
+  const groupSize = renderedHeight === undefined ? undefined : { width: layoutWidth, height: renderedHeight, stackColumns };
   const expansion = useMemo(() => {
     const byStep = new Map<string, NonNullable<FlowStepBounds["expansion"]>>();
     if (!autoLayout) for (const step of block.steps) {
       const sides = expansionPreview?.id === step.id ? expansionPreview.sides : step.bounds?.expansion;
       if (sides && Object.keys(sides).length) byStep.set(step.id, sides);
     }
-    return flowExpansionLayout(structure, { width: groupWidth, height: 0, stackColumns }, byStep);
-  }, [autoLayout, block.steps, expansionPreview, groupWidth, stackColumns, structure]);
+    return flowExpansionLayout(structure, { width: layoutWidth, height: 0, stackColumns }, byStep);
+  }, [autoLayout, block.steps, expansionPreview, layoutWidth, stackColumns, structure]);
   useLayoutEffect(() => {
     const previous = growthAtLeft.current;
     growthAtLeft.current = expansion.extra.left;
@@ -797,10 +820,29 @@ function FlowDocument({ block, readOnly, change }: { block: FlowBlock; readOnly:
   const savedWires = useMemo(() => flowWires(block.edges, rectangles, portPositions, width), [block.edges, rectangles, portPositions, width]);
   const wires = wirePreview ? savedWires.map(wire => wire.edge.id === wirePreview.edgeId
     ? positionFlowWire(wire.base, { ...wire.edge, ...wirePreview.patch }) : wire) : savedWires;
+  const [labelSpace, setLabelSpace] = useState({ top: 0, bottom: 0 });
+  useLayoutEffect(() => {
+    if (!publication || !area.current) return;
+    const drawing = area.current;
+    const labels = [...drawing.querySelectorAll<HTMLElement>(".research-flow-edge-label")];
+    const measure = () => {
+      let top = 0, bottom = 0;
+      for (const label of labels) {
+        const half = Math.ceil(label.offsetHeight / 2) + 2;
+        top = Math.max(top, half - label.offsetTop);
+        bottom = Math.max(bottom, label.offsetTop + half - drawing.clientHeight);
+      }
+      setLabelSpace(previous => previous.top === top && previous.bottom === bottom ? previous : { top, bottom });
+    };
+    const observer = new ResizeObserver(measure);
+    labels.forEach(label => observer.observe(label));
+    measure();
+    return () => observer.disconnect();
+  }, [publication, savedWires]);
   // Reserve space around the drawing without changing the card coordinates used by the router.
-  let topSpace = 0, bottomSpace = 0;
+  let topSpace = labelSpace.top, bottomSpace = labelSpace.bottom;
   for (const { edge, points, label } of wires) {
-    if (!flowRouteShifts(edge).length && !edge.labelOffset) continue;
+    if (!publication && !flowRouteShifts(edge).length && !edge.labelOffset) continue;
     topSpace = Math.max(topSpace, 18 - Math.min(...points.map(point => point.y), label.y));
     bottomSpace = Math.max(bottomSpace, Math.max(...points.map(point => point.y), label.y) + 18 - height);
   }
@@ -893,7 +935,12 @@ function FlowDocument({ block, readOnly, change }: { block: FlowBlock; readOnly:
   };
   const steps = new Map(block.steps.map(step => [step.id, step]));
   const names = new Map(block.steps.map((step, index) => [step.id, stepName(step, index)]));
-  const relationship = (from: string, to: string) => names.get(from) + " → " + names.get(to);
+  const edgeName = (id: string) => {
+    const name = names.get(id) ?? "";
+    const step = steps.get(id);
+    return publication && step ? numberedFlowStepName(step, name) : name;
+  };
+  const relationship = (from: string, to: string) => edgeName(from) + " → " + edgeName(to);
   const canConnect = layoutEditable && block.steps.length > 1;
 
   const selectEdge = (id: string) => {
@@ -1109,21 +1156,32 @@ function FlowDocument({ block, readOnly, change }: { block: FlowBlock; readOnly:
     return () => cancelAnimationFrame(frame);
   }, [swapping]);
 
-  const renderCard = (id: string) => {
+  const renderCard = (id: string, size?: FlowRegionSize) => {
     const step = steps.get(id);
     if (!step) return null;
     const name = names.get(id) ?? "";
     const label = t("选择流程分区") + " · " + numberedFlowStepName(step, name);
     const offset = expansion.regions.get(id);
     const sides = expansionPreview?.id === id ? expansionPreview.sides : step.bounds?.expansion;
-    const regionStyle = !autoLayout && offset ? {
+    const regionStyle = (!autoLayout && offset ? {
       left: offset.x, top: offset.y,
       ...Object.fromEntries(flowPorts.map(side => ["--flow-grow-" + side, `${sides?.[side] ?? 0}px`])),
-    } as CSSProperties : undefined;
+    } : {}) as CSSProperties;
+    if (publication && (size || step.bounds) && !autoLayout) {
+      const bounds = step.bounds;
+      const height = size ? Math.max(0, size.height - 26) : bounds?.regionHeight ?? 0;
+      Object.assign(regionStyle, {
+        "--flow-export-card-height": `${height}px`,
+        "--flow-export-card-top": `${Math.min(height * (bounds?.top ?? 0), Math.max(0, height - cardMinimum.height))}px`,
+        "--flow-export-card-bottom": `${height * (bounds?.bottom ?? 0)}px`,
+      });
+    }
     return <div key={id} className="research-flow-region" data-selected={layoutEditable && selection === id || undefined} style={regionStyle}>
       {layoutEditable && <button className="research-flow-region-select" type="button" aria-label={label}
         title={t("选择流程分区")} aria-pressed={selection === id} onClick={() => setSelectedRegion(id)} />}
       <FlowStepCard step={step} name={name} editable={!readOnly} layoutEditable={layoutEditable} fixed={!!groupSize} autoLayout={autoLayout} rectangles={rectangles} showGuide={showGuide}
+        publication={publication}
+        review={readOnly ? renderStepReview?.(step) : undefined}
         previewExpansion={sides => setExpansionPreview(current => sides ? { id, sides } : current?.id === id ? undefined : current)}
         swapState={swapping === id ? "source" : swapTarget === id ? "target" : undefined}
         swapHandle={layoutEditable && block.steps.length > 1 ? swapHandle(id) : undefined}
@@ -1200,7 +1258,7 @@ function FlowDocument({ block, readOnly, change }: { block: FlowBlock; readOnly:
   const fixedPoint = reconnect?.end === "source" ? selectedWire?.points.at(-1) : selectedWire?.points[0];
   const marker = "flow-arrow-" + routeId;
   const appearance = block.appearance ?? defaultFlowAppearance;
-  return <section className="research-flow-block research-flow-frame" style={{ backgroundColor: appearance.backgroundColor }}
+  return <section className={`research-flow-block research-flow-frame${publication ? " research-flow-publication" : ""}`} style={{ backgroundColor: appearance.backgroundColor }}
     onPointerDownCapture={() => { if (!wireDrag.current) suppressWireClick.current = false; }}
     onPointerMove={trackWireDrag} onPointerUp={finishWireDrag}
     onLostPointerCapture={event => { if (wireDrag.current?.pointerId === event.pointerId) cancelWireDrag(); }}
@@ -1240,27 +1298,28 @@ function FlowDocument({ block, readOnly, change }: { block: FlowBlock; readOnly:
         }}><Plus size={16} /></FlowIcon>}
       </div>}
     </header>
-    <div ref={scroll} className="research-flow-scroll" data-overflow-x={!!(expansion.extra.left + expansion.extra.right) || undefined}>
-    <div style={{ width: `calc(100% + ${expansion.extra.left + expansion.extra.right}px)`,
+    <div ref={scroll} className="research-flow-scroll" data-overflow-x={!publication && !!(expansion.extra.left + expansion.extra.right) || undefined}>
+    <div style={{ width: publication ? undefined : `calc(100% + ${expansion.extra.left + expansion.extra.right}px)`,
       paddingTop: topSpace || undefined, paddingBottom: bottomSpace || undefined }}>
     <div ref={area} className="research-flow-layout" style={Object.fromEntries(flowPorts.map(side =>
       ["--flow-extra-" + side, `${expansion.extra[side]}px`]))} data-group-sized={!!groupSize || autoLayout || undefined} data-auto-layout={autoLayout || undefined}>
       <div ref={group} className="research-flow-group" role="group" aria-label={t("流程组")}
-        data-editable={!readOnly || undefined} style={{ height: renderedHeight }}>
-        {structure ? <FlowBranch layout={structure} size={autoLayout ? { width: groupWidth, height: 0, stackColumns } : groupSize}
+        data-editable={!readOnly || undefined} style={{ height: publication ? undefined : renderedHeight }}>
+        {structure ? <FlowBranch layout={structure} size={autoLayout ? { width: layoutWidth, height: 0, stackColumns } : groupSize}
           autoLayout={autoLayout} expansion={expansion} renderCard={renderCard} showGuide={showGuide}
           onResize={layoutEditable && !autoLayout ? resizeRegion : undefined} /> : <p className="research-flow-empty">{t("暂无流程步骤")}</p>}
         {layoutEditable && !autoLayout && <FlowGroupResize group={group} minimum={minimumHeight} height={renderedHeight} preview={setHeightPreview}
           save={groupHeight => change(current => current.groupHeight === groupHeight ? undefined : { groupHeight })} />}
       </div>
-      <svg className="research-flow-wires" style={{ clipPath: `inset(${-topSpace}px 0 ${-bottomSpace}px)` }} aria-hidden="true">
-        <defs><marker id={marker} markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
+      <svg className="research-flow-wires" style={publication ? undefined : { clipPath: `inset(${-topSpace}px 0 ${-bottomSpace}px)` }} aria-hidden="true">
+        {!publication && <defs><marker id={marker} markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
           <path d="M0 0 L6 3 L0 6 Z" fill="context-stroke" />
-        </marker></defs>
+        </marker></defs>}
         {wires.map(wire => <g key={wire.edge.id} data-active={wire.edge.id === activeEdge}
           data-reconnecting={reconnectPreview && reconnect?.edgeId === wire.edge.id || undefined}
           onClick={readOnly ? undefined : () => { if (!suppressWireClick.current) selectEdge(wire.edge.id); }}>
-          <path className="research-flow-wire" d={wire.path} markerEnd={"url(#" + marker + ")"} />
+          <path className="research-flow-wire" d={wire.path} markerEnd={publication ? undefined : "url(#" + marker + ")"} />
+          {publication && wire.segments.length > 0 && <FlowWireArrow {...wire.segments[wire.segments.length - 1]} />}
           {!readOnly && wire.segments.toSorted((first, second) => wireSegmentLength(second) - wireSegmentLength(first))
             .map(segment => <line key={segment.index} className="research-flow-wire-hit"
               data-drag-axis={layoutEditable ? segment.axis : undefined} x1={segment.start.x} y1={segment.start.y} x2={segment.end.x} y2={segment.end.y}
@@ -1318,13 +1377,16 @@ function FlowDocument({ block, readOnly, change }: { block: FlowBlock; readOnly:
   </section>;
 }
 
-export default function ResearchFlowBlock({ block, readOnly, staticView, onPatch }: {
+export default function ResearchFlowBlock({ block, readOnly, staticView, onPatch, renderStepReview }: {
   block: FlowBlock;
   readOnly: boolean;
   staticView: boolean;
   onPatch: (patch: FlowPatch) => void;
+  renderStepReview?: (step: ResearchFlowStep) => ReactNode;
 }) {
   useLocale();
+  const contentLibrary = useContext(ResearchContentLibraryContext);
+  const publication = staticView && contentLibrary?.publication === true;
   const latest = useRef(block);
   useLayoutEffect(() => { latest.current = block; }, [block]);
   const change: ChangeFlow = edit => {
@@ -1335,5 +1397,5 @@ export default function ResearchFlowBlock({ block, readOnly, staticView, onPatch
     latest.current = { ...latest.current, ...patch };
     onPatch(patch);
   };
-  return staticView ? <ResearchStaticFlow block={block} /> : <FlowDocument key={readOnly ? "read" : "edit"} block={block} readOnly={readOnly} change={change} />;
+  return staticView && !publication ? <ResearchStaticFlow block={block} /> : <FlowDocument key={readOnly ? "read" : "edit"} block={block} readOnly={readOnly} change={change} renderStepReview={renderStepReview} publication={publication} />;
 }

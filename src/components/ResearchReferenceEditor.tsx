@@ -26,7 +26,7 @@ import ResearchTermPopover from "./ResearchTermPopover.tsx";
 import { FormulaSymbolPopover } from "./ResearchFormulaRelations.tsx";
 import ResearchMarkdown from "./ResearchMarkdown.tsx";
 import ResearchInlineFormula from "./ResearchInlineFormula.tsx";
-import { dictionaryReferenceBindings, dictionaryReferenceId } from "../domain/researchTerms.ts";
+import { dictionaryReferenceBindings, dictionaryReferenceId, termReferenceSelection } from "../domain/researchTerms.ts";
 import type { ResearchOutlineHeading } from "../domain/researchOutline.ts";
 import { paintReference, referencePresentation } from "./ResearchReferencePresentation.ts";
 import { LibraryWorkspaceContext } from "../state/LibraryWorkspaceContext.ts";
@@ -48,6 +48,7 @@ export interface ResearchReferenceEditorHandle {
   inspectInlineMath: (tex: string, occurrence?: number, symbol?: InlineSymbolEdit) => void;
 }
 interface Props {
+  startInSource?: boolean;
   defaultValue: string; className?: string; style?: CSSProperties; spellCheck?: boolean; placeholder?: string;
   "aria-label": string; "aria-description"?: string; "aria-keyshortcuts"?: string;
   onBlur?: (input: ResearchReferenceEditorHandle) => void;
@@ -110,8 +111,8 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
     root.current = element;
     setToolsHost(element?.classList.contains("research-text-source") ? element.closest<HTMLElement>(".research-flow-body, .research-note-block") : null);
   }, []);
-  const mount = useRef<HTMLDivElement>(null), sourceInput = useRef<HTMLTextAreaElement>(null), sourceModeRef = useRef(false);
-  const [sourceValue, setSourceValue] = useState<string | null>(null);
+  const mount = useRef<HTMLDivElement>(null), sourceInput = useRef<HTMLTextAreaElement>(null), sourceModeRef = useRef(!!props.startInSource);
+  const [sourceValue, setSourceValue] = useState<string | null>(() => props.startInSource ? props.defaultValue : null);
   const replay = useRef<{ state: EditorState; focused: boolean } | null>(null);
   const latest = useRef({ props, context, workspace });
   useLayoutEffect(() => { latest.current = { props, context, workspace }; });
@@ -513,13 +514,14 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
   const changeReference = (source: string) => {
     const current = inspectionRef.current, view = viewRef.current;
     if (!current || !view || view.nodeDOM(current.position) !== current.target || !view.state.doc.nodeAt(current.position)?.eq(current.node)
-      || current.inlineSymbol && current.node.attrs.source === source) { closeInspection(true); return; }
+      || current.inlineSymbol && current.node.attrs.source === source) { closeInspection(true); return false; }
     const replacement: EditorNode[] = [];
     insertionSlice(source).content.forEach(node => replacement.push(node.mark(current.node.marks)));
     const content = Fragment.from(replacement);
     const transaction: Transaction = closeHistory(view.state.tr).replaceWith(current.position, current.position + current.node.nodeSize, content);
     transaction.setSelection(TextSelection.near(transaction.doc.resolve(current.position + content.size)));
     view.dispatch(transaction); closeInspection(true);
+    return true;
   };
   const sourceToggle = !props.className?.includes("research-table-cell-editor") && <button ref={viewToggle} type="button" data-ui="icon-action" className="research-text-view-toggle" aria-label={sourceValue === null ? t("编辑 Markdown 源码") : t("返回排版编辑")} title={sourceValue === null ? t("编辑 Markdown 源码") : t("返回排版编辑")}
     onPointerDown={event => event.preventDefault()} onClick={toggleSource}
@@ -542,7 +544,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
     }}>{inspection.inlineTex !== undefined
       ? <ResearchInlineMathPopover tex={inspection.inlineTex} target={inspection.target} converted={inspection.node.type.name === "reference"}
         onApply={changeReference} onCancel={closeInspection} />
-      : inspection.detail ? <ReferenceDetails inspection={inspection} onEdit={() => setInspect({ ...inspection, detail: false })} onCancel={closeInspection} />
+      : inspection.detail ? <ReferenceDetails inspection={inspection} onEdit={() => setInspect({ ...inspection, detail: false })} onApplyDisplay={changeReference} onCancel={closeInspection} />
         : <ResearchReferencePopover reference={inspection.inlineSymbol
           ? { kind: "symbol", inline: { ...inspection.inlineSymbol, tex: inspection.node.attrs.tex, source: inspection.node.attrs.source } }
           : { kind: inspection.node.attrs.kind, href: inspection.node.attrs.href, label: inspection.node.attrs.label }}
@@ -552,10 +554,11 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
 });
 export default ResearchReferenceEditor;
 
-function ReferenceDetails({ inspection, onEdit, onCancel }: { inspection: Inspection; onEdit: () => void; onCancel: (restore?: boolean, nextTarget?: EventTarget | null) => void }) {
+function ReferenceDetails({ inspection, onEdit, onApplyDisplay, onCancel }: { inspection: Inspection; onEdit: () => void; onApplyDisplay: (source: string) => boolean; onCancel: (restore?: boolean, nextTarget?: EventTarget | null) => void }) {
   const context = useContext(ResearchNoteLinkContext), id = dictionaryReferenceId(inspection.node.attrs.href);
   const term = context?.terms.find(entry => entry.id === id);
-  if (inspection.node.attrs.kind === "term" && term) return <ResearchTermPopover entry={term} target={inspection.target} onCancel={onCancel} />;
+  if (inspection.node.attrs.kind === "term" && term) return <ResearchTermPopover entry={term} target={inspection.target} onCancel={onCancel}
+    selection={termReferenceSelection(inspection.node.attrs.href)} onApplyDisplay={onApplyDisplay} />;
   if (!context) return null;
   const symbol = context.symbols.find(entry => entry.id === id);
   const bindings = { ...Object.fromEntries((symbol?.slots ?? []).map(slot => [slot.key, slot.defaultValue])), ...dictionaryReferenceBindings(inspection.node.attrs.href) };

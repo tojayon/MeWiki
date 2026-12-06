@@ -11,7 +11,7 @@ import { isResearchRichBlock, normalizeResearchRichBlock } from '../domain/resea
 import { normalizeMediaBlock } from '../domain/researchMedia.ts';
 import { normalizeBookmarkBlock } from '../domain/researchBookmark.ts';
 import { normalizeNoteEmbed, noteEmbedSelectionError } from '../domain/researchNoteEmbed.ts';
-import { aiBlockFields, aiMapFields, aiNoteFields, aiRelationFields, aiSymbolFields, aiTermFields, validateAiFields, validateAiNativeInput, type AiNativeAction } from './nativeSchema.ts';
+import { aiBlockFields, aiFlowStepFields, aiMapFields, aiNoteFields, aiRelationFields, aiSymbolFields, aiTermFields, validateAiFields, validateAiNativeInput, type AiNativeAction } from './nativeSchema.ts';
 import { researchTextNoteLinks } from '../domain/researchNoteLinks.ts';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
@@ -21,7 +21,7 @@ import remarkMath from 'remark-math';
 export type AiNativeTarget = 'note' | 'symbol' | 'term' | 'map';
 export type AiNativeEntity = ResearchNote | ResearchSymbolEntry | ResearchTermEntry | TheoryMapDocument;
 export interface AiNativeEdit {
-  action: AiNativeAction; noteId?: string; blockId?: string; blockType?: ResearchNotebookBlock['type']; tabId?: string;
+  action: AiNativeAction; noteId?: string; blockId?: string; blockType?: ResearchNotebookBlock['type']; tabId?: string; stepId?: string;
   entryId?: string; mapId?: string; relationId?: string; title?: string; beforeBlockId?: string; beforeTabId?: string;
   container?: ResearchExampleContainer; fields: Record<string, unknown>; generatedId: string; generatedAt?: string; block?: ResearchNotebookBlock;
 }
@@ -236,6 +236,14 @@ export function runNativeEdit(state: ResearchNotebookState, edit: AiNativeEdit):
       } as ResearchNotebookBlock, note.id);
       return updateResearchNote(state, note.id, { blocks: updateResearchBlockTree(note.blocks, block.id, () => candidate) });
     }
+    case 'flow-step-update': {
+      const note = noteFor(state, edit), block = blockFor(state, edit);
+      if (block.type !== 'flow' || !block.steps.some(step => step.id === edit.stepId)) fail('目标流程步骤已不存在。');
+      validateAiFields(fields, aiFlowStepFields);
+      const steps = block.steps.map(step => step.id === edit.stepId ? { ...step, ...fields } : step);
+      const candidate = checkedBlock(state, { ...block, steps }, note.id);
+      return updateResearchNote(state, note.id, { blocks: updateResearchBlockTree(note.blocks, block.id, () => candidate) });
+    }
     case 'block-delete': {
       const block = blockFor(state, edit), next = removeResearchBlock(state, requiredId(edit.noteId), block.id);
       if (next === state) fail('内容块仍有引用，无法删除。');
@@ -423,10 +431,47 @@ export function nativeEditEffects(before: ResearchNotebookState, after: Research
   if (changed(legacyMapProjection(before.theoryMap), legacyMapProjection(after.theoryMap))) effects.push({ collection: 'theoryMap', before: clone(before.theoryMap ?? null), after: clone(after.theoryMap ?? null) });
   return effects;
 }
+
+/** Recognize a single step's content-only change in the existing v1 note effect. */
+function restoreFlowStepEffect(state: ResearchNotebookState, before: ResearchNote, after: ResearchNote, current: ResearchNote): ResearchNote | undefined {
+  const fields = Object.keys(aiFlowStepFields) as (keyof typeof aiFlowStepFields)[];
+  for (const block of flattenResearchBlocks(before.blocks)) {
+    if (block.type !== 'flow') continue;
+    const saved = findResearchBlock(after.blocks, block.id);
+    if (saved?.block.type !== 'flow' || !changed(block, saved.block)) continue;
+    const savedBlock = saved.block;
+    const edited = block.steps.filter((step, index) => changed(step, savedBlock.steps[index]));
+    if (edited.length !== 1) return;
+    const original = edited[0], updated = savedBlock.steps.find(step => step.id === original.id);
+    if (!updated) return;
+    const touched = fields.filter(key => changed(original[key], updated[key]));
+    if (!touched.length) return;
+    const restore = (step: typeof original) => ({ ...step, ...Object.fromEntries(touched.map(key => [key, original[key]])) });
+    const withStep = (note: ResearchNote, flow: typeof block, replacement: typeof original) =>
+      updateResearchBlockTree(note.blocks, flow.id, () => ({ ...flow, steps: flow.steps.map(step => step.id === original.id ? replacement : step) }));
+    if (changed(before, { ...after, updatedAt: before.updatedAt, blocks: withStep(after, savedBlock, restore(updated)) })) return;
+    const active = findResearchBlock(current.blocks, block.id);
+    if (active?.block.type !== 'flow' || changed(saved.path, active.path) || savedBlock.section !== active.block.section || after.library !== current.library) return;
+    const step = active.block.steps.find(item => item.id === original.id);
+    if (!step || touched.some(key => changed(step[key], updated[key]))) return;
+    const blocks = withStep(current, active.block, restore(step));
+    const restored = findResearchBlock(blocks, active.block.id)!.block;
+    checkedBlock(state, restored, current.id);
+    return { ...current, blocks, updatedAt: new Date().toISOString() };
+  }
+}
+
 export function restoreNativeEffects(state: ResearchNotebookState, effects: AiNativeEffect[]): ResearchNotebookState {
+  const restoredNotes = new Map<string, ResearchNote>();
   for (const effect of effects) {
     const current = 'id' in effect ? state[effect.collection]?.find(item => item.id === effect.id) ?? null : state[effect.collection] ?? null;
-    if (changed('id' in effect ? current : mapEffectProjection(effect, current), 'id' in effect ? effect.after : mapEffectProjection(effect, effect.after))) fail('目标内容或关联内容已变化，无法安全撤回。');
+    if (changed('id' in effect ? current : mapEffectProjection(effect, current), 'id' in effect ? effect.after : mapEffectProjection(effect, effect.after))) {
+      const restored = 'id' in effect && effect.collection === 'notes' && effect.before && 'blocks' in effect.before &&
+        effect.after && 'blocks' in effect.after && current && 'blocks' in current
+        ? restoreFlowStepEffect(state, effect.before, effect.after, current as ResearchNote) : undefined;
+      if (!restored) fail('目标内容或关联内容已变化，无法安全撤回。');
+      restoredNotes.set(restored.id, restored);
+    }
     if ('id' in effect && effect.before && effect.collection === 'symbols') { const error = symbolEntryError(effect.before as ResearchSymbolEntry, state.symbols); if (error) fail(error); }
     if ('id' in effect && effect.before && effect.collection === 'terms') { const error = termEntryError(effect.before as ResearchTermEntry, state.terms ?? []); if (error) fail(error); }
   }
@@ -434,7 +479,8 @@ export function restoreNativeEffects(state: ResearchNotebookState, effects: AiNa
   for (const effect of effects) {
     if ('id' in effect) {
       const items: AiNativeEntity[] = [...next[effect.collection] ?? []].filter(item => item.id !== effect.id);
-      if (effect.before) items.splice(effect.index, 0, clone(effect.before));
+      const restored = restoredNotes.get(effect.id);
+      if (effect.before) items.splice(restored ? next.notes.findIndex(note => note.id === effect.id) : effect.index, 0, clone(restored ?? effect.before));
       next = { ...next, [effect.collection]: items };
     } else next = { ...next, [effect.collection]: effect.collection === 'theoryMap'
       ? restoreLegacyNavigation(effect.before as ResearchTheoryMapState | null, state.theoryMap, effect.after as ResearchTheoryMapState | null)

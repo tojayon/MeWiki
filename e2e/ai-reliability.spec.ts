@@ -1,3 +1,4 @@
+import { readSavedAiSession } from './helpers/aiStorage.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
 import { beginAiChatTask } from '../src/ai/chatActions.ts';
@@ -6,7 +7,6 @@ import { createNoteProposal } from '../src/ai/proposals.ts';
 import type { AiMessage } from '../src/ai/types.ts';
 import { expandAiProposalCards, openAiWorkspace } from './helpers/ai.ts';
 
-const sessionKey = 'mewiki:library:default:ai-session:v1';
 const noteId = 'fixture-definition';
 const provider = { id: 'reliability', name: '接续测试', baseUrl: 'http://127.0.0.1:9999/v1', protocol: 'openai-chat' as const, model: 'reliability-model', hasApiKey: false };
 const stateFixture = () => {
@@ -16,7 +16,7 @@ const stateFixture = () => {
 };
 const done = (message: AiMessage) => JSON.stringify({ type: 'done', result: { message, usage: { inputTokens: 2, outputTokens: 1 } } }) + '\n';
 const tool = (name: string, args: object) => ({ id: crypto.randomUUID(), name, arguments: JSON.stringify(args) });
-const savedSession = (page: Page) => page.evaluate(key => JSON.parse(localStorage.getItem(key)!), sessionKey) as Promise<AiSession>;
+const savedSession = (page: Page) => readSavedAiSession(page) as Promise<AiSession>;
 const savedNote = (page: Page) => page.evaluate(id => JSON.parse(localStorage.getItem('mewiki:research-notebook')!).notes.find((note: { id: string }) => note.id === id), noteId);
 
 async function setup(page: Page, options: { english?: boolean; session?: AiSession; state?: ReturnType<typeof stateFixture> } = {}) {

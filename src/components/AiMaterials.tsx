@@ -23,7 +23,7 @@ export function AiMaterialPreview({ material, onClose }: { material: AiMaterial 
 export default function AiMaterials({ libraryId, materials, activeIds, disabled, onAdd, onRemove, onPreview, onBusyChange, children }: {
   libraryId: string; materials: AiMaterial[]; activeIds: string[]; disabled: boolean;
   children?: ReactNode;
-  onAdd: (material: AiMaterial) => void; onRemove: (id: string) => void; onPreview: (material: AiMaterial) => void; onBusyChange: (busy: boolean) => void;
+  onAdd: (material: AiMaterial) => void | Promise<void>; onRemove: (id: string) => void; onPreview: (material: AiMaterial) => void; onBusyChange: (busy: boolean) => void;
 }) {
   useLocale();
   const input = useRef<HTMLInputElement>(null), abort = useRef<AbortController | null>(null), alive = useRef(true), depth = useRef(0);
@@ -47,7 +47,7 @@ export default function AiMaterials({ libraryId, materials, activeIds, disabled,
           const { parseAiMaterial } = await import('../ai/materialImport.ts');
           const material = await parseAiMaterial(libraryId, file.name, buffer, { signal, onProgress: (completed, total) => { if (alive.current && !signal.aborted) setPending({ name: file.name, completed, total }); } });
           signal.throwIfAborted();
-          if (alive.current) onAdd(material);
+          if (alive.current) await onAdd(material);
         } catch (cause) {
           if (controller.signal.aborted || !alive.current) return;
           const error = cause instanceof Error && cause.name === 'TimeoutError' ? t('文件解析超时，请拆分后重新添加。') : localizeError(cause instanceof Error ? cause.message : '文件无法解析，请重新添加。');

@@ -48,7 +48,7 @@ AI 字段契约使用 `fieldValidation.ts` 将受信任的 schema 子集转换�
 
 双侧竖栏临时打开不改变 Agent 的授权、读取投影、工具、建议或 controller 保存。`ResearchNotebook` 用独立临时状态复用右侧大纲／嵌入 AI，AI 保持同一 `AiWorkspace` 实例；悬停和点击导航不发请求。收起临时 AI 只挂起显示，不卸载、停止或清草稿；`AiFloatingPanel.onEscape` 仅临时侧栏传入，嵌套菜单先处理，独立浮窗行为不变。维护见[布局计划](../plans/2026-11-14-workspace-ribbons.md)、第 2／22 章及 `e2e/workspace-ribbons.spec.ts`。
 
-“发送到 AI”从行菜单将笔记 ID 和内容块 ID 交给 `AiWorkspace`。它用最新同库快照识别目标，在草稿原光标处插入句内 `block` 引用。行号取笔记块树的前序位置，文字写入时固定，地址在移动后仍有效。草稿、历史和请求复用原有句内引用范围校验。主输入和旧消息编辑共用行号边界，左右方向键跨越整个引用，部分选中时扩展到完整范围，相邻删除交给浏览器处理。句内按钮同步文字位置，详情弹窗复用只读正文。旧会话的整行 `AiTextSelection` 卡片继续按原范围恢复。
+“发送到 AI”从行菜单将笔记 ID 和内容块 ID 交给 `AiWorkspace`，激活面板时沿用已保存的浮窗位置。它用最新同库快照识别目标，在草稿原光标处插入句内 `block` 引用。行号取笔记块树的前序位置，文字写入时固定，地址在移动后仍有效。`AiDraftReferences` 让主输入和旧消息编辑共用各类句内引用边界。左右方向键跨越引用，部分选中时扩展到完整范围，相邻删除交给浏览器处理。对象标签点击后选择其范围，复用 `AiReferencePicker` 在原位置插入新对象。内容行保留原文预览。编辑旧消息时选择器只处理句内引用，资料范围、固定引用和绑定校验沿用原任务。草稿、历史和请求继续使用 v1 的 UTF-16 范围和稳定 ID。旧会话的整行 `AiTextSelection` 卡片按原范围恢复。
 
 `aiReferencedNoteIds` 将行引用的所属笔记纳入本次读取范围。任务上下文保留每行的稳定地址，Agent 使用 `read_block` 读取实际内容，句内范围区分同名行和目标。`assertAiReferencedBlockEdit` 共享于正常工具调用和流式草稿，已有块更新限定于显式引用的行及其子块，保留原生字段校验、先读后改和建议审阅。回归见 `blockSelection.test.ts`、`e2e/ai-block-menu.spec.ts` 和使用手册第 4／22 章。
 
@@ -58,7 +58,7 @@ AI 字段契约使用 `fieldValidation.ts` 将受信任的 schema 子集转换�
 
 2026-11-14 接续清单第 4～8 项见[实施计划](../plans/2026-11-14-ai-memory-search-recovery.md)：
 
-- `memory.ts` 将完整聊天与模型上下文分开：会话 v1 不再裁切 20 条，最多 2000 条、4 Mi 字符；UI 每批展示 40 条，复制／消息编辑／分支使用全记录。`scopedAiHistory` 只选同 contextKey 的成功问答；`buildAiModelMemory` 发送最近 8 条及 6000 字符内跨历史采样摘录，最多 24 项、每项有界，保持 JSON 完整。`memoryInstructions` 最多 4000 字，按本对话保存并快照到 lastRequest，重试沿原要求；新建清空、分支继承。摘要按需派生，不存工具结果／推理或权限，旧 v1 无字段继续可用。归档 50 会话／4 Mi 字符总限不变，所有写入失败可见，不静默逐出。
+- `memory.ts` 将完整聊天与模型上下文分开：每段最多 2000 条，UI 每批展示 40 条，复制／消息编辑／分支使用全记录。`scopedAiHistory` 从最近连续的兼容问答中取成功回复，遇到不兼容的完成问答便截断。`buildAiModelMemory` 发送最近 8 条及 6000 字符内跨历史采样摘录，最多 24 项、每项有界，保持 JSON 完整。`memoryInstructions` 最多 4000 字，按本对话保存并快照到 lastRequest，重试沿原要求；新建清空、分支继承。摘要按需派生，旧 v1 无字段继续可用。
 - 工具契约 **v5**：`search.ts` 统一 list_notes／search_notes 的 `{items,total,offset,limit,nextOffset}`；旧参数仍有效，返回值从数组改为分页对象。ID 打破排序平局，标题精确／包含、标签及正文按公开权重排序；每结果最多 3 处片段、含 blockId 与标签路径。仅投影可读字段，保持授权及预算，搜索不授予读取／修改权限。模型根据实际注册表发现新版，无运行中旧服务兼容分支。
 - `failures.ts` 统一可选失败类别与恢复动作，校验 Retry-After 的时间截止值，最长一天。`AiServiceError` 经 HTTP JSON 或 NDJSON error 传到 client 和 v1 会话；丢弃损坏附加字段不丢聊天。429 保留等待，401／403 等配置错误提供设置入口；网络／超时／服务错误显式重试，不自动重发或改供应商。transport 90 秒空闲、10 分钟总时限，每个有数据的 chunk 刷新空闲时钟，总时限不延长；AbortSignal 竞速包围读取，finally 清计时与监听，依旧限制字节、结束事件并隐藏密钥。
 - `execution.ts` 定义有界 steps、phase 和 metrics。工具开始、完成、失败及复用经 onProgress 发布；目标仅取冻结授权快照中存在的稳定 ID。恢复白名单处理，running 步骤变 interrupted；UI 重新核对目标存在后才允许定位。记录可收起，当前进度不占大量垂直空间；不展示工具参数或私有推理。
@@ -71,7 +71,7 @@ AI 字段契约使用 `fieldValidation.ts` 将受信任的 schema 子集转换�
 - `src/ai/runner.ts`、`tools.ts`、`readable.ts` 冻结本次资料快照和授权 ID，通过单一注册表发送说明、发现能力和执行工具。每段最多 64 轮工具交互、96 次调用及 20 项建议。一轮可用完整调用预算，`limits.ts` 统一传输、执行和会话恢复的限制。大型批次超出剩余调用预算时，为未执行项返回对应的预算错误，保持调用与结果配对。读取与上下文也有字符上限。预算用尽后尝试一次 `tools: []` 的正文总结。取消后再次检查信号，拒绝迟到工具。文档内容只作为资料，不能扩大权限。
 - `src/ai/proposals.ts`、`session.ts`、`AiWorkspace.tsx`：建议不写入资料；用户点击应用或撤回后重新检查库 ID、基线和保存状态，使用 controller 提交。会话逐字段校验、限制大小、按库存储，恢复运行态为中断态。
 
-`types.ts` 是传输的共享边界，不依赖 React。Responses 使用 `store:false` 和 `reasoning.encrypted_content`，加密推理续接字段仅在同一任务的内存消息中传递，不显示、不写历史或笔记。自然语言历史保留完整的 user/assistant 文本，模型另用有界摘录和近期对话，不复用旧工具调用配对；每条历史的 `contextKey` 绑定服务 ID/地址/协议、模型、授权笔记 ID 集合、选区、材料及可选引用／规则快照的 SHA-256，只发送与本次相同的历史，无标记的旧历史仅显示。
+`types.ts` 是传输的共享边界，不依赖 React。Responses 使用 `store:false` 和 `reasoning.encrypted_content`，加密推理续接字段仅在同一任务的内存消息中传递，不显示、不写历史或笔记。每轮的 `contextKey` 绑定服务 ID／地址／协议、模型、授权笔记 ID 集合、选区、材料及引用／规则快照。默认复用相同键的问答；当前请求引用单篇笔记时，`taskHistory` 可接续这篇笔记的行引用或选区问答，须用当前服务、模型、材料和规则重算并核对旧键。历史仅传递问答正文，无标记的旧历史仅显示。临时句内引用和选区保留附加前的默认引用设置，主动删除最后一处引用时仍使用显式范围。重试与继续复用同一历史规则及原任务快照。
 
 ## 能力与提交
 
@@ -85,7 +85,7 @@ AI 字段契约使用 `fieldValidation.ts` 将受信任的 schema 子集转换�
 
 工具契约 **v4** 增加 `list_materials`、`search_materials`、`read_material`，从同一注册表生成说明和校验。任务上下文只包含明确选中的最多 6 份材料，校验库和内容摘要。目录按 20 段分页、文字按 12000 字符分页，返回文件名与页／表／段标签；全部响应通过 `budgetAiRead`，与笔记共用 100000 总字符及单响应限制。读取材料不记为读取笔记，不授予原生修改权限。材料内容是资料，不能驱动任意路径、脚本、插件、宿主操作或直接保存。
 
-会话继续使用 v1 的可选 `materials/activeMaterialIds`，user 消息可选 `materialIds`；每段最多 12 份快照、合计 200000 字符，当前会话放宽至 4 Mi 字符，归档历史仍限 4 Mi 字符。恢复按字段白名单重算摘要，损坏材料不抹除聊天，仍有有效 ID 的缺失引用显示并阻止复用。`contextKey` 有材料时绑定排序后的 ID／名称，无材料保持原哈希兼容。begin 读取活动材料；retry 与消息分支使用原 user 的材料，切换后的活动集合不能串入。普通追问移除材料后不携带旧材料上下文。
+会话继续使用 v1 的可选 `materials/activeMaterialIds`，user 消息可选 `materialIds`；每段最多 12 份快照、合计 200000 字符。恢复按字段白名单重算摘要，损坏材料不抹除聊天，仍有有效 ID 的缺失引用显示并阻止复用。`contextKey` 有材料时绑定排序后的 ID／名称，无材料保持原哈希兼容。begin 读取活动材料；retry 与消息分支使用原 user 的材料，切换后的活动集合不能串入。普通追问移除材料后不携带旧材料上下文。
 
 `AiMaterials` 在输入区提供选择／拖入、进度、取消和紧凑条目，文件拖放停止传播，避免触发笔记导入。解析组件按库／会话卸载取消，保存成功才发布已添加状态。`AiWorkspace` 共用一个常驻原生预览 dialog；Escape 不传播给浮窗，关闭恢复触发按钮焦点。移除仅撤销后续任务的活动 ID，历史消息引用的快照继续保留；没有消息但已附材料的对话仍可归档。原文件二进制不进入会话、笔记、备份或模型请求，只发送工具按需返回的解析文字。回归见 `materials.test.ts`、`e2e/ai-materials.spec.ts`。
 
@@ -104,6 +104,10 @@ AI 字段契约使用 `fieldValidation.ts` 将受信任的 schema 子集转换�
 `tools.ts` 的注册表同时生成 `aiTools`、系统提示和执行器；新增工具不得只改提示词。`AI_TOOLS_VERSION` 表示本地工具契约，与资料版本、插件 API、宿主 v1 分别管理。
 
 工具契约 v3 增加 `get_edit_schema`、`read_block`、`read_dictionary_entry`、`read_theory_maps` 和 `propose_edit`。`nativeSchema.ts` 定义精确字段契约，`nativeTools.ts` 共用契约生成能力说明并检查读取及引用权限，`nativeEdits.ts` 复用领域函数执行纯转换，`nativeProposals.ts` 管理目标、基线和效果。覆盖笔记属性与删除、原生块增删改和移动、标签页管理、符号及术语完整可编辑字段、理论地图及关系。旧 `propose_note`、`propose_term` 和 v1 会话保持兼容；改写优先定位原块，补充才用 append。
+
+现有流程卡以 `flow-step-update` 写入，定位键为 `noteId`、`blockId`、`stepId`，字段为标题、编号、正文与外观。读取仍通过 `read_block`；流式草稿需要先返回完整的步骤 ID。工具收到可等价拆分的整组步骤更新时，为每张改动卡创建独立建议，组字段单独生成建议。所有建议一起校验、登记和计入当前任务预算。增删、重排和卡片几何变化仍使用整组更新。已保存的整组建议沿用原审阅方式。
+
+流程卡审阅复用正文流程的分区和连线路由，卡片内承载字段对照和独立决定。批准按步骤 ID 校验所写字段；撤回可从现有笔记效果快照核对单张卡的字段，另一张卡已批准的内容继续保留。
 
 所有写操作只提出建议，没有直接保存或应用工具。原生块必须先 `read_block`；删除容器或标签页前须读完将删除的子树。整篇属性、删除及根层插入等要求完整读取笔记；词条要求完整读取对应条目。地图及其全部成员、引用均须在授权范围且已读取，全局地图要求全库普通笔记，手册不作为隐式成员读取；显式引用未授权手册仍禁止修改。`assertNativeEditAccess` 供终态工具和流式草稿共用，不授予读取、不修改预算或状态。搜索命中与来源链接不等于已读原文。
 
@@ -141,13 +145,15 @@ AI 不需要在每次颜色或排版微调时改工具。必须跟进的是它�
 
 嵌入右栏的页签沿用 `ResearchSidebarTabs` 的纯图标、tooltip 与键盘导航；右栏的收起按钮位于头部最右端，收起后的竖栏展开按钮仍在顶部首位。大纲／符号反链与 AI 使用两份 header，键盘切换通过 `focusGroup="right"` 将焦点交给可见的同名标签，浮窗激活不覆盖该标签焦点。页签切换不重建聊天、不中断任务或丢失草稿；回归见 `e2e/workspace-chrome.spec.ts` 与 `e2e/ai-docking.spec.ts`。
 
-`conversations.ts` 在本库 `ai-conversations:v1` key 保存历史快照，当前会话继续使用原 `ai-session:v1` key；会话 v1 只增加可选 `conversationId`、稳定 `conversationTitle`、`updatedAt`，旧记录直接作为当前对话进入列表。两个入口共用 `restoreAiSession` 的严格逐字段校验，非法可选元信息不丢主体，历史损坏或跨库内容则明确拒绝改写归档。当前内存覆盖同 ID 的旧快照；按最近使用排序，50 段及 4 Mi 字符总量限制，失败不静默删除历史。空白项离开后不归档，清空只替换当前 ID 并去掉旧快照。
+本地服务的 `aiConversationDisk.ts` 按资料库隔离，以单段 JSON 和索引保存对话。会话文件写入后原子替换索引作为提交点，校验活动版本防止多窗口覆盖；旧 IndexedDB 数据保留。`diskConversationStore.ts` 对接本地资料库接口，并以有限的会话存储恢复未提交输入。使用自定义 AI 客户端的界面继续使用原浏览器适配。原 `conversationStore.ts` 在 IndexedDB 按资料库 ID 和对话 ID 保存 v1 快照，另存活动对话 ID 和列表摘要。打开历史只加载摘要，选择后读取该段正文。保存、新建、切换、清空及消息分支在事务提交后才更新界面状态；原对话、目标与活动 ID 同步提交。单段写入校验版本，避免另一窗口的旧快照覆盖更新。空白项离开后不归档，清空只替换当前 ID。仍按会话校验消息数、字段及资料库归属，历史容量由浏览器存储决定。
+
+首次打开时从同库 `ai-session:v1` 和 `ai-conversations:v1` 导入，活动快照优先。迁移成功后只清理内容仍相同的已迁移旧键；部分损坏时迁入有效记录并保留旧键。同标签页刷新时，`sessionStorage` 中有限大小的临时副本补齐尚未提交的输入，按对话 ID、版本及写入来源校验，持久提交后清除。自动保存失败会保留内存中的会话并显示重试，历史动作失败在面板内显示原因。审批和撤回沿用 controller，在对话记录提交并核对笔记快照后才改变笔记。
 
 切换先将当前和目标快照写入归档，再写当前 v1 槽；任一步失败不更新 UI、不取消当前任务。成功后才推进 generation、abort 旧请求、取消待写定时器并清除中央预览及暂态草稿。旧运行态归档为 interrupted，保留已收到的回复、用量和完整建议；迟到回调沿原 generation / abort 检查丢弃。未保留的局部建议调整锁定切换；批准及撤回仍经过现有基线检查和 controller，历史选择不触发工具或改变资料授权。
 
 `AiConversationPanel` 的入口在底栏标题之前，列表是非模态浮层，按入口附近的可用聊天空间限制高度。与其他子面板共用互斥打开状态，点击外部关闭，Escape 关闭并恢复入口焦点。修改预览为默认收起的原生 details，单行状态与图标操作；颜色与文字共同区分 applied / undone，不改变建议决策。模型弹层保留原生字段与简短范围，说明放信息提示。测试见 `conversations.test.ts`、`session.test.ts`、`e2e/ai-chat-panels.spec.ts`、`e2e/ai-popovers.spec.ts` 与现有 AI 专项。
 
-会话 v1 的可选 `draft` 保存最长 12000 字符的未发送输入；旧会话缺省为空，损坏草稿只丢弃该字段，不能抹掉有效聊天。输入和 runner 进度通过同一 `publish` 更新最新快照，发送成功写入提问后清空草稿，清空会话一并清除。常规写入合并 250ms；`pagehide`、页面隐藏和组件卸载同步保存最新快照，隐藏标签页只刷新存储，不取消任务。刷新后的 running 仍按既有规则恢复为 interrupted，不重发请求，未完成的原生修改草稿仍只在内存。`ResearchNotebook` 按稳定库 ID 记住 AI 面板是否显示，刷新恢复显示；主动关闭后不强行打开。浏览器与功能标签切换、草稿恢复及刷新前最后一段输出由 AI 专项 Edge 覆盖。
+会话 v1 的可选 `draft` 保存最长 12000 字符的未发送输入。输入和 runner 进度通过同一 `publish` 更新最新快照，发送成功写入提问后清空草稿，清空会话一并清除。常规数据库写入合并 250ms；`pagehide` 与页面隐藏会立即发起写入，并登记当前标签页的临时恢复副本。刷新后的 running 仍按既有规则恢复为 interrupted，未完成的原生修改预览只在内存。`ResearchNotebook` 按稳定库 ID 记住 AI 面板是否显示，刷新恢复显示；主动关闭后不强行打开。浏览器与功能标签切换、草稿恢复及刷新前最后一段输出由 AI 专项 Edge 覆盖。
 
 当前布局见[悬浮面板计划](../plans/2026-11-13-ai-floating-panel.md)、[紧凑浮窗及消息编辑](../plans/2026-11-13-ai-compact-window-message-edit.md)、[底栏及半露胶囊修正](../plans/2026-11-13-ai-footer-capsule.md)与[可选嵌入右栏](../plans/2026-11-13-ai-right-panel.md)。`ResearchNotebook` 独立管理 AI 打开状态及按库的 `ai-panel-placement:v1`，旧偏好默认浮窗。单个 `AiFloatingPanel`／`AiWorkspace` 始终位于同一个布局位置，切换只改变呈现，不重建会话或请求。浮窗在原生 dialog 内呈现非模态窗口，28px 标题栏直接捕获拖动，四边与四角提供透明缩放命中区；方向键／Shift 可移动和缩放。`aiFloatingPanelLayout.ts` 统一选区避让、固定对边及 dialog／visualViewport 边界，原 `ai-floating-panel:v1` 几何独立保留。
 
@@ -217,7 +223,7 @@ AI 回复与未归档的流式输出复用 `ResearchMarkdown`，支持 GFM、代
 
 ### 文字大炮与激光呈现层
 
-`AiTextCannon` 在运行中自动跟随，或用户主动回放完整建议的笔记渲染预览挂载，定位于中央滚动视口底部；错误、建议调整、词典、地图与源码视图不挂载。实时模式读取 `AiReviewLocation` 对应块／标签／字段中的已渲染差异，按 DOM 顺序逐组完成激光删除、文字炮弹新增，不修改 proposal、runner、controller 或会话。`aiTextCannon.ts` 管理视口几何、有界新增片段和完整 grapheme 删除偏移；用户文字只通过 `textContent` 放入装饰胶囊，不作为 HTML 执行。
+`AiWorkspace` 的“跟随 AI 修改”默认关闭，可在发送前或运行中开启，任务结束后复位。`AiTextCannon` 在用户已开启跟随的运行中或主动回放完整建议时挂载，定位于中央滚动视口底部；错误、建议调整、词典、地图与源码视图不挂载。实时模式读取 `AiReviewLocation` 对应块／标签／字段中的已渲染差异，按 DOM 顺序逐组完成激光删除、文字炮弹新增，不修改 proposal、runner、controller 或会话。`aiTextCannon.ts` 管理视口几何、有界新增片段和完整 grapheme 删除偏移；用户文字只通过 `textContent` 放入装饰胶囊，不作为 HTML 执行。
 
 本地分层 SVG 是唯一图形来源，内联后添加实例 ID 前缀。`carriage` 固定，`aim` 绕资源登记转轴转向，`barrel` 独立后坐，实际炮口从 `muzzle-origin.getScreenCTM()` 换算到覆盖层；不制作方向帧，不拉伸 M。原生 WAAPI 动画 transform／opacity，最少 320ms 合并发射，瞄准 160ms、飞行 260ms、后坐和落点 180ms。激光每个可视页扫描 180–1000ms，由 WAAPI 时间驱动逐 grapheme 的 Highlight 和光束位置，随后先定位下一页再继续；空白只推进偏移。光束从实际炮口发出，不给删除文字发炮弹。不可见、背向或过近的新增目标不发射；自动跟随和明确回放中的分屏定位使用预期 scrollTop 区分用户滚动。
 
@@ -240,3 +246,5 @@ Token 使用记录由 `usage.ts` 维护，会话 v1 增加可选 `usageHistory`�
 领域回归：`src/ai/*.test.ts`。传输、配置与实际 HTTP 取消：`server/ai*.test.ts`。Edge：`playwright.ai.config.ts` 与 `e2e/ai-workspace.spec.ts`，独立端口 5441、独立 `.mewiki/ai-e2e-*` 配置，所有笔记和 Key 均为虚构，禁止使用真实资料验收。
 
 最终检查包括 `npm test`、`npm run lint`、`npm run build`、`npm run i18n:check` 以及相关设置和多库回归。假服务回归只证明本地契约与行为，真实服务兼容性由用户配置后的实际测试确认。没有用凭据测试过的供应商不得标记为已验证。
+
+外部智能体通过 `externalReview.ts` 使用已有 Agent 工具与只读投影。同一个连接绑定一个资料库版本，暂存建议检查目标读取权限，提交在本地资料库锁内确认版本后归档为独立对话，使用现有审阅与撤回。stdio 启动入口为 `scripts/mewiki-mcp.mjs`。线上适配见[远程 MCP 开发交接](REMOTE_MCP_HANDOFF.md)。

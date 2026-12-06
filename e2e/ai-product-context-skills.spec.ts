@@ -1,3 +1,4 @@
+import { readSavedAiSession } from './helpers/aiStorage.ts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
@@ -11,13 +12,12 @@ import { translate } from '../src/i18n/locale.ts';
 import { expectAiPanelInViewport, openAiWorkspace } from './helpers/ai.ts';
 
 const noteId = 'fixture-definition';
-const sessionKey = 'mewiki:library:default:ai-session:v1';
 const guidanceKey = (library = 'default') => `mewiki:library:${encodeURIComponent(library)}:ai-guidance:v1`;
 const provider = { id: 'product-skills-fixture', name: '虚构功能与技能服务', baseUrl: 'http://127.0.0.1:9999/v1', protocol: 'openai-chat' as const, model: 'fixture-model', hasApiKey: false };
 const done = (message: AiMessage) => JSON.stringify({ type: 'done', result: { message, usage: { inputTokens: 6, outputTokens: 2 } } }) + '\n';
 const tool = (name: string, args: object) => ({ id: crypto.randomUUID(), name, arguments: JSON.stringify(args) });
 const textResponse = (content = '虚构任务已完成。') => done({ role: 'assistant', content });
-const savedSession = (page: Page) => page.evaluate(key => JSON.parse(localStorage.getItem(key)!) as AiSession, sessionKey);
+const savedSession = (page: Page) => readSavedAiSession(page);
 const savedGuidance = (page: Page, library = 'default') => page.evaluate(key => JSON.parse(localStorage.getItem(key)!) as AiLibraryGuidance, guidanceKey(library));
 interface ChatRequest { messages: AiMessage[] }
 
@@ -71,9 +71,11 @@ async function openSkills(ai: Locator) {
   await expect(panel).toBeVisible(); return panel;
 }
 async function send(ai: Locator, prompt: string, response = '虚构任务已完成。') {
+  const replies = ai.locator('.mewiki-ai-message[data-role="assistant"]').getByText(response, { exact: true });
+  const previous = await replies.count();
   await ai.getByLabel('任务要求', { exact: true }).fill(prompt);
   await ai.getByRole('button', { name: '发送消息', exact: true }).click();
-  await expect(ai.getByText(response, { exact: true }).last()).toBeVisible();
+  await expect(replies.nth(previous)).toBeVisible();
 }
 
 test('explains standard module names from aliases and navigates only on a user click', async ({ page }, info) => {
@@ -468,6 +470,46 @@ test('inserts a picker reference at the caret, shifts its range after prefix edi
   await ai.getByRole('button', { name: '发送消息', exact: true }).click(); await expect.poll(() => requests.length).toBe(2);
   await expect(ai.locator('.mewiki-ai-message[data-role="user"]').last().locator('.mewiki-ai-inline-reference')).toHaveCount(0);
   expect((await savedSession(page)).lastRequest?.support?.references).not.toContainEqual({ kind: 'note', id: 'fixture-application' });
+});
+
+test('selects and replaces complete inline object references in the draft and message editor', async ({ page }) => {
+  const original = '根据 @符号词典 修改 @关系定义', session = createAiSession('default');
+  const source = '@符号词典', target = '@关系定义', start = original.indexOf(target);
+  session.draft = original;
+  session.inlineReferences = [
+    { start: original.indexOf(source), end: original.indexOf(source) + source.length, text: source, reference: { kind: 'module', id: 'symbols' } },
+    { start, end: original.length, text: target, reference: { kind: 'note', id: noteId } },
+  ];
+  const { ai, requests } = await setup(page, { session });
+  const prompt = ai.getByRole('textbox', { name: '任务要求', exact: true });
+  await expect(prompt).toHaveValue(original);
+  await prompt.press('End');
+  await prompt.press('Shift+ArrowLeft');
+  expect(await prompt.evaluate((input: HTMLTextAreaElement) => [input.selectionStart, input.selectionEnd])).toEqual([start, original.length]);
+  const draftTarget = ai.getByRole('button', { name: target, exact: true });
+  await expect(draftTarget).toHaveAttribute('data-selected', 'true');
+  await ai.getByRole('button', { name: '添加对象引用', exact: true }).click();
+  const search = ai.getByRole('combobox', { name: '搜索笔记、符号、术语或地图', exact: true });
+  await search.fill('关系应用'); await search.press('Enter');
+  await expect(prompt).toHaveValue(`根据 ${source} 修改 @关系应用`);
+  await ai.getByRole('button', { name: '发送消息', exact: true }).click();
+  await expect(ai.getByText('虚构任务已完成。', { exact: true })).toBeVisible();
+  const message = ai.locator('.mewiki-ai-message[data-role="user"]');
+  await message.getByRole('button', { name: '编辑消息', exact: true }).click();
+  const edit = message.getByRole('textbox', { name: '编辑消息内容', exact: true });
+  await message.getByRole('button', { name: '@关系应用', exact: true }).click();
+  expect(await edit.evaluate((input: HTMLTextAreaElement) => input.value.slice(input.selectionStart, input.selectionEnd))).toBe('@关系应用');
+  await message.getByRole('button', { name: '添加对象引用', exact: true }).click();
+  await search.fill('结果摘要'); await search.press('Enter');
+  await expect(edit).toHaveValue(`根据 ${source} 修改 @结果摘要`);
+  await edit.press('End'); await edit.press('Backspace');
+  await expect(edit).toHaveValue(`根据 ${source} 修改 `);
+  await edit.pressSequentially('@');
+  await search.fill('关系定义'); await search.press('Enter');
+  await message.getByRole('button', { name: '重新发送', exact: true }).click();
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[1].messages.at(-1)?.content).toBe(original);
+  await expect.poll(async () => (await savedSession(page)).lastRequest?.support?.references).toEqual(session.inlineReferences.map(item => item.reference));
 });
 
 test('preserves the selected stable identity when a same-name target is renamed before sending', async ({ page }) => {

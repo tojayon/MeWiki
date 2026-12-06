@@ -7,7 +7,7 @@ import { selectAiMaterials, type AiMaterial } from './materials.ts';
 import { restoreAiTaskCheckpoint, type AiTaskCheckpoint } from './checkpoint.ts';
 import { AI_CHAT_MESSAGE_LIMIT, scopedAiHistory } from './memory.ts';
 import { aiTaskNoteIds, freezeAiTaskSupport, type AiTaskSupport } from './taskSupport.ts';
-import { aiReferenceContext, aiReferencedNoteIds, combineAiReferences, type AiObjectReference } from './references.ts';
+import { aiBlockReferenceAddress, aiReferenceContext, aiReferencedNoteIds, combineAiReferences, type AiObjectReference } from './references.ts';
 import { restoreAiInlineReferences, type AiInlineReference } from './inlineReferences.ts';
 import { t } from '../i18n/locale.ts';
 
@@ -39,6 +39,22 @@ const taskBaseline = (state: ResearchNotebookState, ids: string[]) => aiScopeDig
   ensureAiTheoryMaps(state).theoryMaps?.documents.map(({ id, title, kind, noteIds, annotations, relations, view }) => ({ id, title, kind, noteIds, annotations, relations, positions: view.layout.positions })),
   state.theoryMaps?.deletedMapIds ?? [],
 ]);
+function taskHistory(history: AiConversationMessage[], provider: AiProvider, record: AiChatRequestRecord, selection: AiTextSelection | undefined, materials: AiMaterial[]) {
+  const { contextKey, model, noteIds, support } = record;
+  const [noteId] = noteIds;
+  const reference = support?.references[0];
+  if (selection || noteIds.length !== 1 || support?.scope !== 'references' || support.references.length !== 1 || reference?.kind !== 'note' || reference.id !== noteId) {
+    return scopedAiHistory(history, contextKey);
+  }
+  return scopedAiHistory(history, contextKey, user => {
+    const references = user.references;
+    if (!user.contextKey || user.libraryScope !== false || !references || user.inlineReferencesInvalid || (user.selection && user.selection.noteId !== noteId)) return false;
+    if (!user.selection && !references.some(item => item.kind === 'block')) return false;
+    if (references.some(item => (item.kind === 'note' ? item.id : aiBlockReferenceAddress(item)?.noteId) !== noteId)) return false;
+    // Reproduce the original hash with today's destination, materials and guidance to verify they match.
+    return user.contextKey === aiHistoryContextKey(provider, model, noteIds, user.selection, materials, { ...support, references });
+  });
+}
 export function beginAiChatTask(previous: AiSession, provider: AiProvider, model: string, prompt: string, noteIds: string[], state: ResearchNotebookState, input?: AiTaskSupport): AiChatTask {
   const selection = previous.selection;
   const inlineReferences = restoreAiInlineReferences(previous.inlineReferences ?? [], prompt);
@@ -57,7 +73,7 @@ export function beginAiChatTask(previous: AiSession, provider: AiProvider, model
   const record: AiChatRequestRecord = { messageId: user.id!, providerId: provider.id, model, noteIds: ids, contextKey, scopeKey: aiRequestScopeKey(ids, selection), baseline: taskBaseline(state, ids), memoryInstructions: previous.memoryInstructions, ...(support ? { support } : {}), ...(inlineReferences.length ? { inlineReferences } : {}) };
   return { session: { ...runningSession(previous, [...previous.history, user, assistant(provider, model, contextKey)], record, provider), draft: '', selection: undefined, references: support?.scope ? structuredClone(previous.references ?? []) : [], libraryScope: support?.scope === 'library' || undefined, inlineReferences: [], inlineReferencesInvalid: undefined, checkpoint: undefined, finishReason: undefined },
     provider, model, prompt, noteIds: ids, selection, materials, memoryInstructions: previous.memoryInstructions, support, inlineReferences,
-    history: scopedAiHistory(previous.history, contextKey) };
+    history: taskHistory(previous.history, provider, record, selection, materials) };
 }
 function resumeAiChatTask(previous: AiSession, providers: AiProvider[], state: ResearchNotebookState, continuing: boolean): AiChatTask {
   const record = previous.lastRequest;
@@ -81,7 +97,7 @@ function resumeAiChatTask(previous: AiSession, providers: AiProvider[], state: R
   return { session: { ...runningSession(previous, [...previous.history, assistant(provider, record.model, record.contextKey)], record, provider), checkpoint, finishReason: undefined }, checkpoint,
     prompt: user.content, noteIds: [...record.noteIds], selection: user.selection, materials, provider, model: record.model,
     memoryInstructions: record.memoryInstructions, support, inlineReferences,
-    history: scopedAiHistory(previous.history.slice(0, index), record.contextKey) };
+    history: taskHistory(previous.history.slice(0, index), provider, record, user.selection, materials) };
 }
 export function retryAiChatTask(previous: AiSession, providers: AiProvider[], state: ResearchNotebookState): AiChatTask {
   return resumeAiChatTask(previous, providers, state, false);

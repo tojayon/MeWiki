@@ -4,10 +4,12 @@ import { applyAiProposal, createNoteProposal, createTermProposal, type AiChange,
 import { nativeEntity, nativeFingerprint, prepareNativeEdit, runNativeEdit } from './nativeEdits.ts';
 import { aiProposalTarget } from './proposalGroup.ts';
 import { noteEditDependenciesUnchanged } from './editDependencies.ts';
+import { findResearchBlock, getResearchBlockContainer } from '../domain/researchBlockTree.ts';
+import { mergeIndependentAiText } from './diff.ts';
 
-export interface AiReviewLocation { kind: 'page' | 'block' | 'tab' | 'field'; blockId?: string; tabId?: string; field?: string }
+export interface AiReviewLocation { kind: 'page' | 'block' | 'tab' | 'field' | 'flow-step'; blockId?: string; tabId?: string; stepId?: string; field?: string }
 export interface AiProposalAdjustment { content?: string; title?: string; fields?: Record<string, unknown> }
-export const aiReviewLocationKey = (location: AiReviewLocation) => JSON.stringify([location.kind, location.blockId, location.tabId, location.field]);
+export const aiReviewLocationKey = (location: AiReviewLocation) => JSON.stringify([location.kind, location.blockId, location.tabId, location.field, location.stepId]);
 
 export function aiReviewLocation(proposal: AiProposal, change?: AiChange): AiReviewLocation {
   if (proposal.kind !== 'native') {
@@ -21,6 +23,7 @@ export function aiReviewLocation(proposal: AiProposal, change?: AiChange): AiRev
     return { kind: 'page' };
   }
   const edit = proposal.edit;
+  if (edit.action === 'flow-step-update') return { kind: 'flow-step', blockId: edit.blockId, stepId: edit.stepId };
   if (edit.action.startsWith('tab-')) return { kind: 'tab', blockId: edit.blockId, tabId: edit.action === 'tab-insert' ? edit.generatedId : edit.tabId };
   if (edit.action.startsWith('block-')) return { kind: 'block', blockId: edit.action === 'block-insert' ? edit.generatedId : edit.blockId };
   if (edit.action.endsWith('-delete')) return { kind: 'page' };
@@ -75,6 +78,40 @@ export function reviseAiProposal(state: ResearchNotebookState, proposal: AiPropo
 const equal = (a: unknown, b: unknown) => nativeFingerprint(a) === nativeFingerprint(b);
 const record = (value: unknown) => value && typeof value === 'object' ? value as Record<string, unknown> : {};
 
+function rebaseReviewText(proposal: AiProposal, before: ResearchNote, after: ResearchNote): AiProposal | undefined {
+  const edit = proposal.kind === 'native' ? proposal.edit : proposal.kind === 'replace-text'
+    ? { action: 'block-update' as const, blockId: proposal.blockId, fields: { text: proposal.content }, stepId: undefined }
+    : undefined;
+  if (!edit?.blockId || !['block-update', 'flow-step-update'].includes(edit.action) || typeof edit.fields.text !== 'string') return;
+  const { text, ...fields } = edit.fields;
+  if (!noteEditDependenciesUnchanged(before, after, { ...edit, fields })) return;
+  const read = (note: ResearchNote) => {
+    const block = findResearchBlock(note.blocks, edit.blockId!)?.block;
+    if (edit.action === 'flow-step-update') return block?.type === 'flow' ? block.steps.find(step => step.id === edit.stepId)?.text : undefined;
+    return block && 'text' in block ? block.text : undefined;
+  };
+  const original = read(before), approved = read(after);
+  if (typeof original !== 'string' || typeof approved !== 'string' || original === approved) return;
+  const merged = mergeIndependentAiText(original, approved, text);
+  if (merged === undefined) return;
+  return proposal.kind === 'native'
+    ? { ...proposal, edit: { ...proposal.edit, fields: { ...fields, text: merged } } }
+    : { ...proposal, content: merged };
+}
+
+function insertionSurvives(before: ResearchNote, after: ResearchNote, edit: Extract<AiProposal, { kind: 'native' }>['edit']) {
+  const left = getResearchBlockContainer(before.blocks, edit.container), right = getResearchBlockContainer(after.blocks, edit.container);
+  if (!left || !right || right.length <= left.length) return false;
+  const ids = new Set(left.map(block => block.id));
+  if (!equal(left.map(block => block.id), right.filter(block => ids.has(block.id)).map(block => block.id))) return false;
+  // Check the same container and original order after removing only newly approved siblings.
+  const projected = { ...after, blocks: structuredClone(after.blocks) };
+  const blocks = getResearchBlockContainer(projected.blocks, edit.container);
+  if (!blocks) return false;
+  blocks.splice(0, blocks.length, ...blocks.filter(block => ids.has(block.id)));
+  return noteEditDependenciesUnchanged(before, projected, edit);
+}
+
 /** Called only around a controller-approved transition; unrelated manual changes are never rebased. */
 export function rebaseAiReviewProposals(before: ResearchNotebookState, after: ResearchNotebookState, proposals: AiProposal[], libraryId: string, changes: AiChange[] = []): AiProposal[] {
   return proposals.map(proposal => {
@@ -87,7 +124,7 @@ export function rebaseAiReviewProposals(before: ResearchNotebookState, after: Re
       if (proposal.kind === 'native') {
         const edit = proposal.edit;
         const fieldsEqual = (a: unknown, b: unknown) => Object.keys(edit.fields).every(key => equal(record(a)[key], record(b)[key]));
-        if (edit.action === 'note-update' || edit.action.startsWith('block-') || edit.action.startsWith('tab-')) {
+        if (edit.action === 'note-update' || edit.action === 'flow-step-update' || edit.action.startsWith('block-') || edit.action.startsWith('tab-')) {
           independent = noteEditDependenciesUnchanged(left as ResearchNote, right as ResearchNote, edit);
         }
         else if (edit.action.endsWith('-save') || edit.action === 'map-update') independent = edit.action === 'relation-save'
@@ -98,8 +135,11 @@ export function rebaseAiReviewProposals(before: ResearchNotebookState, after: Re
           action: proposal.kind === 'delete-text' ? 'block-delete' : 'block-update', blockId: proposal.blockId, fields: proposal.kind === 'delete-text' ? {} : { text: proposal.content },
         });
       }
-      if (!independent) return proposal;
-      const rebased = { ...proposal, before: structuredClone(right) } as AiProposal;
+      if (!independent && proposal.kind === 'native' && proposal.edit.action === 'block-insert')
+        independent = insertionSurvives(left as ResearchNote, right as ResearchNote, proposal.edit);
+      const updated = independent ? proposal : target === 'note' ? rebaseReviewText(proposal, left as ResearchNote, right as ResearchNote) : undefined;
+      if (!updated) return proposal;
+      const rebased = { ...updated, before: structuredClone(right) } as AiProposal;
       applyAiProposal(after, rebased, libraryId);
       return rebased;
     } catch { return proposal; }

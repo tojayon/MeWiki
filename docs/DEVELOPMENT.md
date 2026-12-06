@@ -104,6 +104,8 @@ AI 原位置逐项审阅：`AiInlineSuggestion` 在块／标签／属性附近�
 
 ## 接续开发与文档入口
 
+笔记页的 `Ctrl+S`／`⌘+S` 通过正文编辑器的失焦流程提交输入，然后调用当前资料库控制器的 `flush()`。底部状态沿用控制器的保存、冲突及缓存结果。专项见 `e2e/multiple-libraries.spec.ts` 和 `e2e/rendered-reference-editing.spec.ts`。
+
 界面开发统一遵循 [UI 开发规范](UI_GUIDELINES.md)：**Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.** 优先用布局和分组表达关系，减少重复提示；必要字段名、单位、无障碍名称和错误状态仍需保留。
 
 图片创作的 `PublicationCompositionPanel` 是 `PublicationDialog` 的同级右栏，与左侧设置共用 44px 顶栏和折叠分区，内容独立滚动；1100px 及以下改为可收起的右侧抽屉，开关留在中间工具栏。`PublicationImageWorkspace` 将可滚动画布与固定高度相册分开，选图视图只显示一条横向相册，编辑视图保留已选切换条。当前项定位只滚动相册，不能让整页跳动。短可见标签与完整 aria 名称分开维护，动态字段也必须补英文；常规帮助放 `PublicationInfo` 和手册。回归见 `e2e/publication-composition.spec.ts`。
@@ -169,6 +171,10 @@ Windows 应用窗口、任务栏、快捷方式及安装器使用 `src-tauri/mew
 外层沿用常驻 `DeviceInspectorModal`，通过 `open` 控制原生关闭及焦点恢复，并用组件唯一 ID 关联名称；查看器自己提供单行 44px 图标工具栏。开窗时只阻断 Escape 冒泡，保留原生 cancel，避免在 AI 审阅内连带退出外层。内容、模式或库上下文变化丢弃快照；界面状态不进入资料或 Agent 工具。相邻回归在 `researchDiagramViewport.test.ts`、`e2e/research-rich-content.spec.ts` 和 `e2e/ai-workspace.spec.ts`，操作见[绘图手册](wiki/14-diagrams.md#放大查看)。
 
 ## 符号与术语词典
+
+编辑模式的“术语解释”提供“设置显示”，复用 `termReferenceFormOptions` 与稳定词条、别名 ID。已激活的编辑器沿原引用事务替换节点，带格式的引用保留 marks；未激活的段落按被点击引用的源位置提交，表格走单元格保存和历史。只读项使用同一解释界面。
+
+正文 `#` 选择器复用既有术语显示形式。默认结果同时列出匹配搜索词的别称，明确选择显示形式时会展开匹配分类，浏览时的折叠偏好单独保留。别称通过当前候选的稳定别名 ID 插入。回归见 `e2e/term-reference-formats.spec.ts`。
 
 行内 LaTeX 的符号详情可打开 `ResearchReferencePopover`。匹配结果提供词条、当前槽位和 TeX 范围，正文编辑器定位当前公式后只替换该范围，沿同一事务历史保存。应用前校验替换后的完整行内公式。稳定符号引用继续用同一个面板编辑自身的链接字段。回归入口为 `e2e/rendered-reference-editing.spec.ts`。
 

@@ -5,6 +5,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ResearchLibraryStore } from "./researchLibraryStore.ts";
 import { createResearchLibraryMiddleware } from "./researchLibraryPlugin.ts";
+import { createNotebookFixture } from "../src/domain/testUtils/notebook.ts";
+import { createAiSession } from "../src/ai/session.ts";
+import { identifyAiConversation } from "../src/ai/conversations.ts";
 
 let server: Server | undefined;
 let root = "";
@@ -21,8 +24,8 @@ afterEach(async () => {
   )
     await rm(root, { recursive: true, force: true });
 });
-async function start() {
-  root = await mkdtemp(path.join(tmpdir(), "webbench-api-test-"));
+async function start(existingRoot?: string) {
+  root = existingRoot ?? await mkdtemp(path.join(tmpdir(), "webbench-api-test-"));
   const handler = createResearchLibraryMiddleware(
     new ResearchLibraryStore({
       settingsFile: path.join(root, "settings.json"),
@@ -39,6 +42,36 @@ async function start() {
   return `http://127.0.0.1:${typeof address === "object" ? address!.port : 0}/api/research-library`;
 }
 describe("local library HTTP boundary", () => {
+  it("persists independent AI conversations across server restarts and rejects stale writes", async () => {
+    let base = await start();
+    const headers = { "Content-Type": "application/json", "X-WebBench-Request": "research-library" };
+    const post = (url: string, value: object) => fetch(base + url, {
+      method: "POST", headers, body: JSON.stringify(value),
+    });
+    const register = await post("/catalog", {
+      name: "测试库", directory: path.join(root, "library"), mode: "create", notebook: createNotebookFixture(),
+    });
+    expect(register.status).toBe(200);
+    const { id } = await register.json();
+    const endpoint = (operation: string, libraryId = id) => "/ai-conversations?library=" + libraryId + "&operation=" + operation;
+    const opened = await post(endpoint("open"), {});
+    expect(opened.status).toBe(200);
+    const { session, revision } = await opened.json();
+    const current = { ...session, draft: "磁盘草稿" };
+    const next = identifyAiConversation(createAiSession(id));
+    expect((await post(endpoint("activate"), { current, revision, target: next })).status).toBe(200);
+    expect((await post(endpoint("save"), { current, revision })).status).toBe(400);
+    expect(await (await fetch(base + endpoint("list", "default"))).json()).toEqual([]);
+    server!.closeAllConnections();
+    await new Promise<void>(resolve => server!.close(() => resolve()));
+    base = await start(root);
+    const reopened = await (await post(endpoint("open"), {})).json();
+    expect(reopened.session.conversationId).toBe(next.conversationId);
+    expect(await (await fetch(base + endpoint("list"))).json()).toHaveLength(1);
+    const restored = await (await post(endpoint("activate"), { current: reopened.session,
+      revision: reopened.revision, target: session.conversationId })).json();
+    expect(restored.session.draft).toBe("磁盘草稿");
+  });
   it("serves the unconfigured state without storing browser data", async () => {
     const url = await start();
     const response = await fetch(url);

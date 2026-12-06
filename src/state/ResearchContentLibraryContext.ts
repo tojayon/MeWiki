@@ -4,6 +4,7 @@ import type { ResearchLibrarySnapshot } from './researchLibraryController.ts';
 
 type ContentLibrary = Pick<ResearchLibrarySnapshot, 'notebook' | 'directory' | 'busy' | 'status'> & {
   pixelRatio?: number;
+  publication?: boolean;
   pdfPages?: Readonly<Record<string, number>>;
   onSelectPdfPage?: (blockId: string, page: number) => void;
 };

@@ -1,3 +1,4 @@
+import { readSavedAiSession } from './helpers/aiStorage.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
 import { createSymbolEntry } from '../src/domain/researchDictionary.ts';
@@ -9,7 +10,7 @@ const original = '受控目标节点的说明待完善。', revised = '受控目
 const provider = { id: 'notation-fixture', name: '虚构符号服务', baseUrl: 'http://127.0.0.1:9999/v1', protocol: 'openai-chat', model: 'fixture-model', hasApiKey: false };
 const tool = (name: string, args: object) => ({ id: crypto.randomUUID(), name, arguments: JSON.stringify(args) });
 const savedNote = (page: Page) => page.evaluate(id => JSON.parse(localStorage.getItem('mewiki:research-notebook')!).notes.find((note: { id: string }) => note.id === id), noteId);
-const savedSession = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('mewiki:library:default:ai-session:v1')!));
+const savedSession = (page: Page) => readSavedAiSession(page);
 
 for (const native of [false, true]) {
   test(`repairs dictionary typography before ${native ? 'native' : 'legacy'} review, approval and undo`, async ({ page }, info) => {

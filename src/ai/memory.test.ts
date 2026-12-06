@@ -3,6 +3,7 @@ import { createNotebookFixture } from '../domain/testUtils/notebook.ts';
 import { beginAiChatTask, forkAiChatBeforeMessage, retryAiChatTask } from './chatActions.ts';
 import { aiHistoryContextKey, createAiSession, restoreAiSession } from './session.ts';
 import { buildAiModelMemory, scopedAiHistory } from './memory.ts';
+import { aiBlockReference } from './references.ts';
 
 const provider = { id: 'fixture', name: '虚构服务', baseUrl: 'http://127.0.0.1:9876/v1', protocol: 'openai-chat' as const, model: 'fixture', hasApiKey: false };
 const ids = ['fixture-definition'];
@@ -39,14 +40,33 @@ describe('separate complete chat and bounded model memory', () => {
     expect(previous.history).toHaveLength(2000);
   });
 
-  it('excludes other scopes and failed exchanges and does not mix a failed reply into a successful one', () => {
+  it('does not jump across a different completed scope to reuse older answers', () => {
     const history = [
       { role: 'user' as const, content: '已完成要求', contextKey: 'a' }, { role: 'assistant' as const, content: '有效回答', contextKey: 'a', status: 'complete' as const },
       { role: 'user' as const, content: '另一份资料', contextKey: 'b' }, { role: 'assistant' as const, content: '秘密', contextKey: 'b', status: 'complete' as const },
       { role: 'user' as const, content: '失败要求', contextKey: 'a' }, { role: 'assistant' as const, content: '失败输出', contextKey: 'a', status: 'error' as const },
     ];
-    expect(scopedAiHistory(history, 'a').map(item => item.content)).toEqual(['已完成要求', '有效回答']);
+    expect(scopedAiHistory(history, 'a')).toEqual([]);
+    expect(scopedAiHistory([history[0], history[1], history[4], history[5]], 'a').map(item => item.content)).toEqual(['已完成要求', '有效回答']);
     expect(scopedAiHistory(history.slice(0, 1), 'a')).toEqual([]);
+  });
+
+  it('uses a completed row answer only when the new note scope and destination can include it', () => {
+    const state = createNotebookFixture();
+    const note = state.notes.find(item => item.id === ids[0])!;
+    const row = aiBlockReference(note.id, note.blocks[0].id);
+    const guidance = { instructions: '', skills: [] };
+    const first = beginAiChatTask(createAiSession('fixture'), provider, provider.model, '请解释此行', [], state, { references: [row], scope: 'references', guidance });
+    first.session.history.at(-1)!.content = '本行的解释';
+    first.session.history.at(-1)!.status = 'complete';
+    const support = { references: [{ kind: 'note' as const, id: note.id }], scope: 'references' as const, guidance };
+    const followUp = (nextProvider = provider, nextSupport = support) => beginAiChatTask(first.session, nextProvider, nextProvider.model, '展开上一轮', [], state, nextSupport);
+    expect(followUp().history.map(item => item.content)).toEqual(['请解释此行', '本行的解释']);
+    expect(followUp({ ...provider, model: 'different' }).history).toEqual([]);
+    expect(followUp({ ...provider, baseUrl: 'http://127.0.0.1:1234/v1' }).history).toEqual([]);
+    expect(followUp(provider, { ...support, references: [{ kind: 'note', id: 'fixture-summary' }] }).history).toEqual([]);
+    expect(followUp(provider, { ...support, references: [] }).history).toEqual([]);
+    expect(followUp(provider, { ...support, guidance: { ...guidance, instructions: '本次规范' } }).history).toEqual([]);
   });
 
   it('keeps fixed instructions in branches and retries the instructions of the original request', () => {

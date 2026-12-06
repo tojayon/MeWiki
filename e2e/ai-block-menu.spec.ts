@@ -1,7 +1,9 @@
+import { readSavedAiSession } from './helpers/aiStorage.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
 import { createAiSession } from '../src/ai/session.ts';
-import { expandAiProposalCards } from './helpers/ai.ts';
+import type { AiMessage } from '../src/ai/types.ts';
+import { expandAiProposalCards, openAiWorkspace } from './helpers/ai.ts';
 
 const sessionKey = 'mewiki:library:default:ai-session:v1';
 async function setup(page: Page, english = false, foundation = false) {
@@ -44,6 +46,54 @@ async function attachRow(page: Page, id: string, english = false, menuScreenshot
   await menu.getByRole('button', { name: english ? 'Send to AI' : '发送到 AI', exact: true }).click();
   await expect(menu).toBeHidden();
 }
+
+test('opens the chat at its saved position and leaves the open panel in place when attaching rows', async ({ page }) => {
+  const { ai, requests } = await setup(page);
+  await openAiWorkspace(page);
+  await ai.getByRole('button', { name: '移动AI 面板', exact: true }).press('Shift+ArrowUp');
+  const original = await ai.boundingBox();
+  await page.getByTestId('mewiki-ai-launcher').click();
+  await expect(ai).toBeHidden();
+  await attachRow(page, 'row-text');
+  const prompt = ai.getByRole('textbox', { name: '任务要求', exact: true });
+  await expect(prompt).toHaveValue(/@内容行: 1/);
+  expect(await ai.boundingBox()).toEqual(original);
+  await attachRow(page, 'row-formula');
+  await expect(prompt).toHaveValue(/@内容行: 1.*@内容行: 2/);
+  expect(await ai.boundingBox()).toEqual(original);
+  expect(requests()).toBe(0);
+});
+
+test('sends the latest row answer with a plain follow-up in the same note', async ({ page }) => {
+  const { ai } = await setup(page);
+  const requests: { messages: AiMessage[] }[] = [];
+  const answers = ['早一轮谈的是采样条件。', '上一轮谈的是初始条件。', '已经接上初始条件。'];
+  await page.route('**/api/mewiki/ai/chat', route => {
+    const content = answers[requests.length];
+    requests.push(route.request().postDataJSON());
+    const result = { message: { role: 'assistant', content }, usage: { inputTokens: 1, outputTokens: 1 } };
+    return route.fulfill({ contentType: 'application/x-ndjson', body: JSON.stringify({ type: 'done', result }) + '\n' });
+  });
+  await openAiWorkspace(page);
+  const prompt = ai.getByRole('textbox', { name: '任务要求', exact: true });
+  const send = ai.getByRole('button', { name: '发送消息', exact: true });
+  await prompt.fill('先分析采样条件');
+  await send.click();
+  await expect(ai.getByText(answers[0], { exact: true })).toBeVisible();
+  await attachRow(page, 'row-formula');
+  await expect(prompt).toHaveValue(/@内容行: 2/);
+  await page.keyboard.insertText(' 里的条件是什么意思？');
+  await send.click();
+  await expect(ai.getByText(answers[1], { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(ai.getByText(answers[1], { exact: true })).toBeVisible();
+  await prompt.fill('展开你刚才的回答');
+  await send.click();
+  await expect(ai.getByText(answers[2], { exact: true })).toBeVisible();
+  expect(requests).toHaveLength(3);
+  expect(requests[2].messages.filter(message => message.role === 'assistant').at(-1)?.content).toBe(answers[1]);
+  expect(requests[2].messages.at(-1)?.content).toBe('展开你刚才的回答');
+});
 
 test('copies clean Markdown from the row menu, including inline and display math', async ({ page, context }) => {
   const { ai, requests } = await setup(page);
@@ -164,6 +214,59 @@ test('moves and selects across a row reference atomically and deletes the full r
   await expect(ai.getByRole('button', { name: token, exact: true })).toHaveCount(0);
 });
 
+test('shows plain blue row references and square outlines on notebook selections', async ({ page }, info) => {
+  const { ai } = await setup(page);
+  const text = page.locator('[data-block-id="row-text"] p');
+  const selection = await text.evaluate(element => {
+    const range = document.createRange();
+    range.setStart(element.firstChild!, 2);
+    range.setEnd(element.firstChild!, 7);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    return range.toString();
+  });
+  const outline = page.locator('.mewiki-text-selection-rect');
+  await expect(outline).toHaveCount(1);
+  await expect(outline).toHaveCSS('border-top-color', 'rgb(1, 53, 124)');
+  await expect(outline).toHaveCSS('border-top-left-radius', '0px');
+  expect(await page.evaluate(() => document.getSelection()!.toString())).toBe(selection);
+  await page.screenshot({ path: info.outputPath('notebook-selection-outline.png') });
+  const across = await page.evaluate(() => {
+    const selected = document.getSelection()!;
+    selected.extend(document.querySelector('[data-block-id="row-conclusion"] p')!.firstChild!, 4);
+    return selected.toString();
+  });
+  expect(across).toContain('结论行内');
+  await expect.poll(() => outline.count()).toBeGreaterThan(1);
+  expect(await page.evaluate(() => document.getSelection()!.toString())).toBe(across);
+  await page.evaluate(() => document.getSelection()!.removeAllRanges());
+  await expect(outline).toHaveCount(0);
+
+  await attachRow(page, 'row-text');
+  const draft = ai.getByRole('button', { name: '@内容行: 1', exact: true });
+  await expect(draft).toHaveCSS('color', 'rgb(1, 53, 124)');
+  await expect(draft).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(draft).toHaveCSS('border-top-width', '0px');
+  await page.screenshot({ path: info.outputPath('draft-row-spacing.png') });
+  await draft.click();
+  await expect(ai.getByRole('dialog', { name: '@内容行: 1', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await ai.getByRole('button', { name: '发送消息', exact: true }).click();
+  const sent = ai.locator('.mewiki-ai-message[data-role="user"]').getByRole('button', { name: '@内容行: 1', exact: true });
+  await expect(sent).toHaveCSS('color', 'rgb(1, 53, 124)');
+  await expect(sent).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(sent).toHaveCSS('border-top-width', '0px');
+  await expect(sent).toHaveCSS('padding-left', '5px');
+  await sent.locator('..').evaluate(element => {
+    const range = document.createRange();
+    range.setStart(element.firstChild!, 0);
+    range.setEnd(element.firstChild!, 4);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+  });
+  await expect(page.locator('.mewiki-text-selection-outline[data-floating-chat]')).toBeVisible();
+});
+
 test('attaches a whole row without text selection, preserves the draft and restores the reference', async ({ page }, info) => {
   const { ai, requests } = await setup(page);
   await attachRow(page, 'row-text', false, info.outputPath('block-menu-action.png'));
@@ -178,7 +281,7 @@ test('attaches a whole row without text selection, preserves the draft and resto
   await expect(prompt).toHaveValue('保留已有任务草稿 @内容行: 1');
   await expect(ai.getByRole('button', { name: '添加对象引用', exact: true })).toBeFocused();
   expect(requests()).toBe(0);
-  await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key)!).inlineReferences?.[0]?.reference.kind, sessionKey)).toBe('block');
+  await expect.poll(() => readSavedAiSession(page).then(value => value?.inlineReferences?.[0]?.reference.kind)).toBe('block');
   await page.reload();
   await row.click();
   const preview = ai.getByRole('dialog', { name: '@内容行: 1', exact: true });

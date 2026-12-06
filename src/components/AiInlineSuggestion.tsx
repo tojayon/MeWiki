@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { Check, Pencil, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
 import type { AiProposal } from '../ai/proposals.ts';
 import { canAdjustAiProposal, type AiProposalAdjustment } from '../ai/reviewDecisions.ts';
-import { aiBlockFields, aiMapFields, aiNoteFields, aiRelationFields, aiSymbolFields, aiTermFields } from '../ai/nativeSchema.ts';
+import { aiBlockFields, aiFlowStepFields, aiMapFields, aiNoteFields, aiRelationFields, aiSymbolFields, aiTermFields } from '../ai/nativeSchema.ts';
 import { findResearchBlock } from '../domain/researchBlockTree.ts';
 import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { localizeError, t } from '../i18n/locale.ts';
@@ -26,6 +26,7 @@ const sourceOf = (proposal: AiProposal): AiProposalAdjustment => proposal.kind =
 function fieldsOf(proposal: AiProposal): Record<string, Schema> {
   if (proposal.kind !== 'native') return (proposal.kind === 'term' ? aiTermFields : {}) as Record<string, Schema>;
   const edit = proposal.edit;
+  if (edit.action === 'flow-step-update') return aiFlowStepFields as Record<string, Schema>;
   const block = edit.action === 'block-insert' ? edit.block : proposal.before && 'blocks' in proposal.before ? findResearchBlock(proposal.before.blocks, edit.blockId ?? '')?.block : undefined;
   if (edit.action.startsWith('block-') && block) return aiBlockFields[block.type] as Record<string, Schema>;
   return (edit.action === 'note-update' ? aiNoteFields : edit.action === 'symbol-save' ? aiSymbolFields : edit.action === 'term-save' ? aiTermFields : edit.action.startsWith('map-') ? aiMapFields : edit.action === 'relation-save' ? aiRelationFields : {}) as Record<string, Schema>;

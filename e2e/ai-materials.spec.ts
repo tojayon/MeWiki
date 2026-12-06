@@ -1,3 +1,4 @@
+import { readSavedAiSession, failAiStorageWrites } from './helpers/aiStorage.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { zipSync, strToU8 } from 'fflate';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
@@ -103,9 +104,9 @@ test('retains files across refresh and conversations, removes future access and 
   await expect(ai.getByRole('button', { name: '查看材料：参考.md', exact: true })).toBeVisible();
   await ai.getByRole('button', { name: '移除材料：参考.md', exact: true }).click();
   await expect(ai.getByRole('button', { name: '查看材料：参考.md', exact: true })).toHaveCount(0);
-  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('mewiki:library:default:ai-session:v1')!));
+  const stored = await readSavedAiSession(page);
   expect(stored.materials).toEqual([]);
-  expect(await page.evaluate(() => localStorage.getItem('mewiki:library:other:ai-session:v1'))).toBeNull();
+  expect(await readSavedAiSession(page, 'other')).toBeNull();
   await ai.getByLabel('选择辅助文件', { exact: true }).setInputFiles(textFile());
   await expect(ai.getByRole('button', { name: '查看材料：参考.md', exact: true })).toBeVisible();
   await page.route(/\/api\/research-library\/catalog(?:\?|$)/, route => route.fulfill({ json: { libraries: [{ id: 'default', name: '辅助文件测试库', directory: null }, { id: 'material-other', name: '隔离测试库', directory: null }], contextDefaults: { standalone: 'default' } } }));
@@ -133,7 +134,7 @@ test('accepts drops on the composer and shows concise errors without losing vali
 
 test('refuses to report a file as attached when browser storage fails', async ({ page }) => {
   const ai = await setup(page);
-  await page.evaluate(() => { const original = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key.endsWith(':ai-session:v1') && value.includes('materials')) throw new DOMException('quota', 'QuotaExceededError'); return original.call(this, key, value); }; });
+  await failAiStorageWrites(page, 'materials');
   await ai.getByLabel('选择辅助文件', { exact: true }).setInputFiles(textFile());
   await expect(ai.getByRole('alert').first()).toContainText('未能保存');
   await expect(ai.getByRole('button', { name: '查看材料：参考.md', exact: true })).toHaveCount(0);
@@ -282,6 +283,7 @@ test('cancels parsing, reports timeout and rejects damaged or textless PDFs with
   await ai.getByLabel('选择辅助文件', { exact: true }).setInputFiles(textFile('慢超时.md'));
   await expect(ai.getByRole('alert')).toContainText('解析超时');
   await page.reload();
+  await expect(input).toBeEditable();
   for (const file of [textFile('损坏.pdf', 'not a pdf'), { name: '扫描件.pdf', mimeType: 'application/pdf', buffer: Buffer.from(researchPdfFixture().toString().replace(/\([^()]*\) Tj/g, match => `(${''.padEnd(match.length - 5, ' ')}) Tj`)) }]) {
     await ai.getByLabel('选择辅助文件', { exact: true }).setInputFiles(file);
     await expect(ai.getByRole('alert')).toContainText(/损坏|可读取文字/);

@@ -9,6 +9,7 @@ import { beginAiChatTask, retryAiChatTask } from './chatActions.ts';
 import { aiBlockReference, resolveAiReference } from './references.ts';
 import { insertAiInlineReference } from './inlineReferences.ts';
 import { resolveAiComposerContext } from './composerContext.ts';
+import { reviseAiProposal } from './reviewDecisions.ts';
 
 function fixture() {
   const state = createNotebookFixture(), note = state.notes.find(note => note.id === 'fixture-definition')!;
@@ -24,6 +25,48 @@ function fixture() {
 }
 
 describe('AI block menu references', () => {
+  it('can approve or revise one flow step without approving another', () => {
+    const { state, note } = fixture();
+    const steps = [{ id: 'first', title: '采集', text: '原始数据' }, { id: 'second', title: '核对', text: '原始记录' }];
+    const layout = [{ direction: 'columns' as const }, { stepId: 'first' }, { stepId: 'second' }];
+    note.blocks.push({ id: 'flow', type: 'flow', title: '流程', steps, layout, edges: [] });
+    const ctx = createAiToolContext(state, 'a', [note.id], createAiBlockSelection(state, 'a', note.id, 'flow'));
+    const request = { action: 'flow-step-update', noteId: note.id, blockId: 'flow', stepId: 'first', fields: { text: '新的数据' } };
+    expect(() => executeAiTool(ctx, 'propose_edit', request)).toThrow(/读取/);
+    executeAiTool(ctx, 'read_block', { noteId: note.id, blockId: 'flow' });
+    executeAiTool(ctx, 'propose_edit', request);
+    executeAiTool(ctx, 'propose_edit', { ...request, stepId: 'second', fields: { text: '新的记录' } });
+    const [first, second] = ctx.proposals;
+    expect(createAiDraft(ctx, { name: 'propose_edit', arguments: JSON.stringify(request) }, 'draft')).not.toBeNull();
+    const approved = applyAiProposal(state, first, 'a');
+    expect(approved.state.notes.find(item => item.id === note.id)!.blocks.at(-1)).toMatchObject({ layout, steps: [{ ...steps[0], text: '新的数据' }, steps[1]] });
+    const adjusted = reviseAiProposal(approved.state, second, { fields: { text: '人工核对' } }, 'a');
+    const both = applyAiProposal(approved.state, adjusted, 'a');
+    expect(both.state.notes.find(item => item.id === note.id)!.blocks.at(-1))
+      .toMatchObject({ layout, steps: [{ ...steps[0], text: '新的数据' }, { ...steps[1], text: '人工核对' }] });
+    const restored = undoAiChange(both.state, approved.change, 'a');
+    expect(restored.notes.find(item => item.id === note.id)!.blocks.at(-1))
+      .toMatchObject({ layout, steps: [steps[0], { ...steps[1], text: '人工核对' }] });
+    expect(undoAiChange(restored, both.change, 'a').notes.find(item => item.id === note.id)!.blocks.at(-1)).toMatchObject({ layout, steps });
+  });
+  it('converts a model’s full flow update to separate suggestions while keeping the group fields separate', () => {
+    const { state, note } = fixture();
+    const steps = [{ id: 'first', title: '采集', text: '原始数据' }, { id: 'second', title: '核对', text: '原始记录' }];
+    note.blocks.push({ id: 'flow', type: 'flow', title: '流程', steps, edges: [], layout: [{ direction: 'columns', ratio: .65 }, { stepId: 'first' }, { stepId: 'second' }] });
+    const ctx = createAiToolContext(state, 'a', [note.id]);
+    const target = { noteId: note.id, blockId: 'flow' };
+    executeAiTool(ctx, 'read_block', target);
+    const request = { ...target, action: 'block-update', fields: { title: '整理流程', steps: steps.map(step => ({ ...step, text: step.text + '。' })) } };
+    const result = executeAiTool(ctx, 'propose_edit', request);
+    expect(ctx.proposals.map(proposal => proposal.kind === 'native' && proposal.edit)).toMatchObject([
+      { action: 'flow-step-update', stepId: 'first', fields: { text: '原始数据。' } },
+      { action: 'flow-step-update', stepId: 'second', fields: { text: '原始记录。' } },
+      { action: 'block-update', fields: { title: '整理流程' } },
+    ]);
+    expect(result).toMatchObject({ proposalId: ctx.proposals[0].id, proposalIds: ctx.proposals.map(proposal => proposal.id) });
+    const session = { ...createAiSession('a'), proposals: ctx.proposals };
+    expect(readAiSession('a', { getItem: () => JSON.stringify(session) }).proposals).toEqual(ctx.proposals);
+  });
   it('keeps distinct row identities across notes and restricts both completed and streamed edits', () => {
     const { state, note } = fixture();
     const other = state.notes.find(item => item.id === 'fixture-summary')!;

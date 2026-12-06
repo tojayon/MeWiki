@@ -1,3 +1,4 @@
+import { readSavedAiSession } from './helpers/aiStorage.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
 import { normalizeResearchNotebook, type ResearchNotebookState } from '../src/domain/researchNotebook.ts';
@@ -98,7 +99,7 @@ test('edits formula fields in the green region and cancels with Escape without c
   await green.getByRole('textbox', { name: 'LaTeX', exact: true }).press('Escape');
   await expect(block.getByRole('button', { name: '保留调整', exact: true })).toHaveCount(0);
   expect((await savedNote(page)).blocks.find((item: { id: string }) => item.id === 'direct-formula').tex).toBe('x = 1');
-  const stored = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).proposals[0], sessionKey);
+  const stored = await readSavedAiSession(page).then(value => value?.proposals[0]);
   expect(stored.edit.fields.tex).toBe('x = 2');
   await block.getByRole('button', { name: '调整此修改', exact: true }).click();
   await green.getByRole('textbox', { name: 'LaTeX', exact: true }).fill('x = 6');

@@ -85,6 +85,10 @@ function allowsBlockUpdate(block: ResearchNotebookBlock | undefined, name: strin
     Object.keys(fields.fields).every(key => allowedFields.includes(key));
 }
 
+function allowsFlowStepUpdate(block: ResearchNotebookBlock | undefined, name: string, fields: Record<string, unknown>) {
+  return block?.type === 'flow' && name === 'propose_edit' && fields.action === 'flow-step-update';
+}
+
 export function assertAiReferencedBlockEdit(state: ResearchNotebookState, references: readonly AiObjectReference[], name: string, fields: Record<string, unknown>): void {
   if (!['propose_note', 'propose_edit', 'propose_term'].includes(name)) return;
   const rows = references.filter(ref => ref.kind === 'block');
@@ -93,7 +97,7 @@ export function assertAiReferencedBlockEdit(state: ResearchNotebookState, refere
     const row = resolveAiBlockReference(state, reference);
     if (!row || row.noteId !== fields.noteId || typeof fields.blockId !== 'string') continue;
     const block = findResearchBlock([row.block], fields.blockId)?.block;
-    if (block && allowsBlockUpdate(block, name, fields, Object.keys(aiBlockFields[block.type]).filter(key => key !== 'section'))) return;
+    if (block && (allowsFlowStepUpdate(block, name, fields) || allowsBlockUpdate(block, name, fields, Object.keys(aiBlockFields[block.type]).filter(key => key !== 'section')))) return;
   }
   throw new Error('此任务仅允许更新已引用的内容行及其子块。');
 }
@@ -105,7 +109,8 @@ export function assertAiSelectionEdit(state: ResearchNotebookState, selection: A
   const root = selection.kind === 'block' && note ? findResearchBlock(note.blocks, selection.blocks[0]?.id)?.block : undefined;
   const allowedIds = root ? flattenResearchBlocks([root]).map(item => item.id) : selection.blocks.map(item => item.id);
   const allowedFields = selection.kind === 'block' && block ? Object.keys(aiBlockFields[block.type]).filter(key => key !== 'section') : aiSelectionTextFields(block);
-  const allowed = fields.noteId === selection.noteId && allowedIds.includes(fields.blockId as string) && allowsBlockUpdate(block, name, fields, allowedFields);
+  const allowed = fields.noteId === selection.noteId && allowedIds.includes(fields.blockId as string) &&
+    (allowsBlockUpdate(block, name, fields, allowedFields) || selection.kind === 'block' && allowsFlowStepUpdate(block, name, fields));
   if (!allowed) throw new Error(selection.kind === 'block' ? '此任务仅允许更新本行内容及其子块，请保留其他内容。' : '此任务仅允许修改选区所属的文字块，请保留其他内容。');
   if (selection.kind !== 'block' && block) {
     assertAiSelectedText(block, aiSelectionRanges(state, selection, block.id), name === 'propose_note' ? { text: fields.content } : fields.fields as Record<string, unknown>);

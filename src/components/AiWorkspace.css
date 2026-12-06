@@ -91,14 +91,18 @@
 .mewiki-ai-user-bubble { min-width: 0; border-radius: 4px; padding: 9px 11px; background: var(--mewiki-ui-surface-muted); }
 .mewiki-ai-message[data-role=user] > .mewiki-ai-message-actions { justify-content: flex-end; }
 .mewiki-ai-text-output { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.mewiki-ai-inline-reference { display: inline; min-height: 0; margin: 0; border: 0; border-radius: 4px; padding: 0 2px; background: var(--mewiki-ui-surface-muted); color: var(--mewiki-ui-secondary); font: inherit; line-height: inherit; text-align: inherit; white-space: normal; cursor: pointer; }
+.mewiki-ai-inline-reference { display: inline; min-height: 0; margin: 0; border: 0; border-radius: 4px; padding: 1px 4px; background: color-mix(in srgb, var(--mewiki-ui-accent) 13%, var(--mewiki-ui-surface)); color: var(--mewiki-ui-accent); font: inherit; line-height: inherit; text-align: inherit; white-space: normal; cursor: pointer; }
 .mewiki-ai-inline-reference:hover { text-decoration: underline; }
 .mewiki-ai-inline-reference:disabled { color: var(--mewiki-ui-danger); cursor: default; }
-.mewiki-ai-row-reference { background: var(--mewiki-ui-selected); color: var(--mewiki-ui-accent); }
+.mewiki-ai-row-reference { border-radius: 0; margin-inline: 3px; padding: 1px 5px; background: transparent; color: var(--mewiki-ui-accent); }
 .mewiki-ai-row-reference[aria-expanded=true] { text-decoration: underline; }
 .mewiki-ai-draft-rows { position: relative; min-width: 0; }
-.mewiki-ai-draft-mirror { position: absolute; box-sizing: border-box; overflow: hidden; color: transparent; pointer-events: none; white-space: pre-wrap; overflow-wrap: break-word; }
-.mewiki-ai-draft-mirror .mewiki-ai-row-reference { appearance: none; min-width: 0; font: inherit; letter-spacing: inherit; white-space: inherit; padding: 0; pointer-events: auto; }
+.mewiki-ai-draft-mirror { position: absolute; box-sizing: border-box; overflow: hidden; color: var(--mewiki-ui-ink); pointer-events: none; white-space: pre-wrap; overflow-wrap: break-word; }
+.mewiki-ai-workspace .mewiki-ai-draft-mirror .mewiki-ai-inline-reference { position: relative; appearance: none; min-width: 0; border: 0; margin: 0; font: inherit; letter-spacing: inherit; white-space: inherit; padding: 0; color: var(--mewiki-ui-accent); pointer-events: auto; }
+.mewiki-ai-draft-mirror .mewiki-ai-inline-reference:not(.mewiki-ai-row-reference) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--mewiki-ui-accent) 22%, transparent); }
+.mewiki-ai-workspace .mewiki-ai-draft-mirror .mewiki-ai-inline-reference[data-selected="true"] { background: var(--mewiki-ui-accent); color: var(--mewiki-ui-on-accent); }
+.mewiki-ai-workspace .mewiki-ai-draft-rows:has(> .mewiki-ai-draft-mirror) > textarea { color: transparent; caret-color: var(--mewiki-ui-ink); }
+.mewiki-ai-draft-rows:has(> .mewiki-ai-draft-mirror) > textarea::selection { color: transparent; }
 .mewiki-ai-row-preview { position: fixed; inset: auto; width: min(360px, calc(100vw - 24px)); max-height: min(420px, calc(100dvh - 24px)); box-sizing: border-box; margin: 0; padding: 10px; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); box-shadow: 0 5px 18px var(--mewiki-ui-shadow); pointer-events: auto; white-space: normal; overflow: auto; }
 .mewiki-ai-row-preview > header { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
 .mewiki-ai-row-preview > header > strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -147,7 +151,7 @@
 :root .mewiki-ai-message-actions [data-ui="icon-action"][aria-label] { --action-size: 26px; --action-ink: var(--mewiki-ui-muted); --action-hover: var(--mewiki-ui-surface-muted); }
 .mewiki-ai-message-quote { display: grid; gap: 3px; margin: 0 0 8px; border-left: 2px solid var(--mewiki-ui-border); padding: 0 0 0 8px; color: var(--mewiki-ui-secondary); font-size: calc(var(--mewiki-interface-unit, 1px) * 11); overflow-wrap: anywhere; }
 .mewiki-ai-message-quote > span { max-height: 160px; overflow: auto; white-space: pre-wrap; }
-.mewiki-ai-selection { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; row-gap: 2px; margin: 7px 8px 0; border-radius: 4px; padding: 4px 8px; background: var(--mewiki-ui-surface-muted); color: var(--mewiki-ui-secondary); font-size: calc(var(--mewiki-interface-unit, 1px) * 11); line-height: 1.5; }
+.mewiki-ai-selection { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; row-gap: 2px; margin: 7px 8px 0; border: 1px solid var(--mewiki-ui-text-selection-border); padding: 4px 9px; background: var(--mewiki-ui-text-selection); color: var(--mewiki-ui-secondary); font-size: calc(var(--mewiki-interface-unit, 1px) * 11); line-height: 1.5; }
 .mewiki-ai-selection-source { display: flex; grid-column: 1; grid-row: 1; align-items: center; min-width: 0; gap: 5px; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .mewiki-ai-selection-source > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mewiki-ai-selection-source > svg { flex: 0 0 auto; }
@@ -169,7 +173,7 @@
 .mewiki-ai-message-editor { display: grid; min-width: 0; gap: 8px; margin: 0; }
 .mewiki-ai-message-editor textarea { box-sizing: border-box; width: 100%; min-width: 0; max-height: 240px; min-height: 80px; resize: vertical; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 8px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); font: inherit; line-height: 1.7; }
 .mewiki-ai-message-editor > div:not(.mewiki-ai-draft-rows) { display: flex; justify-content: flex-end; gap: 6px; }
-.mewiki-ai-message-editor button { border: 1px solid var(--mewiki-ui-border); border-radius: 4px; padding: 4px 8px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-secondary); font: inherit; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); cursor: pointer; }
+.mewiki-ai-message-editor > div:not(.mewiki-ai-draft-rows) > button { border: 1px solid var(--mewiki-ui-border); border-radius: 4px; padding: 4px 8px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-secondary); font: inherit; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); cursor: pointer; }
 .mewiki-ai-message-editor button[type=submit] { border-color: var(--mewiki-ui-accent); background: var(--mewiki-ui-accent); color: var(--mewiki-ui-on-accent); }
 .mewiki-ai-message-editor button:disabled { opacity: .5; cursor: default; }
 .mewiki-ai-message-editor p { margin: 0; color: var(--mewiki-ui-danger); font-size: calc(var(--mewiki-interface-unit, 1px) * 11); }

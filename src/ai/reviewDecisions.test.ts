@@ -7,6 +7,27 @@ import { applyAiProposalGroup } from './proposalGroup.ts';
 import { createAiSession, readAiSession, writeAiSession } from './session.ts';
 
 describe('inline AI review decisions', () => {
+  it('preserves an approved text edit when the next suggestion changes another span in the same block', () => {
+    const state = createNotebookFixture(), id = 'fixture-definition';
+    state.notes.find(note => note.id === id)!.blocks = [{ id: 'text', type: 'paragraph', text: '甲类设备负责采集，乙类设备负责输出。' }];
+    const first = createNativeProposal(state, 'a', { action: 'block-update', noteId: id, blockId: 'text', fields: { text: '甲类设备负责记录，乙类设备负责输出。' } });
+    const second = createNoteProposal(state, 'a', { operation: 'replace-text', noteId: id, blockId: 'text', content: '甲类设备负责采集，乙类设备负责归档。' });
+    const accepted = applyAiProposalGroup(state, [first], 'a');
+    const [pending] = rebaseAiReviewProposals(state, accepted.state, [second], 'a');
+    const final = applyAiProposal(accepted.state, pending, 'a');
+    expect(final.state.notes.find(note => note.id === id)!.blocks[0]).toMatchObject({ text: '甲类设备负责记录，乙类设备负责归档。' });
+  });
+
+  it('keeps separately approved insertions at a surviving anchor reviewable', () => {
+    const state = createNotebookFixture(), id = 'fixture-definition';
+    const insert = (text: string) => createNativeProposal(state, 'a', { action: 'block-insert', noteId: id,
+      beforeBlockId: `${id}:text`, blockType: 'paragraph', fields: { text } });
+    const first = insert('第一条'), second = insert('第二条');
+    const accepted = applyAiProposalGroup(state, [first], 'a');
+    const [pending] = rebaseAiReviewProposals(state, accepted.state, [second], 'a');
+    const final = applyAiProposal(accepted.state, pending, 'a');
+    expect(final.state.notes.find(note => note.id === id)!.blocks.slice(0, 2).map(block => block.id)).toEqual([first.edit.generatedId, second.edit.generatedId]);
+  });
   it('adjusts pending text while retaining identity and the captured original, then safely applies and undoes it', () => {
     const state = createNotebookFixture(), id = 'fixture-definition';
     const proposal = createNoteProposal(state, 'a', { operation: 'replace-text', noteId: id, blockId: `${id}:text`, content: 'AI 的建议。' });

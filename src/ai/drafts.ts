@@ -106,9 +106,10 @@ export function createAiDraft(context: AiToolContext, call: { name: string; argu
     assertAiSelectionEdit(context.state, context.selection, call.name, { ...values, fields: parsed.fields?.values });
     assertAiReferencedBlockEdit(context.state, context.support?.references ?? [], call.name, { ...values, fields: parsed.fields?.values });
     if (call.name === 'propose_edit') {
-      if (!['block-update', 'note-update', 'symbol-save', 'term-save'].includes(values.action) || !parsed.fields ||
-        Object.keys(values).some(key => !['action', 'noteId', 'blockId', 'entryId'].includes(key) || !closed.has(key))) return null;
-      if (values.action.startsWith('block-') && (!closed.has('noteId') || !closed.has('blockId'))) return null;
+      if (!['block-update', 'flow-step-update', 'note-update', 'symbol-save', 'term-save'].includes(values.action) || !parsed.fields ||
+        Object.keys(values).some(key => !['action', 'noteId', 'blockId', 'stepId', 'entryId'].includes(key) || !closed.has(key))) return null;
+      if (['block-update', 'flow-step-update'].includes(values.action) && (!closed.has('noteId') || !closed.has('blockId'))) return null;
+      if (values.action === 'flow-step-update' && !closed.has('stepId')) return null;
       if (values.action === 'note-update' && !closed.has('noteId')) return null;
       if (['symbol-save', 'term-save'].includes(values.action) && !closed.has('entryId')) return null;
       const args = { ...values, fields: parsed.fields.values };

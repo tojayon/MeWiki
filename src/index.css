@@ -62,8 +62,15 @@ select {
   touch-action: manipulation;
 }
 ::selection {
-  background: var(--mewiki-ui-info-soft);
-  color: var(--mewiki-ui-accent);
+  background: var(--mewiki-ui-text-selection);
+  color: var(--mewiki-ui-ink);
+}
+.mewiki-text-selection-outline { position: fixed; inset: 0; z-index: 20; overflow: hidden; pointer-events: none; user-select: none; }
+.mewiki-text-selection-outline[data-floating-chat] { z-index: 32; }
+.mewiki-text-selection-rect { position: absolute; border: 1px solid var(--mewiki-ui-text-selection-border); }
+@media (forced-colors: active) {
+  ::selection { background: Highlight; color: HighlightText; }
+  .mewiki-text-selection-outline { display: none; }
 }
 svg {
   flex-shrink: 0;

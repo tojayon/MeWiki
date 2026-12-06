@@ -181,15 +181,23 @@ export function flowExpansionLayout(layout: FlowLayout | null, size: FlowRegionS
   return { extra: plan.extra, regions, dividers };
 }
 
-export function flowGroupMinimumHeight(layout: FlowLayout | null, width: number, stackColumns: boolean): number {
+export function flowGroupMinimumHeight(layout: FlowLayout | null, width: number, stackColumns: boolean, keepRatios = true): number {
   if (!layout || "stepId" in layout) return flowGroupRegionMinHeight;
   const share = layout.ratio ?? 0.5;
   if (flowGroupHasColumns(layout.direction, width, stackColumns)) {
-    return Math.max(flowGroupMinimumHeight(layout.first, width * share, stackColumns),
-      flowGroupMinimumHeight(layout.second, width * (1 - share), stackColumns));
+    return Math.max(flowGroupMinimumHeight(layout.first, width * share, stackColumns, keepRatios),
+      flowGroupMinimumHeight(layout.second, width * (1 - share), stackColumns, keepRatios));
   }
-  return Math.min(flowLimits.position, Math.ceil(Math.max(flowGroupMinimumHeight(layout.first, width, stackColumns) / share,
-    flowGroupMinimumHeight(layout.second, width, stackColumns) / (1 - share))));
+  const first = flowGroupMinimumHeight(layout.first, width, stackColumns, keepRatios);
+  const second = flowGroupMinimumHeight(layout.second, width, stackColumns, keepRatios);
+  return keepRatios ? Math.min(flowLimits.position, Math.ceil(Math.max(first / share, second / (1 - share)))) : first + second;
+}
+
+export function flowGroupRowShare(layout: Extract<FlowLayout, { direction: FlowDirection }>, size: FlowRegionSize, share: number): number {
+  if (size.height <= 0 || flowGroupHasColumns(layout.direction, size.width, size.stackColumns)) return share;
+  const first = flowGroupMinimumHeight(layout.first, size.width, size.stackColumns, false);
+  const second = flowGroupMinimumHeight(layout.second, size.width, size.stackColumns, false);
+  return Math.max(first / size.height, Math.min(1 - second / size.height, share));
 }
 
 export const flowSplitMin = 0.1;

@@ -6,6 +6,7 @@ import PublicationPage from './components/PublicationPage.tsx';
 import { DeleteConfirmationProvider } from "./components/DeleteConfirmation.tsx";
 import IntegrationProvider from "./integrations/IntegrationProvider.tsx";
 import LibraryWorkspaceProvider from "./components/LibraryWorkspaceProvider.tsx";
+import TextSelectionOutline from './components/TextSelectionOutline.tsx';
 import "./index.css";
 import "./components/WorkspaceModal.css";
 import "./ui-controls.css";
@@ -39,6 +40,7 @@ subscribeLocale(updateDocumentLanguage);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <TextSelectionOutline />
     <DeleteConfirmationProvider>
       <IntegrationProvider>
         {new URLSearchParams(location.search).has('publication') ? <PublicationPage /> : <LibraryWorkspaceProvider>

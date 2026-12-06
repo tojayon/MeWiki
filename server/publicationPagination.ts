@@ -68,7 +68,8 @@ export const publicationPagination = String.raw`(async ({ options:o, title }) =>
     if (!place(node)) { node.remove(); throw contentError(node, '一项内容超出页面，请增大画幅、缩小字号或拆分超宽表格、公式及图片。'); }
   };
   const repeated = node => node.nodeType === Node.ELEMENT_NODE && node.matches('.research-callout-border,.research-callout-label,.research-examples-header,.research-examples-label,.research-code-toolbar,thead');
-  const indivisible = node => node.nodeType === Node.ELEMENT_NODE && (node.matches('.katex,img,br,svg,video,audio,tr') || !node.childNodes.length);
+  const flow = '.research-flow-publication';
+  const indivisible = node => node.nodeType === Node.ELEMENT_NODE && (node.matches(flow + ',.katex,img,br,svg,video,audio,tr') || !node.childNodes.length);
   const weight = node => repeated(node) ? 0 : node.nodeType === Node.TEXT_NODE ? [...node.textContent].length : indivisible(node) ? 1 : [...node.childNodes].reduce((sum, child) => sum + weight(child), 0);
   const slice = (node, from, to) => {
     if (node.nodeType === Node.TEXT_NODE) return document.createTextNode([...node.textContent].slice(from, to).join(''));
@@ -95,7 +96,12 @@ export const publicationPagination = String.raw`(async ({ options:o, title }) =>
         const mid = Math.ceil((low + high) / 2); const candidate = slice(left, 0, mid); current.append(candidate);
         const ok = fits(current, candidate); candidate.remove(); if (ok) low = mid; else high = mid - 1;
       }
-      if (!low) { if (current.childElementCount) { fresh(); continue; } throw contentError(node, '正文中有超出画幅的内容，请增大画幅或缩小字号。'); }
+      if (!low) {
+        if (current.childElementCount) { fresh(); continue; }
+        const first = slice(left, 0, 1);
+        if (first.matches(flow) || first.querySelector(flow)) throw contentError(node, '流程块超出单页画幅，请增大画幅、缩小字号或改用连续长图。');
+        throw contentError(node, '正文中有超出画幅的内容，请增大画幅或缩小字号。');
+      }
       current.append(slice(left, 0, low)); left = slice(left, low, remaining); remaining -= low; if (remaining) fresh();
     }
   };

@@ -13,7 +13,7 @@ function fieldsUnchanged(before: unknown, current: unknown, fields: Record<strin
 }
 
 /** Check what this operation actually depends on, without replacing the current entity. */
-export function noteEditDependenciesUnchanged(before: ResearchNote, current: ResearchNote, edit: Pick<AiNativeEdit, 'action' | 'blockId' | 'fields' | 'tabId' | 'container' | 'beforeBlockId'>): boolean {
+export function noteEditDependenciesUnchanged(before: ResearchNote, current: ResearchNote, edit: Pick<AiNativeEdit, 'action' | 'blockId' | 'fields' | 'tabId' | 'stepId' | 'container' | 'beforeBlockId'>): boolean {
   if (before.id !== current.id || (before.library ?? 'research') !== (current.library ?? 'research')) return false;
   if (edit.action === 'note-update') return fieldsUnchanged({ ...getResearchNoteMetadata(before), frontmatter: before.frontmatter }, { ...getResearchNoteMetadata(current), frontmatter: current.frontmatter }, edit.fields);
   const location = (note: ResearchNote, id: string) => {
@@ -35,6 +35,10 @@ export function noteEditDependenciesUnchanged(before: ResearchNote, current: Res
   }
   const a = findResearchBlock(before.blocks, edit.blockId ?? ''), b = findResearchBlock(current.blocks, edit.blockId ?? '');
   if (!a || !b || !equal(location(before, a.block.id), location(current, b.block.id))) return false;
+  if (edit.action === 'flow-step-update' && a.block.type === 'flow' && b.block.type === 'flow') {
+    const first = a.block.steps.find(step => step.id === edit.stepId), second = b.block.steps.find(step => step.id === edit.stepId);
+    return !!first && !!second && Object.keys(edit.fields).every(key => equal(record(first)[key], record(second)[key]));
+  }
   if (edit.action === 'block-update') {
     const dependencies = { ...edit.fields };
     // Changing TeX clears parts; changing parts may also normalize the TeX.

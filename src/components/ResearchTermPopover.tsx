@@ -1,26 +1,35 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { BookOpen } from "lucide-react";
-import type { ResearchTermEntry } from "../domain/researchTerms.ts";
-import { researchTermAtoms } from "../domain/researchTerms.ts";
+import { formatTermReference, researchTermAtoms, termReferenceMarkdown, type ResearchTermEntry, type TermReferenceSelection } from "../domain/researchTerms.ts";
 import { t } from "../i18n/locale.ts";
 import { useLocale } from "../i18n/react.ts";
 import ResearchMathText from "./ResearchMathText.tsx";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
+import { termReferenceFormOptions, termReferenceOptionValue } from "./researchTermReferenceForms.ts";
 import "./ResearchNotebook.css";
 
-export default function ResearchTermPopover({ entry, target, onCancel }: {
+export default function ResearchTermPopover({ entry, target, onCancel, selection, onApplyDisplay }: {
   entry: ResearchTermEntry;
   target: HTMLElement;
   onCancel: (restoreFocus?: boolean, nextTarget?: EventTarget | null) => void;
+  selection?: TermReferenceSelection;
+  onApplyDisplay?: (replacement: string) => boolean;
 }) {
   useLocale();
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef(target);
+  const displayButton = useRef<HTMLButtonElement>(null), displaySelect = useRef<HTMLSelectElement>(null);
+  const [draft, setDraft] = useState<string | null>(null), [failed, setFailed] = useState(false);
+  const editing = draft !== null;
+  const current = termReferenceOptionValue(selection ?? { form: "name" });
+  const forms = onApplyDisplay ? termReferenceFormOptions(entry) : [];
+  const selected = forms.find(option => option.value === draft && !option.disabled) ?? forms[0];
   const atoms = researchTermAtoms(entry);
   useFormulaPopover({ ref, triggerRef, getAnchor: () => target.getBoundingClientRect(), onCancel });
   useLayoutEffect(() => {
     ref.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
   }, []);
+  useLayoutEffect(() => { if (editing) displaySelect.current?.focus({ preventScroll: true }); }, [editing]);
   return <div ref={ref} className="research-formula-inline-editor research-term-popover" popover="manual" role="dialog" tabIndex={-1} aria-label={t("术语解释")}>
     <header className="research-formula-symbol-heading research-term-popover-heading">
       <h2 className="research-term-popover-title">{entry.name}</h2>
@@ -28,6 +37,27 @@ export default function ResearchTermPopover({ entry, target, onCancel }: {
         onClick={() => { onCancel(); window.dispatchEvent(new CustomEvent("research-dictionary-open", { detail: { kind: "term", id: entry.id } })); }}><BookOpen size={14} /></button>
     </header>
     <p className="research-term-popover-meaning"><ResearchMathText text={entry.meaning} /></p>
+    {onApplyDisplay && <>
+      <button ref={displayButton} type="button" className="research-reference-source-action" aria-expanded={editing} onClick={() => {
+        setDraft(editing ? null : current); setFailed(false);
+      }}>{t("设置显示")}</button>
+      {editing && selected && <form className="research-term-display-form" onSubmit={event => {
+        event.preventDefault();
+        if (selected.value !== current) setFailed(!onApplyDisplay(termReferenceMarkdown(entry, selected.selection)));
+      }}>
+        <label className="research-reference-field"><span>{t("术语引用形式")}</span>
+          <select ref={displaySelect} value={selected.value} onChange={event => { setDraft(event.target.value); setFailed(false); }}>
+            {forms.map(option => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
+          </select>
+        </label>
+        <p className="research-reference-preview" aria-label={t("本次引用预览")}>{formatTermReference(entry, selected.selection)}</p>
+        {failed && <p role="status">{t("无法保存此处引用，请关闭面板后重试。")}</p>}
+        <div className="research-term-display-actions">
+          <button type="button" onClick={() => { displayButton.current?.focus({ preventScroll: true }); setDraft(null); setFailed(false); }}>{t("取消")}</button>
+          <button type="submit" disabled={selected.value === current}>{t("应用引用修改")}</button>
+        </div>
+      </form>}
+    </>}
     <section className="research-term-popover-atoms" aria-label={t("原子词汇解释")}>
       <h3>{t("原子词汇解释")}</h3>
       {atoms.map(atom => <article className="research-term-popover-atom" key={atom.id}>

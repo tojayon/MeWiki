@@ -1,4 +1,5 @@
 import { useLocale } from "../i18n/react.ts";
+import { Code2 } from "lucide-react";
 import { t } from "../i18n/locale.ts";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isPlainResearchText } from "../domain/researchMarkdown.ts";
@@ -10,6 +11,7 @@ import type { ResearchOutlineHeading } from "../domain/researchOutline.ts";
 import ResearchMentionTextarea from "./ResearchMentionTextarea.tsx";
 import ResearchReferenceEditor, { type ResearchReferenceEditorHandle } from "./ResearchReferenceEditor.tsx";
 import { EditInlineSymbolContext, type InlineSymbolEdit } from "./ResearchInlineSymbolContext.ts";
+import { ResearchTermDisplayContext, replaceRenderedTermReference } from "./ResearchTermDisplayContext.ts";
 import { researchTextEditorState } from "../domain/researchTextPlaceholders.ts";
 import { continueResearchMarkdownLine, researchListEditorSource } from "../domain/researchMarkdownEditing.ts";
 
@@ -35,6 +37,8 @@ export default function ResearchTextBlock(props: TextBlockProps) {
 function SourceTextBlock({ value, label, readOnly = false, kind = "paragraph", placeholder, headings, onChange, onComplete, markdownParagraphs = false }: TextBlockProps) {
   useLocale();
   const [editing, setEditing] = useState(false);
+  const [startInSource, setStartInSource] = useState(false);
+  const directSource = ["list", "orderedList", "taskList", "quote", "table", "image", "divider", "markdown"].includes(kind);
   const ref = useRef<ResearchReferenceEditorHandle>(null);
   const codeRef = useRef<HTMLTextAreaElement>(null);
   const pendingInspection = useRef<{ kind: "reference" | "inline_math"; value: string; occurrence: number; symbol?: InlineSymbolEdit } | null>(null);
@@ -52,6 +56,7 @@ function SourceTextBlock({ value, label, readOnly = false, kind = "paragraph", p
       ? [...owner.querySelectorAll<HTMLElement>("[data-reference-href]")].filter(element => element.dataset.referenceHref === value)
       : [...owner.querySelectorAll<HTMLElement>("[data-inline-math-tex]")].filter(element => element.dataset.inlineMathTex === value);
     pendingInspection.current = { kind: formula === undefined ? "reference" : "inline_math", value, occurrence: matches.indexOf(target), symbol };
+    setStartInSource(false);
     setEditing(true);
   };
   const hint = placeholder ?? draft.placeholder;
@@ -150,13 +155,15 @@ function SourceTextBlock({ value, label, readOnly = false, kind = "paragraph", p
         const finish = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", finish); window.removeEventListener("pointercancel", finish); };
         window.addEventListener("pointermove", move); window.addEventListener("pointerup", finish, { once: true }); window.addEventListener("pointercancel", finish, { once: true });
       }
+      setStartInSource(false);
       setEditing(true);
     }}
-    onFocus={(event) => { if (event.target === event.currentTarget) setEditing(true); }}
+    onFocus={(event) => { if (event.target === event.currentTarget) { setStartInSource(false); setEditing(true); } }}
   >{editing ? kind === "code" ? <ResearchMentionTextarea ref={codeRef} className="research-text-source" aria-label={label} rows={1} defaultValue={editorSource} spellCheck={false}
     onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
     onBlur={event => { save(event.currentTarget); setEditing(false); }}
     onKeyDown={event => handleKeys(event.nativeEvent, event.currentTarget)} placeholder={hint} /> : <ResearchReferenceEditor ref={ref} className="research-text-source" aria-label={label} defaultValue={editorSource}
+    startInSource={startInSource}
     aria-keyshortcuts="Control+Enter Meta+Enter Shift+Enter F2"
     aria-description={t("Ctrl/Cmd+Enter 完成本块并选择下一内容块；Shift+Enter 续写列表或引用。") + " " + t("光标位于引用旁时按 F2 修改引用。")}
     onBlur={(input) => {
@@ -166,5 +173,15 @@ function SourceTextBlock({ value, label, readOnly = false, kind = "paragraph", p
     onKeyDown={handleKeys}
     placeholder={hint}
     headings={headings}
-  /> : <EditInlineSymbolContext.Provider value={startInlineEdit}>{rendered}</EditInlineSymbolContext.Provider>}</div>;
+  /> : <>
+    <EditInlineSymbolContext.Provider value={startInlineEdit}>
+      <ResearchTermDisplayContext.Provider value={(target, replacement) => {
+        const owner = target.closest<HTMLElement>(".research-editable-text");
+        const next = owner && replaceRenderedTermReference(owner, target, editorSource, replacement);
+        return next != null && onChange(next, target) !== false;
+      }}>{rendered}</ResearchTermDisplayContext.Provider>
+    </EditInlineSymbolContext.Provider>
+    {directSource && <button type="button" data-ui="icon-action" className="research-text-view-toggle research-direct-source" aria-label={t("编辑 Markdown 源码")} title={t("编辑 Markdown 源码")}
+      onPointerDown={event => event.preventDefault()} onClick={() => { setStartInSource(true); setEditing(true); }}><Code2 size={14} /></button>}
+  </>}</div>;
 }

@@ -42,11 +42,12 @@ function ChoiceOption({ choice, selected, keyboardTarget, navigation, multiple, 
   </button>;
 }
 
-export default function ResearchClassifiedList({ choices, branches: suppliedBranches, foldingItems, selectedId, selectedIds, activeTags, query = '', filtering = !!query.trim(), filterKey = query, storageKey, label, treeLabel = label, navigation = false, listId, className = '', listRef, onActiveChange, onSelect, disabled, empty = t('没有匹配的内容') }: {
+export default function ResearchClassifiedList({ choices, branches: suppliedBranches, foldingItems, selectedId, selectedIds, activeTags, query = '', filtering = !!query.trim(), filterKey = query, storageKey, label, treeLabel = label, navigation = false, listId, className = '', listRef, activeOptionId, onActiveChange, onSelect, disabled, empty = t('没有匹配的内容') }: {
   choices: ResearchChoice[]; branches?: ResearchTagBranch<ResearchChoice>[]; selectedId?: string; selectedIds?: readonly string[]; activeTags?: string[];
   foldingItems?: ResearchTaggedItem[];
   query?: string; filtering?: boolean; filterKey?: string; storageKey: string; label: string; treeLabel?: string;
   navigation?: boolean; listId?: string; className?: string; listRef?: Ref<ResearchChoiceListHandle>;
+  activeOptionId?: string;
   onActiveChange?: (id: string) => void; onSelect: (choice: ResearchChoice) => void; disabled?: (choice: ResearchChoice) => boolean; empty?: ReactNode;
 }) {
   useLocale();
@@ -56,9 +57,10 @@ export default function ResearchClassifiedList({ choices, branches: suppliedBran
   const branches = useMemo(() => suppliedBranches ?? buildResearchTagTree(choices), [suppliedBranches, choices]);
   const preferenceBranches = useMemo(() => foldingItems ? buildResearchTagTree(foldingItems) : branches, [foldingItems, branches]);
   const selected = selectedIds ?? (selectedId !== undefined ? [selectedId] : []);
+  const exactQuery = query.trim().toLocaleLowerCase();
   const visible = () => [...(root.current?.querySelectorAll<HTMLButtonElement>('button[data-research-choice]:not(:disabled)') ?? [])].filter(button => button.getClientRects().length > 0);
   const activeOption = (options: HTMLButtonElement[]) => options.find(button => button.id === activeId)
-    ?? options.find(button => !!query.trim() && button.getAttribute('aria-label') === query.trim())
+    ?? options.find(button => exactQuery && button.getAttribute('aria-label')?.toLocaleLowerCase() === exactQuery)
     ?? options.find(button => selected.includes(button.dataset.choiceId!))
     ?? (!navigation ? options[0] : undefined);
   const move = (key: string, focus = false) => {
@@ -77,7 +79,7 @@ export default function ResearchClassifiedList({ choices, branches: suppliedBran
     const next = active?.id ?? '';
     onActiveChange?.(next);
   });
-  const renderChoice = (choice: ResearchChoice) => <ChoiceOption key={choice.id} choice={choice} selected={selected.includes(choice.id)} keyboardTarget={activeChoice.virtualFocus ? activeId : ''} navigation={navigation} multiple={!!selectedIds} disabled={disabled?.(choice) ?? false} onActive={id => setActiveChoice({ filterKey, id, virtualFocus: false })} onSelect={onSelect} />;
+  const renderChoice = (choice: ResearchChoice) => <ChoiceOption key={choice.id} choice={choice} selected={selected.includes(choice.id)} keyboardTarget={activeOptionId ?? (activeChoice.virtualFocus ? activeId : '')} navigation={navigation} multiple={!!selectedIds} disabled={disabled?.(choice) ?? false} onActive={id => setActiveChoice({ filterKey, id, virtualFocus: false })} onSelect={onSelect} />;
   return <div ref={root} id={listId} className={`research-classified-list ${className}`} role={navigation ? undefined : 'listbox'} aria-label={label} aria-multiselectable={selectedIds ? true : undefined}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing || event.keyCode === 229 || !(event.target instanceof HTMLButtonElement)) return;

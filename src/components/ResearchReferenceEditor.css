@@ -19,6 +19,10 @@
 :root .research-note-block > .research-text-view-toggle[data-ui="icon-action"][aria-label] { position: absolute; z-index: 1; right: 4px; top: 6px; --action-size: 22px; opacity: 0; }
 :root .research-note-block:is(:hover, :focus-within) > .research-text-view-toggle[data-ui="icon-action"][aria-label],
 :root .research-text-view-toggle[data-ui="icon-action"][aria-label]:focus-visible { opacity: 1; }
+:root .research-direct-source[data-ui="icon-action"][aria-label] { position: absolute; z-index: 1; right: 4px; top: 6px; --action-size: 22px; opacity: 0; }
+:root .research-note-block:is(:hover, :focus-within) > .research-editable-text > .research-direct-source[data-ui="icon-action"][aria-label],
+:root .research-direct-source[data-ui="icon-action"][aria-label]:focus-visible { opacity: 1; }
+@media (hover: none) { :root .research-direct-source[data-ui="icon-action"][aria-label] { opacity: 1; } }
 .research-markdown-source { min-height: 3lh; font-family: Consolas, "Cascadia Code", monospace; }
 /* Keep the browser caret helper inline; Markdown image styles must not add a blank row. */
 .research-reference-content img.ProseMirror-separator { display: inline; width: 0; height: 0; max-width: none; margin: 0; padding: 0; border: 0; }

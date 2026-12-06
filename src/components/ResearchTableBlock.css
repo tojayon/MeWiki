@@ -5,6 +5,19 @@
 :root .research-table-options[data-ui="icon-action"][aria-label] { position: absolute; right: 0; bottom: calc(100% + 1px); z-index: 1; --action-size: 23px; --action-ink: currentColor; --action-accent: currentColor; --action-hover: color-mix(in srgb, currentColor 12%, transparent); opacity: 0; }
 :root .research-table-editor:is(:hover, :focus-within) > .research-table-options[data-ui="icon-action"][aria-label] { opacity: 1; }
 .research-table-cell-editor .research-reference-content { caret-color: currentColor; }
+:root .research-table-options.research-table-direct-source[data-ui="icon-action"][aria-label] { right: 25px; }
+:root .research-table-options.research-table-swap-toggle[data-ui="icon-action"][aria-label] { right: 50px; }
+:root .research-table-options.research-table-swap-toggle[aria-pressed="true"][data-ui="icon-action"][aria-label] { opacity: 1; }
+.research-table-editor[data-table-swapping="true"] table { cursor: default; }
+.research-table-swap-grips { display: none; }
+.research-table-editor[data-table-swapping="true"] > .research-markdown-table > table > :is(thead, tbody) > tr > :is(th, td) > .research-table-swap-grips { display: inline-flex; align-items: center; gap: 2px; margin-inline-end: 4px; vertical-align: middle; }
+.research-table-swap-grips > button { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 1px solid currentColor; border-radius: 4px; background: transparent; color: inherit; cursor: grab; touch-action: none; }
+.research-table-swap-grips > button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.research-table-swap-grips > button:active { cursor: grabbing; }
+.research-table-editor td:not(:first-child) [data-table-swap="row"] { display: none; }
+.research-table-editor :is(th, td)[data-table-swap-highlight="from"] { box-shadow: inset 0 0 0 2px var(--mewiki-ui-field-border); }
+.research-table-editor :is(th, td)[data-table-swap-highlight="to"] { box-shadow: inset 0 0 0 2px var(--mewiki-ui-accent); }
+:root .research-table-options[data-ui="icon-action"][aria-label]:focus-visible { opacity: 1; }
 .research-table-cell-editor { position: absolute; z-index: 2; display: block; box-sizing: border-box; min-width: 0; min-height: 0; max-width: none; margin: 0; border: 0; border-radius: 0; resize: none; overflow: auto; background: transparent; box-shadow: none; line-height: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 .research-table-tools { position: fixed; inset: auto; box-sizing: border-box; width: min(296px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; margin: 0; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 8px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); box-shadow: 0 5px 18px var(--mewiki-ui-shadow); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
 .research-table-tools > header { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }

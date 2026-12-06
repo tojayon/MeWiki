@@ -1,4 +1,5 @@
 import { expectEditorSource } from "./helpers/referenceEditor.ts";
+import { runNotebookAction } from "./helpers/researchNotebook.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { createNotebookFixture } from "../src/domain/testUtils/notebook.ts";
 import { createResearchNote } from "../src/domain/researchNotebook.ts";
@@ -89,6 +90,98 @@ test("chooses full names, abbreviations and individual aliases from the term ins
   await expect(picker.getByRole("option", { name: "均方误差", exact: true })).toBeVisible();
   await editor.press("Escape");
   await expectEditorSource(editor, "\\#均误");
+});
+
+test("inserts a searched alias directly and reveals aliases in folded categories", async ({ page }) => {
+  const panel = await openTermWorkspace(page, true, { tags: ["统计"], aliases: ["平方误差均值", "Mean square error"],
+    aliasEntries: [{ id: "alias-square", name: "平方误差均值" }, { id: "alias-english", name: "Mean square error" }] });
+  const block = panel.locator('[data-block-id="bilingual-body"]');
+  await block.getByRole("textbox", { name: "笔记段落", exact: true }).click();
+  const editor = block.locator('[contenteditable="true"]');
+  const picker = page.getByRole("dialog", { name: "插入术语", exact: true });
+  await editor.fill("#");
+  await picker.getByRole("button", { name: /统计/ }).click();
+  const alias = picker.getByRole("option", { name: "平方误差均值", exact: true });
+  await expect(alias).toHaveCount(0);
+  await picker.getByLabel("术语引用形式", { exact: true }).selectOption("alias");
+  await expect(alias).toBeVisible();
+  await alias.click();
+  await expectEditorSource(editor, "[平方误差均值](mewiki-term:term-mse?display=alias&alias=alias-square)");
+
+  await editor.fill("前文 #mean square error");
+  await expect(picker.getByRole("option", { name: "Mean square error", exact: true })).toBeVisible();
+  await editor.press("Enter");
+  await expectEditorSource(editor, "前文 [Mean square error](mewiki-term:term-mse?display=alias&alias=alias-english)");
+  await editor.press("Escape");
+  await expect(block.locator(".research-dictionary-term-reference")).toHaveText("Mean square error");
+  await page.reload();
+  await expect(block.locator(".research-dictionary-term-reference")).toHaveText("Mean square error");
+});
+
+test("changes only the clicked term display directly from its explanation", async ({ page }) => {
+  const panel = await openTermWorkspace(page, true);
+  const block = panel.locator('[data-block-id="bilingual-body"]');
+  await block.getByRole("textbox", { name: "笔记段落", exact: true }).click();
+  const editor = block.locator('[contenteditable="true"]');
+  await editor.fill("#MSE");
+  await editor.press("Enter");
+  await page.keyboard.insertText("，#MSE");
+  await editor.press("Enter");
+  await editor.press("Escape");
+  const references = block.locator(".research-dictionary-term-reference");
+  const details = page.getByRole("dialog", { name: "术语解释", exact: true });
+  await expect(references).toHaveText(["均方误差", "均方误差"]);
+  await references.last().click();
+  await details.getByRole("button", { name: "设置显示", exact: true }).click();
+  const forms = details.getByRole("combobox", { name: "术语引用形式", exact: true });
+  await forms.selectOption("alias:alias-error");
+  await expect(details.getByLabel("本次引用预览", { exact: true })).toHaveText("误差平方均值");
+  await forms.press("Escape");
+  await expect(references).toHaveText(["均方误差", "均方误差"]);
+  await references.last().click();
+  await details.getByRole("button", { name: "设置显示", exact: true }).click();
+  await forms.selectOption("alias:alias-error");
+  await details.getByRole("button", { name: "应用引用修改", exact: true }).click();
+  await expect(references).toHaveText(["均方误差", "误差平方均值"]);
+  await expect(block.locator("[data-reference-href]").last()).toHaveAttribute("data-reference-href", "mewiki-term:term-mse?display=alias&alias=alias-error");
+  await page.reload();
+  await expect(references).toHaveText(["均方误差", "误差平方均值"]);
+  await references.last().click();
+  await expect(details.getByRole("heading", { name: "均方误差", exact: true, level: 2 })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await runNotebookAction(panel, "切换为只读模式");
+  await references.last().click();
+  await expect(details.getByRole("heading", { name: "均方误差", exact: true, level: 2 })).toBeVisible();
+  await expect(details.getByRole("button", { name: "设置显示", exact: true })).toHaveCount(0);
+});
+
+test("uses the same display settings in the live editor and in a table", async ({ page }) => {
+  const panel = await openTermWorkspace(page, true);
+  const block = panel.locator('[data-block-id="bilingual-body"]');
+  await block.getByRole("textbox", { name: "笔记段落", exact: true }).click();
+  const editor = block.locator('[contenteditable="true"]');
+  await editor.fill("#MSE");
+  await editor.press("Enter");
+  const details = page.getByRole("dialog", { name: "术语解释", exact: true });
+  const selectAlias = async () => {
+    await details.getByRole("button", { name: "设置显示", exact: true }).click();
+    await details.getByRole("combobox", { name: "术语引用形式", exact: true }).selectOption("alias:alias-square");
+    await details.getByRole("button", { name: "应用引用修改", exact: true }).click();
+  };
+  await editor.locator('[data-reference-kind="term"]').click();
+  await selectAlias();
+  await expectEditorSource(editor, "[平方误差均值](mewiki-term:term-mse?display=alias&alias=alias-square)");
+
+  const sourceToggle = block.getByRole("button", { name: "编辑 Markdown 源码", exact: true });
+  await sourceToggle.click();
+  await block.getByRole("textbox", { name: "笔记段落", exact: true }).fill("| 名称 | 对照 |\n| --- | --- |\n| [均方误差](mewiki-term:term-mse) | [均方误差](mewiki-term:term-mse) |");
+  await block.getByRole("textbox", { name: "笔记段落", exact: true }).press("Escape");
+  const cells = block.getByRole("cell");
+  await cells.last().getByRole("button", { name: "术语：均方误差", exact: true }).click();
+  await selectAlias();
+  await expect(cells).toHaveText(["均方误差", "平方误差均值"]);
+  await page.reload();
+  await expect(cells).toHaveText(["均方误差", "平方误差均值"]);
 });
 
 test("keeps the chosen reference form keyboard accessible on a phone", async ({ page }, info) => {

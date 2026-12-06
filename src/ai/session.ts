@@ -65,7 +65,7 @@ export function createAiSession(libraryId: string): AiSession {
 export function isAiProposalApplied(session: Pick<AiSession, 'appliedIds' | 'changes' | 'mergedIds'>, id: string): boolean {
   return session.appliedIds.includes(id) && (session.changes.some(change => change.proposalId === id) || !!session.mergedIds?.includes(id));
 }
-const key = (libraryId: string) => `mewiki:library:${encodeURIComponent(libraryId)}:ai-session:v1`;
+export const legacyAiSessionKey = (libraryId: string) => `mewiki:library:${encodeURIComponent(libraryId)}:ai-session:v1`;
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const text = (value: unknown, max: number): value is string => typeof value === 'string' && value.length <= max;
 const contextKey = (value: unknown) => value === undefined || (typeof value === 'string' && /^[a-f0-9]{64}$/.test(value));
@@ -184,6 +184,11 @@ function storedNativeProposal(value: Record<string, unknown>): boolean {
       validateAiFields(edit.fields, aiBlockFields[type as keyof typeof aiBlockFields]);
       if (action === 'block-insert' && (!record(block) || block.id !== edit.generatedId || block.type !== type || ['external', 'evidence'].includes(type) || !nativeBlockSnapshot(block, new Set<string>()))) return false;
     } else if (block !== undefined) return false;
+    if (action === 'flow-step-update') {
+      const original = record(value.before) && Array.isArray(value.before.blocks)
+        ? findResearchBlock(value.before.blocks as Parameters<typeof findResearchBlock>[0], String(edit.blockId))?.block : undefined;
+      if (original?.type !== 'flow' || !original.steps.some(step => step.id === edit.stepId)) return false;
+    }
     if (action === 'symbol-save') validateAiFields(edit.fields, aiSymbolFields);
     if (action === 'term-save') validateAiFields(edit.fields, aiTermFields);
     if (action === 'note-update') validateAiFields(edit.fields, aiNoteFields);
@@ -269,7 +274,13 @@ function storedChange(value: unknown, libraryId: string): value is AiChange {
 export function restoreAiSession(libraryId: string, value: string): AiSession | null {
   try {
     if (!value || value.length > AI_SESSION_CHAR_LIMIT) return null;
-    const session = JSON.parse(value) as AiSession;
+    return restoreAiSessionSnapshot(libraryId, JSON.parse(value));
+  } catch { return null; }
+}
+
+export function restoreAiSessionSnapshot(libraryId: string, value: unknown): AiSession | null {
+  try {
+    const session = value as AiSession;
     if (session.version !== 1 || session.libraryId !== libraryId || typeof session.output !== 'string' || session.output.length > 100000 ||
       !['idle', 'running', 'interrupted', 'cancelled', 'complete', 'partial', 'error'].includes(session.status) ||
       !contextKey(session.contextKey) || !Array.isArray(session.history) || session.history.length > AI_CHAT_MESSAGE_LIMIT || session.history.some(message => !record(message) || !['user', 'assistant'].includes(message.role) || !text(message.content, 100000) || !contextKey(message.contextKey) || (message.providerName !== undefined && !text(message.providerName, 300)) || (message.model !== undefined && !text(message.model, 300))) ||
@@ -371,13 +382,13 @@ export function restoreAiSession(libraryId: string, value: string): AiSession | 
   } catch { return null; }
 }
 export function readAiSession(libraryId: string, storage: Pick<Storage, 'getItem'>): AiSession {
-  try { return restoreAiSession(libraryId, storage.getItem(key(libraryId)) ?? '') ?? createAiSession(libraryId); }
+  try { return restoreAiSession(libraryId, storage.getItem(legacyAiSessionKey(libraryId)) ?? '') ?? createAiSession(libraryId); }
   catch { return createAiSession(libraryId); }
 }
 export function writeAiSession(session: AiSession, storage: Pick<Storage, 'setItem'>): void {
   try {
     const text = JSON.stringify(session);
     if (text.length > AI_SESSION_CHAR_LIMIT || session.history.length > AI_CHAT_MESSAGE_LIMIT) throw new Error('limit');
-    storage.setItem(key(session.libraryId), text);
+    storage.setItem(legacyAiSessionKey(session.libraryId), text);
   } catch { throw new Error('AI 会话未能保存，请保持窗口打开。'); }
 }

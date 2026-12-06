@@ -103,6 +103,27 @@ describe('bounded partial tasks and explicit continuation', () => {
       complete: async () => requests++ === 0 ? reply([call('propose_note', { operation: 'append', noteId: 'fixture-definition', content: '新的一项' })]) : reply(undefined, '完成') });
     expect(final.finishReason).toBe('complete'); expect(final.proposals).toEqual([]); expect(final.checkpoint).toBeUndefined();
   });
+  it('registers every split flow suggestion and rolls back a batch that exceeds the segment budget', async () => {
+    const { state, task } = fixture(), note = state.notes.find(note => note.id === 'fixture-definition')!;
+    const steps = ['one', 'two'].map(id => ({ id, title: id, text: '原文' }));
+    note.blocks.push({ id: 'flow', type: 'flow', title: '流程', steps, edges: [], layout: [{ direction: 'rows' }, ...steps.map(step => ({ stepId: step.id }))] });
+    const target = { noteId: note.id, blockId: 'flow' };
+    const edit = { ...target, action: 'block-update', fields: { steps: steps.map(step => ({ ...step, text: '建议' })) } };
+    const execute = (proposalLimit: number) => {
+      let turn = 0;
+      return runAiTask({ context: createAiToolContext(state, 'a', task.noteIds), providerId: provider.id, prompt: task.prompt,
+        signal: new AbortController().signal, proposalLimit,
+        complete: async request => request.tools?.length ? reply([turn++ === 0 ? call('read_block', target) : call('propose_edit', edit)]) : reply(undefined, '待审') });
+    };
+    const admitted = await execute(2);
+    expect(admitted.finishReason).toBe('budget');
+    expect(admitted.proposals).toHaveLength(2);
+    expect(admitted.checkpoint?.proposalIds).toEqual(admitted.proposals.map(proposal => proposal.id));
+    const rejected = await execute(1);
+    expect(rejected.finishReason).toBe('budget');
+    expect(rejected.proposals).toEqual([]);
+    expect(rejected.checkpoint?.proposalIds).toEqual([]);
+  });
   it('replays checkpoint reads through the current scope before sending any model request', async () => {
     const { state, task, checkpoint } = fixture(); let requests = 0;
     checkpoint.reads = [{ name: 'read_note', arguments: { noteId: 'fixture-summary' } }];

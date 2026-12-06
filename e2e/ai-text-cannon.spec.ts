@@ -1,3 +1,4 @@
+import { readSavedAiSession } from './helpers/aiStorage.ts';
 import { expect, test, type Page, type Locator } from '@playwright/test';
 import sharp from 'sharp';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
@@ -46,6 +47,10 @@ async function setup(page: Page, mode = 'edit', waitForArtwork = true, beforeLef
   await page.goto('/');
   const ai = await openAiWorkspace(page);
   await ai.getByLabel('任务要求', { exact: true }).fill('修改当前笔记中的文字');
+  const follow = ai.getByRole('button', { name: '跟随 AI 修改', exact: true });
+  await follow.click();
+  await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('mewiki-ai-review')).toHaveCount(0);
   await ai.getByRole('button', { name: '发送消息', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as CannonWindow).cannonStream.opened)).toBe(true);
   const cannon = page.getByTestId('mewiki-ai-text-cannon');
@@ -157,14 +162,14 @@ async function finishImmediately(page: Page) {
   const args = draft('cannon-left', '这段完整修改会用文字炮弹逐段回放');
   await page.evaluate(args => (window as CannonWindow).cannonStream.push([{ type: 'done', result: { message: { role: 'assistant', content: '', toolCalls: [{ id: 'finished', name: 'propose_note', arguments: args + '"}' }] }, usage: { inputTokens: 1, outputTokens: 1 } } }], true), args);
   await expect(page.getByTestId('mewiki-ai-review').locator('[data-review-block-id="cannon-left"] .mewiki-ai-diff-row[data-kind="add"]')).toContainText('这段完整修改会用文字炮弹逐段回放');
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mewiki:library:default:ai-session:v1')!).status)).toBe('complete');
+  await expect.poll(() => readSavedAiSession(page).then(value => value?.status)).toBe('complete');
   await expect(page.getByTestId('mewiki-ai-text-cannon')).toHaveCount(0);
 }
 
 async function finishChanges(page: Page, changes: { blockId: string; content: string }[]) {
   await page.evaluate(changes => (window as CannonWindow).cannonStream.push([{ type: 'done', result: { message: { role: 'assistant', content: '',
     toolCalls: changes.map(({ blockId, content }, index) => ({ id: `finished-${index}`, name: 'propose_note', arguments: JSON.stringify({ operation: 'replace-text', noteId: 'fixture-definition', blockId, content }) })) }, usage: { inputTokens: 1, outputTokens: 1 } } }], true), changes);
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mewiki:library:default:ai-session:v1')!).status)).toBe('complete');
+  await expect.poll(() => readSavedAiSession(page).then(value => value?.status)).toBe('complete');
   await expect(page.getByTestId('mewiki-ai-text-cannon')).toHaveCount(0);
 }
 
@@ -202,7 +207,7 @@ test('laser preserves two marked rows and turns old text red before cannon fills
   const originalRow = block.locator('.mewiki-ai-diff-row[data-kind="remove"]');
   const proposedRow = block.locator('.mewiki-ai-diff-row[data-kind="add"]');
   const rowBoxes = [await originalRow.boundingBox(), await proposedRow.boundingBox()];
-  const persisted = await page.evaluate(() => ({ note: localStorage.getItem('mewiki:research-notebook'), session: localStorage.getItem('mewiki:library:default:ai-session:v1'), requests: (window as CannonWindow).cannonStream.requests }));
+  const persisted = await page.evaluate(() => ({ note: localStorage.getItem('mewiki:research-notebook'), requests: (window as CannonWindow).cannonStream.requests })).then(async value => ({ ...value, session: await readSavedAiSession(page) }));
   await pauseLaserAndText(page);
   for (let replay = 0; replay < 2; replay++) {
     await review.getByRole('button', { name: '回放大炮动效', exact: true }).click();
@@ -248,7 +253,7 @@ test('laser preserves two marked rows and turns old text red before cannon fills
     await expect(block.locator('[data-cannon-phase]')).toHaveCount(0);
     await expect(old).toBeVisible(); await expect(added).toBeVisible();
   }
-  expect(await page.evaluate(() => ({ note: localStorage.getItem('mewiki:research-notebook'), session: localStorage.getItem('mewiki:library:default:ai-session:v1'), requests: (window as CannonWindow).cannonStream.requests }))).toEqual(persisted);
+  expect(await page.evaluate(() => ({ note: localStorage.getItem('mewiki:research-notebook'), requests: (window as CannonWindow).cannonStream.requests })).then(async value => ({ ...value, session: await readSavedAiSession(page) }))).toEqual(persisted);
 });
 
 test('laser skips unchanged original words when replay only adds text', async ({ page }) => {
@@ -473,7 +478,7 @@ test('replay includes every changed phrase beyond eight shots and restores the f
   await finishChanges(page, [{ blockId: 'cannon-left', content: before.replaceAll('旧', '新') }]);
   const changed = review.locator('[data-review-block-id="cannon-left"] ins');
   await expect(changed).toHaveCount(12);
-  const persisted = await page.evaluate(() => ({ notebook: localStorage.getItem('mewiki:research-notebook'), session: localStorage.getItem('mewiki:library:default:ai-session:v1'), requests: (window as CannonWindow).cannonStream.requests }));
+  const persisted = await page.evaluate(() => ({ notebook: localStorage.getItem('mewiki:research-notebook'), requests: (window as CannonWindow).cannonStream.requests })).then(async value => ({ ...value, session: await readSavedAiSession(page) }));
   await pauseProjectiles(page);
   await review.getByRole('button', { name: '回放大炮动效', exact: true }).click();
   await expect(cannon).toHaveAttribute('data-ready', 'true');
@@ -492,7 +497,7 @@ test('replay includes every changed phrase beyond eight shots and restores the f
   await page.screenshot({ path: info.outputPath('all-twelve-landed.png') });
   await expect(cannon).toHaveCount(0);
   expect(await page.evaluate(() => [...CSS.highlights.keys()].filter(name => name.startsWith('mewiki-cannon-')))).toEqual([]);
-  expect(await page.evaluate(() => ({ notebook: localStorage.getItem('mewiki:research-notebook'), session: localStorage.getItem('mewiki:library:default:ai-session:v1'), requests: (window as CannonWindow).cannonStream.requests }))).toEqual(persisted);
+  expect(await page.evaluate(() => ({ notebook: localStorage.getItem('mewiki:research-notebook'), requests: (window as CannonWindow).cannonStream.requests })).then(async value => ({ ...value, session: await readSavedAiSession(page) }))).toEqual(persisted);
 });
 
 test('replay starts at the visible later change and continues forward without jumping to the first edit', async ({ page }, info) => {
@@ -762,7 +767,7 @@ test('automatic following cancels an old flight while preserving the next landin
 test('cannon replay works after an instant response and can finish and repeat without another request or write', async ({ page }, info) => {
   const { cannon, review, ai } = await setup(page);
   await finishImmediately(page);
-  const before = await page.evaluate(() => ({ note: localStorage.getItem('mewiki:research-notebook'), session: localStorage.getItem('mewiki:library:default:ai-session:v1'), requests: (window as CannonWindow).cannonStream.requests }));
+  const before = await page.evaluate(() => ({ note: localStorage.getItem('mewiki:research-notebook'), requests: (window as CannonWindow).cannonStream.requests })).then(async value => ({ ...value, session: await readSavedAiSession(page) }));
   const replay = review.getByRole('button', { name: '回放大炮动效', exact: true });
   await expect(replay).toBeEnabled();
   await replay.click();
@@ -776,7 +781,7 @@ test('cannon replay works after an instant response and can finish and repeat wi
   await expect.poll(() => shots(page)).toBeGreaterThan(0);
   await review.getByRole('button', { name: '停止回放', exact: true }).click();
   await expect(cannon).toHaveCount(0);
-  expect(await page.evaluate(() => ({ note: localStorage.getItem('mewiki:research-notebook'), session: localStorage.getItem('mewiki:library:default:ai-session:v1'), requests: (window as CannonWindow).cannonStream.requests }))).toEqual(before);
+  expect(await page.evaluate(() => ({ note: localStorage.getItem('mewiki:research-notebook'), requests: (window as CannonWindow).cannonStream.requests })).then(async value => ({ ...value, session: await readSavedAiSession(page) }))).toEqual(before);
   await replay.click(); await expect.poll(() => shots(page)).toBeGreaterThan(0);
   await review.getByRole('button', { name: '应用建议', exact: true }).click();
   await expect(cannon).toHaveCount(0);

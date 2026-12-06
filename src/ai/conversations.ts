@@ -1,12 +1,14 @@
 import { restoreAiSession, writeAiSession, type AiSession } from './session.ts';
 
-const key = (libraryId: string) => `mewiki:library:${encodeURIComponent(libraryId)}:ai-conversations:v1`;
+export const legacyAiConversationsKey = (libraryId: string) => `mewiki:library:${encodeURIComponent(libraryId)}:ai-conversations:v1`;
 const maxHistory = 50;
 const maxSize = 4 * 1024 * 1024;
 const historyError = '对话历史未能读取，请保持窗口打开。';
 
-export function aiConversationTitle(session: AiSession): string {
-  return session.conversationTitle || session.history.find(message => message.role === 'user')?.content.replace(/\s+/g, ' ').trim().slice(0, 300) || '';
+export type AiConversationSummary = Pick<AiSession, 'libraryId' | 'conversationId' | 'conversationTitle' | 'updatedAt'>;
+
+export function aiConversationTitle(session: AiConversationSummary & Partial<Pick<AiSession, 'history'>>): string {
+  return session.conversationTitle || session.history?.find(message => message.role === 'user')?.content.replace(/\s+/g, ' ').trim().slice(0, 300) || '';
 }
 export function identifyAiConversation(session: AiSession, id?: string): AiSession {
   return { ...session, conversationId: session.conversationId || id || crypto.randomUUID(), conversationTitle: aiConversationTitle(session), updatedAt: session.updatedAt || new Date().toISOString() };
@@ -14,7 +16,7 @@ export function identifyAiConversation(session: AiSession, id?: string): AiSessi
 export function touchAiConversation(session: AiSession): AiSession {
   return { ...identifyAiConversation(session), updatedAt: new Date().toISOString() };
 }
-export function listAiConversations(saved: AiSession[], current: AiSession): AiSession[] {
+export function listAiConversations<T extends AiConversationSummary>(saved: T[], current: T): T[] {
   const entries = new Map(saved.filter(item => item.libraryId === current.libraryId).map(item => [item.conversationId, item]));
   entries.set(current.conversationId, current);
   return [...entries.values()].sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
@@ -24,7 +26,7 @@ export function aiConversationHasContent(session: AiSession): boolean {
 }
 export function readAiConversations(libraryId: string, storage: Pick<Storage, 'getItem'>): AiSession[] {
   try {
-    const text = storage.getItem(key(libraryId));
+    const text = storage.getItem(legacyAiConversationsKey(libraryId));
     if (text === null) return [];
     if (text.length > maxSize) throw new Error(historyError);
     const value = JSON.parse(text);
@@ -48,13 +50,13 @@ export function switchAiConversation(current: AiSession, target: AiSession, stor
     if (sessions.some(session => restoreAiSession(current.libraryId, JSON.stringify(session))?.conversationId !== session.conversationId)) throw new Error('invalid session');
     const text = JSON.stringify({ version: 1, libraryId: current.libraryId, sessions: sessions.filter(aiConversationHasContent) });
     if (text.length > maxSize) throw new Error('limit');
-    storage.setItem(key(current.libraryId), text);
+    storage.setItem(legacyAiConversationsKey(current.libraryId), text);
   } catch { throw new Error('AI 会话未能保存，请保持窗口打开。'); }
   try { writeAiSession(target, storage); }
   catch {
     // In particular, a failed clear must not discard the previous snapshot from history.
     try {
-      storage.setItem(key(current.libraryId), JSON.stringify({ version: 1, libraryId: current.libraryId,
+      storage.setItem(legacyAiConversationsKey(current.libraryId), JSON.stringify({ version: 1, libraryId: current.libraryId,
         sessions: listAiConversations(saved, current).filter(aiConversationHasContent) }));
     } catch { /* The unchanged active slot and the caller still retain the current conversation. */ }
     throw new Error('AI 会话未能保存，请保持窗口打开。');

@@ -4,18 +4,23 @@ import type { AiConversationMessage } from './session.ts';
 export const AI_CHAT_MESSAGE_LIMIT = 2000;
 export const AI_SESSION_CHAR_LIMIT = 4 * 1024 * 1024;
 
-/** Only successful exchanges in the same destination and authorization context are reusable. */
-export function scopedAiHistory(history: AiConversationMessage[], contextKey: string): AiMessage[] {
+/** Keep the latest uninterrupted run of compatible, completed exchanges. */
+export function scopedAiHistory(history: AiConversationMessage[], contextKey: string, compatible?: (user: AiConversationMessage) => boolean): AiMessage[] {
   const result: AiMessage[] = [];
   for (let index = 0; index < history.length; index++) {
     const user = history[index];
-    if (user.role !== 'user' || user.contextKey !== contextKey) continue;
+    if (user.role !== 'user') continue;
     const replies: AiConversationMessage[] = [];
     for (let next = index + 1; next < history.length && history[next].role !== 'user'; next++) {
       const reply = history[next];
-      if (reply.role === 'assistant' && reply.contextKey === contextKey && (!reply.status || reply.status === 'complete') && reply.content) replies.push(reply);
+      if (reply.role === 'assistant' && reply.contextKey === user.contextKey && (!reply.status || reply.status === 'complete') && reply.content) replies.push(reply);
     }
-    if (replies.length) result.push({ role: 'user', content: user.content }, ...replies.map(reply => ({ role: 'assistant' as const, content: reply.content })));
+    if (!replies.length) continue;
+    if (user.contextKey === contextKey || compatible?.(user)) {
+      result.push({ role: 'user', content: user.content }, ...replies.map(reply => ({ role: 'assistant' as const, content: reply.content })));
+    } else {
+      result.length = 0;
+    }
   }
   return result;
 }

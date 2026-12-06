@@ -1,3 +1,4 @@
+import { failAiStorageWrites, readSavedAiSession, restoreAiStorageWrites } from './helpers/aiStorage.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { createAiSession } from '../src/ai/session.ts';
 import { createNoteProposal } from '../src/ai/proposals.ts';
@@ -5,23 +6,25 @@ import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
 
 const sessionKey = 'mewiki:library:default:ai-session:v1';
 const archiveKey = 'mewiki:library:default:ai-conversations:v1';
-async function setup(page: Page, english = false) {
+async function setup(page: Page, english = false, historyCount = 0) {
   const state = createNotebookFixture(); state.activeNoteId = 'fixture-definition'; state.view = 'notes'; state.open = true;
   const proposals = [1, 2].map(index => createNoteProposal(state, 'default', { operation: 'create', title: `建议笔记 ${index}`, content: `等待批准的内容 ${index}` }));
   const session = { ...createAiSession('default'), status: 'complete' as const, proposals, sourceIds: ['fixture-definition'], history: [
     { role: 'user' as const, content: '请整理第一段对话中的笔记与概念' },
     { role: 'assistant' as const, content: '第一段对话的回复。', activity: { tools: ['propose_note', 'propose_note'], proposalIds: proposals.map(item => item.id) } },
   ] };
-  await page.addInitScript(({ state, session, english, sessionKey }) => {
+  const sessions = Array.from({ length: historyCount }, (_, index) => ({ ...session, conversationId: `history-${index}`, conversationTitle: `历史对话 ${index}：${'较长的用户标题'.repeat(10)}`, updatedAt: new Date(2026, 10, 1 + index).toISOString() }));
+  await page.addInitScript(({ state, session, english, sessionKey, archiveKey, sessions }) => {
     if (!sessionStorage.getItem('chat-panels-seeded')) {
       localStorage.setItem('mewiki:research-notebook', JSON.stringify(state));
       localStorage.setItem(sessionKey, JSON.stringify(session));
+      if (sessions.length) localStorage.setItem(archiveKey, JSON.stringify({ version: 1, libraryId: 'default', sessions }));
       sessionStorage.setItem('chat-panels-seeded', 'true');
     }
     localStorage.setItem('mewiki:locale', english ? 'en' : 'zh-CN');
     localStorage.setItem('mewiki:research-notebook-mode', 'edit');
     localStorage.setItem('mewiki:research-notebook-outline-collapsed', 'true');
-  }, { state, session, english, sessionKey });
+  }, { state, session, english, sessionKey, archiveKey, sessions });
   await page.route('**/api/mewiki/ai/settings', route => route.fulfill({ json: { revision: '0', defaultProviderId: 'panels', providers: [
     { id: 'panels', name: '面板测试服务', baseUrl: 'http://127.0.0.1:9999/v1', protocol: 'openai-chat', model: 'panels-model', hasApiKey: false },
     { id: 'second', name: '第二个服务', baseUrl: 'http://127.0.0.1:9999/v1', protocol: 'openai-chat', model: 'second-model', hasApiKey: false },
@@ -112,13 +115,10 @@ test('archives conversations with their drafts and reviews, restores the active 
 test('retains the current conversation and unsaved draft when archive persistence fails', async ({ page }) => {
   const ai = await setup(page);
   await ai.getByLabel('任务要求', { exact: true }).fill('不能丢失的草稿');
-  await page.evaluate(key => {
-    const original = Storage.prototype.setItem;
-    Storage.prototype.setItem = function(name, value) { if (name === key) throw new DOMException('Full', 'QuotaExceededError'); return original.call(this, name, value); };
-  }, archiveKey);
+  await failAiStorageWrites(page, 'switch', true);
   await ai.getByRole('button', { name: '对话历史', exact: true }).click();
   await ai.getByRole('button', { name: '新建对话', exact: true }).click();
-  await expect(ai.getByRole('alert')).toContainText('AI 会话未能保存');
+  await expect(ai.getByRole('dialog', { name: '对话历史', exact: true }).getByRole('alert')).toContainText('浏览器存储空间不足');
   await expect(ai.getByLabel('任务要求', { exact: true })).toHaveValue('不能丢失的草稿');
   await expect(ai.getByText('第一段对话的回复。', { exact: true })).toBeVisible();
 });
@@ -129,14 +129,12 @@ test('keeps both conversations after a failed active-slot write and keeps other 
   const input = ai.getByLabel('任务要求', { exact: true });
   await history.click(); await ai.getByRole('button', { name: '新建对话', exact: true }).click();
   await input.fill('独立的第二段草稿');
-  await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key)!).draft, sessionKey)).toBe('独立的第二段草稿');
-  await page.evaluate(key => {
-    const original = Storage.prototype.setItem;
-    (window as typeof window & { restoreChatStorage: () => void }).restoreChatStorage = () => { Storage.prototype.setItem = original; };
-    Storage.prototype.setItem = function(name, value) { if (name === key) throw new DOMException('Full', 'QuotaExceededError'); return original.call(this, name, value); };
-    const foreign = { ...JSON.parse(localStorage.getItem(key)!), libraryId: 'another-library', conversationId: 'foreign', conversationTitle: '其他库不得显示', history: [{ role: 'user', content: '其他库不得显示' }] };
+  await expect.poll(() => readSavedAiSession(page).then(value => value?.draft)).toBe('独立的第二段草稿');
+  await page.evaluate(session => {
+    const foreign = { ...session, libraryId: 'another-library', conversationId: 'foreign', conversationTitle: '其他库不得显示', history: [{ role: 'user', content: '其他库不得显示' }] };
     localStorage.setItem('mewiki:library:another-library:ai-conversations:v1', JSON.stringify({ version: 1, libraryId: 'another-library', sessions: [foreign] }));
-  }, sessionKey);
+  }, await readSavedAiSession(page));
+  await failAiStorageWrites(page, 'switch');
   await history.click();
   const panel = ai.getByRole('dialog', { name: '对话历史', exact: true });
   await expect(panel.locator('ol > li')).toHaveCount(2);
@@ -144,7 +142,7 @@ test('keeps both conversations after a failed active-slot write and keeps other 
   await panel.getByRole('button', { name: /请整理第一段/ }).click();
   await expect(ai.getByRole('alert')).toContainText('AI 会话未能保存');
   await expect(input).toHaveValue('独立的第二段草稿');
-  await page.evaluate(() => (window as typeof window & { restoreChatStorage: () => void }).restoreChatStorage());
+  await restoreAiStorageWrites(page);
   await panel.getByRole('button', { name: /请整理第一段/ }).click();
   await expect(ai.getByText('第一段对话的回复。', { exact: true })).toBeVisible();
   await history.click(); await panel.getByRole('button', { name: /^新对话/ }).click();
@@ -152,12 +150,7 @@ test('keeps both conversations after a failed active-slot write and keeps other 
 });
 
 test('keeps long history lists inside the available short-window space', async ({ page }, info) => {
-  const ai = await setup(page);
-  await page.evaluate(({ sessionKey, archiveKey }) => {
-    const first = JSON.parse(localStorage.getItem(sessionKey)!);
-    const sessions = Array.from({ length: 18 }, (_, index) => ({ ...first, conversationId: `history-${index}`, conversationTitle: `历史对话 ${index}：${'较长的用户标题'.repeat(10)}`, updatedAt: new Date(2026, 10, 1 + index).toISOString() }));
-    localStorage.setItem(archiveKey, JSON.stringify({ version: 1, libraryId: 'default', sessions }));
-  }, { sessionKey, archiveKey });
+  const ai = await setup(page, false, 18);
   for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 620 }, { width: 1024, height: 420 }]) {
     await page.setViewportSize(viewport);
     const trigger = ai.getByRole('button', { name: '对话历史', exact: true });

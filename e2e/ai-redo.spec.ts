@@ -1,3 +1,4 @@
+import { readSavedAiSession, failAiStorageWrites } from './helpers/aiStorage.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
 import { createNoteProposal, type AiProposal } from '../src/ai/proposals.ts';
@@ -5,7 +6,7 @@ import { createNativeProposal } from '../src/ai/nativeProposals.ts';
 import { createAiSession } from '../src/ai/session.ts';
 import { expandAiProposalCards, openAiWorkspace } from './helpers/ai.ts';
 
-const noteId = 'fixture-definition', sessionKey = 'mewiki:library:default:ai-session:v1';
+const noteId = 'fixture-definition';
 function fixture() {
   const state = createNotebookFixture(); state.activeNoteId = noteId; state.view = 'notes'; state.open = true;
   state.notes.find(note => note.id === noteId)!.blocks = [{ id: 'text', type: 'paragraph', text: '最初的原文。' }, { id: 'manual', type: 'paragraph', text: '另一段保持不变。' }];
@@ -29,7 +30,7 @@ async function setup(page: Page, proposals: AiProposal[], options: { oldUndone?:
   await page.goto('/'); const ai = await openAiWorkspace(page, options.english); await expandAiProposalCards(ai);
   return ai;
 }
-const savedSession = (page: Page) => page.evaluate(key => JSON.parse(localStorage.getItem(key)!), sessionKey);
+const savedSession = (page: Page) => readSavedAiSession(page);
 const savedNote = (page: Page) => page.evaluate(id => JSON.parse(localStorage.getItem('mewiki:research-notebook')!).notes.find((note: { id: string }) => note.id === id), noteId);
 
 test('reapplies an undone suggestion repeatedly and keeps each new undo available after reload', async ({ page }, info) => {
@@ -117,12 +118,10 @@ test('keeps the undone suggestion and document when saving reapplication fails',
   const proposal = createNoteProposal(fixture(), 'default', { operation: 'replace-text', noteId, blockId: 'text', content: '不能提前写入的建议。' });
   const ai = await setup(page, [proposal]);
   await ai.getByRole('button', { name: '应用建议', exact: true }).click(); await ai.getByRole('button', { name: '撤回此修改', exact: true }).click();
-  await page.evaluate(key => {
-    const original = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (name, value) { if (name === key) throw new DOMException('test quota', 'QuotaExceededError'); return original.call(this, name, value); };
-  }, sessionKey);
+  await expect(ai.getByText('已撤回', { exact: true })).toBeVisible();
+  await failAiStorageWrites(page, 'session', true);
   await ai.getByRole('button', { name: '再次应用', exact: true }).click();
-  await expect(ai.getByRole('alert')).toContainText('AI 会话未能保存');
+  await expect(ai.getByRole('alert')).toContainText('浏览器存储空间不足');
   expect((await savedNote(page)).blocks[0].text).toBe('最初的原文。');
   await expect(ai.getByText('已撤回', { exact: true })).toBeVisible();
 });
@@ -131,13 +130,14 @@ test('can reject an undone suggestion, restore it after reload and reapply it', 
   const proposal = createNoteProposal(fixture(), 'default', { operation: 'replace-text', noteId, blockId: 'text', content: '恢复后重新同意。' });
   const ai = await setup(page, [proposal], { oldUndone: true });
   await ai.getByRole('button', { name: '拒绝此修改', exact: true }).click();
+  await expect(ai.getByText('已拒绝', { exact: true })).toBeVisible();
   await page.reload(); await expandAiProposalCards(ai);
   await expect(ai.getByText('已拒绝', { exact: true })).toBeVisible();
   await ai.getByRole('button', { name: '恢复此建议', exact: true }).click();
   await expect(page.getByTestId('mewiki-ai-review')).toContainText(proposal.content);
   await ai.getByRole('button', { name: '再次应用', exact: true }).click();
   await ai.getByRole('button', { name: '撤回此修改', exact: true }).click();
-  expect((await savedNote(page)).blocks[0].text).toBe('最初的原文。');
+  await expect.poll(async () => (await savedNote(page)).blocks[0].text).toBe('最初的原文。');
 });
 
 test('allows adjusting an undone suggestion before reapplication and undoing the adjusted result', async ({ page }) => {

@@ -145,14 +145,26 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
     const scroll = scrollRef.current;
     const tab = focusTabId ? [...scroll?.querySelectorAll<HTMLElement>('.mewiki-ai-native-tab-body') ?? []].find(element => element.dataset.reviewTabId === focusTabId) : undefined;
     const block = focusBlockId ? [...scroll?.querySelectorAll<HTMLElement>('[data-review-block-id]') ?? []].find(element => element.dataset.reviewBlockId === focusBlockId) : undefined;
+    const findStep = () => focusEdit?.stepId ? [...scroll?.querySelectorAll<HTMLElement>('[data-review-flow-step-id]') ?? []].find(element =>
+      element.dataset.reviewFlowStepId === focusEdit.stepId && element.closest<HTMLElement>('[data-review-block-id]')?.dataset.reviewBlockId === focusBlockId) : undefined;
+    const step = findStep();
     const field = focusEdit ? [...scroll?.querySelectorAll<HTMLElement>('[data-review-field]') ?? []].find(element => Object.hasOwn(focusEdit.fields, element.dataset.reviewField ?? '')) : undefined;
-    const target = focusEdit?.action.startsWith('tab-') ? tab ?? block : block ?? tab;
+    const target = step ?? (focusEdit?.action.startsWith('tab-') ? tab ?? block : block ?? tab);
     const changed = target ?? field ?? scroll?.querySelector<HTMLElement>('[data-review-changed="true"]');
-    if (scroll) {
+    if (!scroll) return;
+    const scrollToTarget = (element: HTMLElement | undefined | null) => {
       const before = scroll.scrollTop;
-      scroll.scrollTop = changed ? Math.max(0, changed.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop - 64) : 0;
+      scroll.scrollTop = element ? Math.max(0, element.getBoundingClientRect().top - scroll.getBoundingClientRect().top + before - 64) : 0;
       if (scroll.scrollTop !== before) followScrollRef.current = scroll.scrollTop;
-    }
+    };
+    scrollToTarget(changed);
+    if (step || !focusEdit?.stepId) return;
+    const observer = new MutationObserver(() => {
+      const loaded = findStep();
+      if (loaded) { observer.disconnect(); scrollToTarget(loaded); }
+    });
+    observer.observe(scroll, { childList: true, subtree: true });
+    return () => observer.disconnect();
   }, [proposal?.id, autoFollow, running, focusKey, focusBlockId, focusTabId, focusEdit, reviewKey]);
   useLayoutEffect(() => {
     const layout = rootRef.current?.closest<HTMLElement>('.research-notebook-layout');
@@ -195,9 +207,11 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
     if (item.kind === 'term') location = { kind: 'field', field: changedField(['name', 'englishName', 'meaning']) };
     if (location.kind === 'field') {
       if (item.kind === 'native' && !item.edit.action.startsWith('relation-')) location = { kind: 'field', field: changedField(Object.keys(item.edit.fields)) ?? location.field };
-    } else if (location.kind === 'block' || location.kind === 'tab') {
+    } else if (location.kind === 'block' || location.kind === 'tab' || location.kind === 'flow-step') {
       const blocks = [noteReview?.before, noteReview?.after].flatMap(note => flattenResearchBlocks(note?.blocks ?? []));
-      const available = blocks.some(block => block.id === location.blockId && (location.kind !== 'tab' || block.type === 'examples' && block.tabs.some(tab => tab.id === location.tabId)));
+      const available = blocks.some(block => block.id === location.blockId &&
+        (location.kind !== 'tab' || block.type === 'examples' && block.tabs.some(tab => tab.id === location.tabId)) &&
+        (location.kind !== 'flow-step' || block.type === 'flow' && block.steps.some(step => step.id === location.stepId)));
       if (!available) location = { kind: 'page' };
       else if (location.kind === 'block') {
         const a = noteReview?.before && findResearchBlock(noteReview.before.blocks, location.blockId!)?.block;

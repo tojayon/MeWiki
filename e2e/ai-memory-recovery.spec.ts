@@ -1,3 +1,4 @@
+import { readSavedAiSession } from './helpers/aiStorage.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
 import { createAiSession, aiHistoryContextKey, type AiSession } from '../src/ai/session.ts';
@@ -5,7 +6,7 @@ import { beginAiChatTask } from '../src/ai/chatActions.ts';
 import type { AiMessage } from '../src/ai/types.ts';
 import { openAiWorkspace } from './helpers/ai.ts';
 
-const noteId = 'fixture-definition', key = 'mewiki:library:default:ai-session:v1';
+const noteId = 'fixture-definition';
 const provider = { id: 'memory-fixture', name: '虚构记忆服务', baseUrl: 'http://127.0.0.1:9999/v1', protocol: 'openai-chat' as const, model: 'fixture-model', hasApiKey: false };
 const stateFixture = () => { const state = createNotebookFixture(); state.activeNoteId = noteId; state.view = 'notes'; state.open = true; return state; };
 const done = (message: AiMessage) => JSON.stringify({ type: 'done', result: { message, usage: { inputTokens: 6, outputTokens: 2 } } }) + '\n';
@@ -26,13 +27,13 @@ async function setup(page: Page, session?: AiSession, english = false) {
   page.on('pageerror', error => { throw error; });
   await page.goto('/'); return openAiWorkspace(page, english);
 }
-const saved = (page: Page) => page.evaluate(key => JSON.parse(localStorage.getItem(key)!) as AiSession, key);
+const saved = (page: Page) => readSavedAiSession(page);
 
 test('retains full history on refresh and copy, builds scoped memory and edits standing instructions', async ({ page }, info) => {
   const session = createAiSession('default'), contextKey = aiHistoryContextKey(provider, provider.model, [noteId]);
   session.status = 'complete'; session.memoryInstructions = '保持公式不变';
   session.history = Array.from({ length: 64 }, (_, index) => ({ role: index % 2 ? 'assistant' as const : 'user' as const, id: `msg-${index}`, content: `历史消息 ${index}`, contextKey, ...(index % 2 ? { status: 'complete' as const } : {}) }));
-  session.history.push({ role: 'user', content: '范围外问题 PRIVATE_SCOPE', contextKey: 'a'.repeat(64) }, { role: 'assistant', content: 'PRIVATE_SCOPE_RESPONSE', contextKey: 'a'.repeat(64), status: 'complete' });
+  session.history.unshift({ role: 'user', content: '范围外问题 PRIVATE_SCOPE', contextKey: 'a'.repeat(64) }, { role: 'assistant', content: 'PRIVATE_SCOPE_RESPONSE', contextKey: 'a'.repeat(64), status: 'complete' });
   const ai = await setup(page, session), requests: { messages: AiMessage[] }[] = [];
   await expect(ai.locator('.mewiki-ai-message')).toHaveCount(40);
   await ai.getByRole('button', { name: '加载更早的消息', exact: true }).click();
@@ -54,7 +55,7 @@ test('retains full history on refresh and copy, builds scoped memory and edits s
   expect(requests[0].messages.length).toBeLessThan(15);
   await expect.poll(async () => (await saved(page)).history.length).toBe(68);
   await page.reload(); await expect(ai.getByText('长期对话已接续。', { exact: true })).toBeVisible();
-  expect((await saved(page)).history[0].content).toBe('历史消息 0');
+  expect((await saved(page)).history[2].content).toBe('历史消息 0');
 });
 
 test('restores rate-limit waiting and retries explicitly without duplicating the user question', async ({ page }, info) => {

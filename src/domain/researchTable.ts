@@ -167,6 +167,24 @@ export function setTableAlignment(table: ResearchTable, column: number, alignmen
   return column < 0 || column >= table.align.length || table.align[column] === alignment ? table : { ...table, align: table.align.map((current, index) => index === column ? alignment : current) };
 }
 
+export type TableSwapKind = "row" | "column" | "cell";
+export type TablePosition = { row: number; column: number };
+
+export function canSwapTablePositions(kind: TableSwapKind, from: TablePosition, to: TablePosition) {
+  if (kind === "row") return from.row > 0 && to.row > 0 && from.row !== to.row;
+  if (kind === "column") return from.column !== to.column;
+  return from.row !== to.row || from.column !== to.column;
+}
+
+export function swapTablePositions(table: ResearchTable, kind: TableSwapKind, from: TablePosition, to: TablePosition): ResearchTable {
+  const exists = ({ row, column }: TablePosition) => !!table.rows[row] && column >= 0 && column < table.align.length;
+  if (!exists(from) || !exists(to) || !canSwapTablePositions(kind, from, to)) return table;
+  const exchange = <T,>(items: T[], first: number, second: number) => items.map((item, index) => index === first ? items[second] : index === second ? items[first] : item);
+  if (kind === "row") return { ...table, rows: exchange(table.rows, from.row, to.row) };
+  if (kind === "column") return { ...table, align: exchange(table.align, from.column, to.column), rows: table.rows.map(row => exchange(row, from.column, to.column)) };
+  return setTableCell(setTableCell(table, from.row, from.column, table.rows[to.row][to.column]), to.row, to.column, table.rows[from.row][from.column]);
+}
+
 /** Excel/TSV quoting permits tabs and newlines inside a single copied cell. */
 export function parseTableClipboard(source: string): string[][] {
   const text = source.replace(/\r\n?/g, "\n");

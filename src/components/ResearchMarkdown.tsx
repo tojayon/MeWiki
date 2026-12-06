@@ -22,11 +22,14 @@ import { dictionaryReferenceKind, resolveDictionaryReference, formatTermReferenc
 import { resolveSymbolEntry, type ResearchSymbolEntry } from "../domain/researchDictionary.ts";
 import { ResearchMediaInlineImage, ResearchMediaInlineLink } from "./ResearchMediaInline.tsx";
 import ResearchTermPopover from "./ResearchTermPopover.tsx";
+import { ResearchTableSwapControls } from "./ResearchTableSwapControls.tsx";
+import { ResearchTermDisplayContext } from "./ResearchTermDisplayContext.ts";
 import { FormulaSymbolPopover } from "./ResearchFormulaRelations.tsx";
 import { remarkResearchMarkdownChanges, type ResearchMarkdownChanges } from '../domain/researchMarkdownChanges.ts';
 
-function ResearchTermReference({ entry, selection }: { entry: ResearchTermEntry; selection: TermReferenceSelection }) {
+function ResearchTermReference({ entry, href, selection }: { entry: ResearchTermEntry; href?: string; selection: TermReferenceSelection }) {
   useLocale();
+  const changeDisplay = useContext(ResearchTermDisplayContext);
   const root = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
   const [trigger, setTrigger] = useState<HTMLSpanElement | null>(null);
@@ -43,7 +46,7 @@ function ResearchTermReference({ entry, selection }: { entry: ResearchTermEntry;
     setTrigger(null);
   };
   return <>
-    <span ref={root} role="button" tabIndex={0} className="research-dictionary-term-reference" aria-label={t`术语：${label}`} title={t`术语：${entry.name} · ${entry.meaning}`} aria-haspopup="dialog" aria-expanded={open}
+    <span ref={root} role="button" tabIndex={0} data-reference-href={href} className="research-dictionary-term-reference" aria-label={t`术语：${label}`} title={t`术语：${entry.name} · ${entry.meaning}`} aria-haspopup="dialog" aria-expanded={open}
       onKeyDown={event => {
         if (event.key !== "Enter" && event.key !== " ") return;
         event.preventDefault(); event.stopPropagation(); event.currentTarget.click();
@@ -56,7 +59,14 @@ function ResearchTermReference({ entry, selection }: { entry: ResearchTermEntry;
         setTrigger(value => open ? null : value === next ? value : next);
         setOpen(value => !value);
       }}>{label}</span>
-    {open && trigger && createPortal(<ResearchTermPopover entry={entry} target={trigger} onCancel={close} />, trigger.closest("dialog") ?? document.body)}
+    {open && trigger && createPortal(<ResearchTermDisplayContext.Provider value={null}>
+      <ResearchTermPopover entry={entry} target={trigger} onCancel={close} selection={selection}
+        onApplyDisplay={changeDisplay ? replacement => {
+          if (!changeDisplay(trigger, replacement)) return false;
+          close(true);
+          return true;
+        } : undefined} />
+    </ResearchTermDisplayContext.Provider>, trigger.closest("dialog") ?? document.body)}
   </>;
 }
 
@@ -100,7 +110,7 @@ function NoteAnchor({ href, children, ...props }: ComponentProps<"a">) {
   if (dictionary.kind === "term") {
     const entry = dictionary.entry as ResearchTermEntry | undefined;
     if (!entry) return <span data-reference-href={href} className="research-dictionary-term-reference is-missing" title={t("词典术语已移除")}>{children}</span>;
-    return <span data-reference-href={href}><ResearchTermReference entry={entry} selection={termReferenceSelection(href)} /></span>;
+    return <ResearchTermReference entry={entry} href={href} selection={termReferenceSelection(href)} />;
   }
   if (dictionary.kind === "symbol") {
     const entry = dictionary.entry && "notation" in dictionary.entry ? dictionary.entry : undefined;
@@ -158,8 +168,8 @@ const components: () => Components = () => ({
   code: ({ className, children, node: _node, ...props }) => className?.split(" ").includes("math-inline")
     ? <ResearchInlineFormula tex={String(children ?? "")} markdownInline /> : <code {...props} className={className}>{children}</code>,
   table: ({ children, node: _node, ...props }) => <div className="research-markdown-table"><table {...props}>{children}</table></div>,
-  th: ({ children, node: _node, ...props }) => <th {...props}><span className="research-table-cell-content">{children}</span></th>,
-  td: ({ children, node: _node, ...props }) => <td {...props}><span className="research-table-cell-content">{children}</span></td>,
+  th: ({ children, node: _node, ...props }) => <th {...props}><ResearchTableSwapControls header /><span className="research-table-cell-content">{children}</span></th>,
+  td: ({ children, node: _node, ...props }) => <td {...props}><ResearchTableSwapControls header={false} /><span className="research-table-cell-content">{children}</span></td>,
   a: ({ node: _node, ...props }) => <NoteAnchor {...props} />,
   img: ({ src, alt, title }) => typeof src === "string" && src.startsWith("webbench-asset:") ? <ResearchMediaInlineImage src={src} alt={alt} title={title} /> : src ? <img src={src} alt={alt ?? ""} title={title} loading="lazy" /> : <span className="research-markdown-image-placeholder">{alt || t("图片")}  {t("· 待填写图片路径")}</span>,
 });

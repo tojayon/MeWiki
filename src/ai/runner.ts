@@ -195,18 +195,30 @@ export async function runAiTask(options: {
         else {
           const before = context.proposals.length;
           value = executeAiTool(context, call.name, args);
-          const proposal = context.proposals[before], semanticKey = proposal && proposalKey(proposal);
-          const duplicate = semanticKey ? [...(options.existingProposals ?? []), ...context.proposals.slice(0, before)].find(item => proposalKey(item) === semanticKey) : undefined;
-          // Validate every new proposal first, then reuse an already registered equivalent suggestion.
-          if (proposing && (cached !== undefined || duplicate)) {
-            context.proposals.splice(before);
-            value = { ...value as object, ...(cached as object ?? {}), ...(duplicate ? { proposalId: duplicate.id } : {}), reused: true };
-            step.status = 'reused';
+          const produced = context.proposals.splice(before);
+          if (proposing && produced.length) {
+            const known = new Map([...(options.existingProposals ?? []), ...context.proposals].map(proposal => [proposalKey(proposal), proposal.id]));
+            const additions: AiProposal[] = [];
+            const proposalIds = produced.map(proposal => {
+              const key = proposalKey(proposal), reused = known.get(key);
+              if (reused) return reused;
+              known.set(key, proposal.id);
+              additions.push(proposal);
+              return proposal.id;
+            });
+            if (before + additions.length > proposalLimit) { finishReason = 'budget'; throw new Error('本次建议数量已达到上限。'); }
+            context.proposals.push(...additions);
+            value = { ...value as object, proposalId: proposalIds[0], ...(proposalIds.length > 1 ? { proposalIds } : {}), ...(!additions.length ? { reused: true } : {}) };
+            if (!additions.length) step.status = 'reused';
+            else madeProgress = true;
           } else madeProgress = true;
           successfulCalls.set(key, value);
         }
         if (checkpointReadTools.has(call.name)) reads.set(key, { name: call.name, arguments: args as Record<string, unknown> });
-        if (proposing && value && typeof value === 'object' && 'proposalId' in value && typeof value.proposalId === 'string') registeredIds.add(value.proposalId);
+        if (proposing && value && typeof value === 'object' && 'proposalId' in value && typeof value.proposalId === 'string') {
+          registeredIds.add(value.proposalId);
+          if ('proposalIds' in value && Array.isArray(value.proposalIds)) for (const id of value.proposalIds) if (typeof id === 'string') registeredIds.add(id);
+        }
         content = JSON.stringify(value);
         if (content.length > 150000) throw new Error('工具结果过长，请缩小查询范围。');
         progress.tools.push(call.name);

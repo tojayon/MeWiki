@@ -1,3 +1,4 @@
+import { readSavedAiSession } from './helpers/aiStorage.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
 import type { AiProvider, AiSettings } from '../src/ai/types.ts';
@@ -423,6 +424,7 @@ test('reviews native changes inside examples, renames a tab and safely restores 
   await expect.poll(() => page.evaluate(() => localStorage.getItem('mewiki:research-notebook'))).not.toContain('控制闭环通信事件');
   await expandAiProposalCards(ai);
   await ai.getByRole('button', { name: '撤回此修改', exact: true }).first().click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('mewiki:research-notebook'))).toContain('原来的通信事件说明。');
   const saved = JSON.parse((await page.evaluate(() => localStorage.getItem('mewiki:research-notebook')))!);
   expect(saved.notes.find((note: { id: string }) => note.id === 'fixture-definition').blocks[0]).toMatchObject({ id: 'tabs', tabs: [
     { id: 'event', title: '通信事件', blocks: [{ id: 'nested', text: '原来的通信事件说明。' }] }, { id: 'other', blocks: [{ id: 'unchanged' }] },
@@ -571,15 +573,16 @@ test('flushes streamed chat and the next input before refresh without saving an 
   await ai.getByRole('button', { name: '发送消息', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as LiveStreamWindow).mewikiLiveTest.opened)).toBe(true);
   await ai.getByLabel('任务要求', { exact: true }).fill('正在编辑的下一条追问');
-  const saved = await page.evaluate(async () => {
+  await page.evaluate(async () => {
     (window as LiveStreamWindow).mewikiLiveTest.push([
       { type: 'text', text: '刷新前刚收到的部分答复。' },
       { type: 'tool', update: { key: 'unfinished', name: 'propose_note', arguments: '{"operation":"append","noteId":"fixture-definition","content":"仅供预览的未完成修改' } },
     ]);
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     window.dispatchEvent(new PageTransitionEvent('pagehide'));
-    return JSON.parse(localStorage.getItem('mewiki:library:default:ai-session:v1')!);
   });
+  await expect.poll(() => readSavedAiSession(page).then(value => value?.output)).toBe('刷新前刚收到的部分答复。');
+  const saved = (await readSavedAiSession(page))!;
   expect(saved.output).toBe('刷新前刚收到的部分答复。');
   expect(saved.draft).toBe('正在编辑的下一条追问');
   expect(JSON.stringify(saved)).not.toContain('仅供预览的未完成修改');
@@ -593,29 +596,40 @@ test('flushes streamed chat and the next input before refresh without saving an 
   await expect(ai.getByRole('button', { name: '停止任务', exact: true })).toHaveCount(0);
 });
 
-test('renders a live draft before completion, pauses following and applies only the completed suggestion', async ({ page }, info) => {
+test('keeps live review off by default and toggles it during a streamed edit', async ({ page }, info) => {
   await controlledLiveStream(page);
   await setup(page);
   const ai = await openAi(page);
+  const follow = ai.getByRole('button', { name: '跟随 AI 修改', exact: true });
+  await expect(follow).toHaveAttribute('aria-pressed', 'false');
   await ai.getByLabel('任务要求', { exact: true }).fill('实时改写当前内容');
   await ai.getByRole('button', { name: '发送消息', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as LiveStreamWindow).mewikiLiveTest.opened)).toBe(true);
   const review = page.getByTestId('mewiki-ai-review');
+  const cannon = page.getByTestId('mewiki-ai-text-cannon');
+  await expect(follow).toHaveAttribute('aria-pressed', 'false');
+  await expect(review).toHaveCount(0);
+  await expect(cannon).toHaveCount(0);
   const first = '## 新标题\n\n**实时** 修改 $x^2$。';
   const more = '\n\n- 第一条\n- 第二条\n\n| 字段 | 结果 |\n| --- | --- |\n| 状态 | 就绪 |';
   const prefix = JSON.stringify({ operation: 'replace-text', noteId: 'fixture-definition', blockId: 'fixture-definition:text', content: '' }).slice(0, -2) + JSON.stringify(first).slice(1, -1);
   await page.evaluate(argumentsText => (window as LiveStreamWindow).mewikiLiveTest.push([{ type: 'tool', update: { key: 'live', name: 'propose_note', arguments: argumentsText } }]), prefix);
+  await expect(review).toHaveCount(0);
+  await follow.click();
+  await expect(follow).toHaveAttribute('aria-pressed', 'true');
   await expect(review.getByRole('heading', { name: '新标题', exact: true, level: 2 })).toBeVisible();
   await expect(review.locator('.katex')).toBeVisible();
   await expect(review.getByRole('button', { name: '应用建议', exact: true })).toBeDisabled();
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('**实时**');
-  await review.getByRole('button', { name: '返回编辑', exact: true }).click();
+  await follow.click();
+  await expect(follow).toHaveAttribute('aria-pressed', 'false');
   await expect(review).toHaveCount(0);
+  await expect(cannon).toHaveCount(0);
   const delta = JSON.stringify(more).slice(1, -1);
   await page.evaluate(argumentsText => (window as LiveStreamWindow).mewikiLiveTest.push([{ type: 'tool', update: { key: 'live', name: 'propose_note', arguments: argumentsText } }]), delta);
   await expect(review).toHaveCount(0);
   await expect(page.locator('.research-reading-rail')).toBeVisible();
-  await ai.getByRole('button', { name: '跟随 AI 修改', exact: true }).click();
+  await follow.click();
   await expect(review.getByRole('listitem')).toHaveCount(2);
   await expect(review.getByRole('table')).toBeVisible();
   const nextPrompt = ai.getByLabel('任务要求', { exact: true });
@@ -624,6 +638,8 @@ test('renders a live draft before completion, pauses following and applies only 
   const argumentsText = prefix + delta + '"}';
   await page.evaluate(args => (window as LiveStreamWindow).mewikiLiveTest.push([{ type: 'done', result: { message: { role: 'assistant', content: '', toolCalls: [{ id: 'finished-live', name: 'propose_note', arguments: args }] }, usage: { inputTokens: 1, outputTokens: 1 } } }], true), argumentsText);
   await expect(review.getByRole('button', { name: '应用建议', exact: true })).toBeEnabled();
+  await expect(follow).toHaveAttribute('aria-pressed', 'false');
+  await expect(cannon).toHaveCount(0);
   await expect(nextPrompt).toBeFocused();
   await expect(review.getByRole('table')).toBeVisible();
   await review.getByRole('button', { name: '查看源码差异', exact: true }).click();
@@ -647,6 +663,7 @@ test('streams a native change inside its tab and requires approval after complet
   await setup(page, true, 'zh-CN', tabbedFixture());
   const ai = await openAi(page);
   await ai.getByLabel('任务要求', { exact: true }).fill('修改控制闭环通信事件中的段落');
+  await ai.getByRole('button', { name: '跟随 AI 修改', exact: true }).click();
   await ai.getByRole('button', { name: '发送消息', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as LiveStreamWindow).mewikiLiveTest.opened)).toBe(true);
   const args = '{"action":"block-update","noteId":"fixture-definition","blockId":"nested","fields":{"text":"**实时闭环**说明';
@@ -675,6 +692,7 @@ test('stops an unfinished live draft from the mobile central toolbar without sav
   await page.setViewportSize({ width: 390, height: 680 });
   const ai = await openAi(page);
   await ai.getByLabel('任务要求', { exact: true }).fill('写一段补充');
+  await ai.getByRole('button', { name: '跟随 AI 修改', exact: true }).click();
   await ai.getByRole('button', { name: '发送消息', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as LiveStreamWindow).mewikiLiveTest.opened)).toBe(true);
   await page.evaluate(() => (window as LiveStreamWindow).mewikiLiveTest.push([{ type: 'tool', update: { key: 'live', name: 'propose_note', arguments: '{"operation":"append","noteId":"fixture-definition","content":"不能保存的半成品' } }]));
@@ -694,6 +712,7 @@ test('pauses on note navigation, resumes following there and clears a failed dra
   await setup(page);
   const ai = await openAi(page);
   await ai.getByLabel('任务要求', { exact: true }).fill('补充说明并保持导航');
+  await ai.getByRole('button', { name: '跟随 AI 修改', exact: true }).click();
   await ai.getByRole('button', { name: '发送消息', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as LiveStreamWindow).mewikiLiveTest.opened)).toBe(true);
   const push = (argumentsText: string) => page.evaluate(args => (window as LiveStreamWindow).mewikiLiveTest.push([{ type: 'tool', update: { key: 'live', name: 'propose_note', arguments: args } }]), argumentsText);
@@ -1325,7 +1344,7 @@ test('reads a scoped note, proposes edits, applies once and safely undoes them',
   expect(await page.evaluate(() => localStorage.getItem('mewiki:research-notebook'))).toContain('AI 审阅补充');
   await expandAiProposalCards(ai);
   await ai.getByRole('button', { name: '撤回此修改', exact: true }).click();
-  expect(await page.evaluate(() => localStorage.getItem('mewiki:research-notebook'))).not.toContain('AI 审阅补充');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('mewiki:research-notebook'))).not.toContain('AI 审阅补充');
   await ai.screenshot({ path: info.outputPath('ai-workspace-desktop.png') });
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await ai.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);

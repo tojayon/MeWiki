@@ -21,7 +21,7 @@ export function useAiAnchoredPopover(root: RefObject<HTMLElement | null>, active
     if (!workspace || !config) return;
     const host = workspace.closest<HTMLElement>('.mewiki-ai-floating-panel');
     const panel = workspace.querySelector<HTMLElement>(config.panel);
-    const trigger = workspace.querySelector<HTMLElement>(`${config.control} > :is(button, summary)`);
+    const trigger = panel?.closest(config.control)?.querySelector<HTMLElement>(':scope > :is(button, summary)');
     if (!host || !panel || !trigger) return;
     const previousStyle = panel.getAttribute('style');
     panel.dataset.aiPopover = active === 'memory' || active === 'skills' ? 'editor' : 'action';

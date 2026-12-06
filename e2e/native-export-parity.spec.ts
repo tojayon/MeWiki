@@ -420,6 +420,7 @@ test('exports the complete content showcase with readable diagrams, charts, form
     workflow.appearance = { backgroundColor: '#eef2fb', borderColor: '#5b7197', borderStyle: 'dashed', borderWidth: 1, borderHidden: false };
     workflow.steps[0].appearance = { backgroundColor: '#f6fbf7', borderHidden: true };
     workflow.steps[0].bounds = { top: 0.1, right: 0.2, bottom: 0.5, left: 0.1, regionHeight: 180 };
+    workflow.steps[0].text += '\n\n' + '补齐原始记录和可核对的材料。'.repeat(12) + '\n\n步骤正文结束。';
     localStorage.setItem('mewiki:research-notebook', JSON.stringify(state));
     localStorage.setItem('mewiki:plugins:v1', JSON.stringify({ 'org.mewiki.social-export': 'enabled' }));
     localStorage.setItem('mewiki:research-notebook-mode', 'read');
@@ -432,22 +433,81 @@ test('exports the complete content showcase with readable diagrams, charts, form
   await expect(output.locator('.research-diagram-preview img')).toHaveAttribute('src', /^data:image\/png;base64,/);
   await expect(output.locator('img.research-drawing-surface')).toHaveAttribute('src', /^data:image\/png;base64,/);
   await expect(output.locator('img.research-dataset-chart')).toHaveCount(3);
-  await expect(output.locator('.research-flow-print')).toContainText('研究材料复核');
-  await expect(output.locator('.research-flow-print')).toContainText('保存原始记录');
-  await expect(output.locator('.research-flow-print .research-callout-label').first()).toHaveText('1 整理材料');
-  await expect(output.locator('.research-flow-print')).toContainText('2A 补充来源 → 2 复核依据 · 补充完成');
-  await expect(output.locator('.research-flow-print .research-callout')).toHaveCount(3);
-  await expect(output.locator('.research-flow-print')).toHaveCSS('background-color', 'rgb(238, 242, 251)');
-  await expect(output.locator('.research-flow-print > .research-callout-border rect')).toHaveAttribute('stroke-dasharray', '5 3');
-  await expect(output.locator('.research-flow-print .research-callout').first()).toHaveCSS('background-color', 'rgb(246, 251, 247)');
-  await expect(output.locator('.research-flow-print .research-callout').first().locator('.research-callout-border')).toHaveCount(0);
-  await expect(output.locator('.research-flow-port, .research-flow-wires')).toHaveCount(0);
+  const flow = output.locator('.research-flow-block');
+  const cards = flow.locator('.research-flow-step > .research-callout');
+  await expect(flow.locator('.research-flow-toolbar')).toHaveText('研究材料复核');
+  await expect(cards.first()).toContainText('保存原始记录');
+  await expect(cards.first().locator('.research-callout-label')).toHaveText('1整理材料');
+  await expect(flow.locator('.research-flow-step').first()).toHaveAttribute('aria-label', '1 整理材料');
+  await expect(cards).toHaveCount(3);
+  const [left, upper, lower] = await cards.evaluateAll(elements => elements.map(element => {
+    const { x, y, right, bottom } = element.getBoundingClientRect();
+    return { x, y, right, bottom };
+  }));
+  expect(left.right).toBeLessThan(upper.x);
+  expect(upper.x).toBeCloseTo(lower.x, 0);
+  expect(upper.bottom).toBeLessThan(lower.y);
+  const lastLine = await cards.first().getByText('步骤正文结束。').boundingBox();
+  expect(lastLine!.y + lastLine!.height).toBeLessThan(left.bottom);
+  await expect(flow.locator('.research-flow-wire').first()).toBeVisible();
+  await expect(flow.locator('.research-flow-wire-arrow')).toHaveCount(await flow.locator('.research-flow-wire').count());
+  await expect(flow.locator('.research-flow-edge-label', { hasText: '补充完成' })).toBeVisible();
+  await expect(flow).toHaveCSS('background-color', 'rgb(238, 242, 251)');
+  await expect(flow.locator(':scope > .research-callout-border rect')).toHaveAttribute('stroke-dasharray', '5 3');
+  await expect(cards.first()).toHaveCSS('background-color', 'rgb(246, 251, 247)');
+  await expect(cards.first().locator('.research-callout-border')).toHaveCount(0);
+  await expect(flow.locator('.research-flow-port, .research-flow-divider')).toHaveCount(0);
   expect(await output.locator('.katex').count()).toBeGreaterThan(5);
   await expect(output.locator('.research-note-embed')).toContainText('同步引用');
   await expect(output.locator('.research-citation-block')).toContainText('虚构示例');
   await expect(output.locator('pre code')).toContainText('console.table');
   await expect(output.locator('a[href],script,iframe')).toHaveCount(0);
+  expect(request.document.text).toContain('2A 补充来源 → 2 复核依据 · 补充完成');
   expect(request.document.text).not.toContain('demo-001');
   await output.screenshot({ path: test.info().outputPath('native-showcase-parity.png'), fullPage: true });
+  await output.close();
+});
+
+test('keeps a nested workflow whole and locates it when it exceeds one page', async ({ page }) => {
+  await fixture(page);
+  await page.evaluate(() => {
+    const state = JSON.parse(localStorage.getItem('mewiki:research-notebook')!);
+    state.notes[0].blocks = [{
+      id: 'flow-tab', type: 'examples', title: '流程所在标签页', tabs: [{ id: 'active', title: '流程', blocks: [
+        { id: 'before-flow', type: 'paragraph', text: '流程前的说明。' },
+        { id: 'nested-flow', type: 'flow', title: '核对步骤', groupHeight: 580,
+          layout: [{ direction: 'columns', ratio: 0.4 }, { stepId: 'first' }, { stepId: 'second' }],
+          steps: [{ id: 'first', title: '准备', text: '收集材料。' }, { id: 'second', title: '核对', text: '确认记录。' }],
+          edges: [{ id: 'next', source: 'first', target: 'second', sourcePort: 'right', targetPort: 'left', label: '下一步' }] },
+      ] }],
+    }];
+    localStorage.setItem('mewiki:research-notebook', JSON.stringify(state));
+  });
+  await page.reload();
+  const exportPage = await launch(page);
+  await exportPage.getByText('精确尺寸（高级）', { exact: true }).click();
+  await exportPage.getByLabel('输出宽度', { exact: true }).fill('600');
+  await exportPage.getByLabel('输出高度', { exact: true }).fill('800');
+  await exportPage.getByLabel('正文字号', { exact: true }).fill('20');
+  await exportPage.getByRole('button', { name: '生成预览', exact: true }).click();
+  await expect(exportPage.getByRole('alert')).toContainText('流程块超出单页画幅', { timeout: 30000 });
+  await exportPage.getByRole('button', { name: '定位到第 1 项问题内容', exact: true }).click();
+  await expect(exportPage.locator('[data-publication-block="flow-tab"]')).toBeFocused();
+  await exportPage.getByRole('tab', { name: '样式预览', exact: true }).click();
+  await exportPage.getByRole('combobox', { name: '导出形式', exact: true }).selectOption('long');
+  const request = await generate(exportPage);
+  const output = await rendered(page, request);
+  await expect(output.locator('.publication-page')).toHaveCount(1);
+  const flow = output.locator('.research-flow-publication');
+  await expect(flow).toHaveCount(1);
+  const cards = flow.locator('.research-flow-step > .research-callout');
+  await expect(cards).toHaveCount(2);
+  const [left, right] = await cards.evaluateAll(elements => elements.map(element => {
+    const { x, right, top } = element.getBoundingClientRect();
+    return { x, right, top };
+  }));
+  expect(left.right).toBeLessThan(right.x);
+  expect(left.top).toBeCloseTo(right.top, 0);
+  await expect(flow.locator('.research-flow-edge-label')).toHaveText('下一步');
   await output.close();
 });

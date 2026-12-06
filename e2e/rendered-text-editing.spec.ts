@@ -4,7 +4,7 @@ import { createResearchNote } from "../src/domain/researchNotebook.ts";
 import { defaultCalloutAppearance } from "../src/domain/researchCallout.ts";
 import { expectEditorSource, pasteEditorMarkdown } from "./helpers/referenceEditor.ts";
 
-async function openNote(page: Page) {
+async function openNote(page: Page, tableSource = "| 名称 |\n| --- |\n| **表格重点** |") {
   const state = createNotebookFixture();
   state.terms = [{ id: "rich-term", name: "示例术语", englishName: "Example term", aliases: [], meaning: "用于编辑回归的虚构词条。" }];
   state.notes = [{ ...createResearchNote("直接排版编辑"), id: "rich-note", blocks: [
@@ -12,7 +12,7 @@ async function openNote(page: Page) {
     { id: "rich-paragraph", type: "paragraph", text: "开始 **重点内容**，*斜体文字*，~~删除文字~~ 和 `行内代码`。" },
     { id: "rich-list", type: "list", items: ["第一项 **重点**", "第二项内容"] },
     { id: "rich-quote", type: "markdown", kind: "quote", text: "> 引用 **重点**\n> 第二行" },
-    { id: "rich-table", type: "markdown", kind: "table", text: "| 名称 |\n| --- |\n| **表格重点** |" },
+    { id: "rich-table", type: "markdown", kind: "table", text: tableSource },
     { id: "rich-reference", type: "paragraph", text: "[旧名](mewiki-term:rich-term)" },
     { id: "rich-task", type: "markdown", kind: "taskList", text: "- [x] 完成事项" },
     { id: "rich-callout", type: "callout", title: "提示", text: "**提示重点**", appearance: { ...defaultCalloutAppearance } },
@@ -77,6 +77,54 @@ test("keeps formatting in table cells and saves heading edits without exposing M
   expect((await cell.boundingBox())!.height).toBe(before.height);
   await editor.press("Control+End"); await page.keyboard.insertText("更新"); await editor.press("Enter");
   await expect(cell.locator("strong")).toHaveText("表格重点更新");
+});
+
+test("swaps table rows, columns and cell contents by dragging and saves the result", async ({ page }) => {
+  await openNote(page, "| 名称 | 值 |\n| :--- | ---: |\n| **甲** | $x_i$ |\n| 乙 | [示例术语](mewiki-term:rich-term) |\n| 丙 | 3 |");
+  const block = page.locator('[data-block-id="rich-table"]');
+  const rows = block.getByRole("row");
+  const table = block.getByRole("table");
+  const toggle = block.getByRole("button", { name: "交换表格行、列或单元格", exact: true });
+  await table.hover();
+  await toggle.click({ timeout: 5000 });
+  const grip = (row: number, col: number, name: string) => rows.nth(row).locator("th, td").nth(col).getByRole("button", { name, exact: true });
+  await grip(1, 0, "交换行").dragTo(rows.nth(3).getByRole("cell").last());
+  await expect(rows.nth(1).getByRole("cell")).toHaveText(["丙", "3"]);
+  await expect(rows.nth(2).getByRole("cell")).toHaveText(["乙", "示例术语"]);
+  await expect(rows.nth(3).locator("strong")).toHaveText("甲");
+  await grip(0, 0, "交换列").dragTo(rows.nth(2).getByRole("cell").last());
+  await expect(rows.nth(0).getByRole("columnheader")).toHaveText(["值", "名称"]);
+  await expect(rows.nth(0).getByRole("columnheader").first()).toHaveCSS("text-align", "right");
+  await grip(2, 0, "交换单元格内容").dragTo(rows.nth(3).getByRole("cell").first());
+  await expect(rows.nth(2).locator("annotation")).toHaveText("x_i");
+  await expect(rows.nth(3).locator('[data-reference-href="mewiki-term:rich-term"]')).toHaveText("示例术语");
+  await grip(1, 0, "交换行").dragTo(rows.first().getByRole("columnheader").first());
+  await expect(rows.first().getByRole("columnheader").first()).toHaveText("值");
+  await expect(block.locator("[data-table-swap-highlight]")).toHaveCount(0);
+
+  await grip(1, 0, "交换单元格内容").press("Enter");
+  await expect(rows.nth(1).getByRole("cell").first()).toHaveAttribute("data-table-swap-highlight", "from");
+  await grip(1, 0, "交换单元格内容").press("Escape");
+  await expect(block.locator("[data-table-swap-highlight]")).toHaveCount(0);
+  await grip(1, 0, "交换单元格内容").press("Enter");
+  await grip(1, 1, "交换单元格内容").press("Enter");
+  await expect(rows.nth(1).getByRole("cell")).toHaveText(["丙", "3"]);
+  await block.locator(".research-table-editor").press("Control+z");
+  await expect(rows.nth(1).getByRole("cell")).toHaveText(["3", "丙"]);
+
+  await block.locator(".research-table-editor").press("Control+z");
+  await expect(rows.nth(2).locator('[data-reference-href="mewiki-term:rich-term"]')).toBeVisible();
+  await block.locator(".research-table-editor").press("Control+Shift+z");
+  await expect(rows.nth(3).locator('[data-reference-href="mewiki-term:rich-term"]')).toBeVisible();
+  await toggle.click();
+  await rows.nth(3).locator("strong").click();
+  const editor = block.locator('.research-table-cell-editor [contenteditable="true"]');
+  await expect(editor).toBeFocused();
+  await editor.press("Escape");
+  await page.reload();
+  await expect(rows.nth(3).locator('[data-reference-href="mewiki-term:rich-term"]')).toBeVisible();
+  await expect(rows.nth(3).locator("strong")).toHaveText("甲");
+  await expect(block.getByRole("button", { name: "交换单元格内容", exact: true })).toHaveCount(0);
 });
 
 test("attaches a rendered heading selection to AI without its automatic number or Markdown punctuation", async ({ page }) => {
@@ -157,4 +205,23 @@ test("continues paragraphs and lists with editable new lines and preserves bold 
   await taskEditor.press("Control+End"); await taskEditor.press("Enter"); await page.keyboard.insertText("新事项");
   await expect(taskEditor.locator("li input")).toHaveCount(2); await expect(taskEditor.locator("li input").last()).not.toBeChecked();
   await taskEditor.press("Escape"); await expect(task.locator("li")).toHaveCount(2);
+});
+
+test("opens Markdown source directly from structured blocks", async ({ page }) => {
+  await openNote(page);
+  for (const [id, label, selector, before, after] of [
+    ["rich-table", "编辑表格源码", "td", "表格重点", "源码更新"],
+    ["rich-quote", "编辑 Markdown 源码", "blockquote", "第二行", "引用更新"],
+    ["rich-task", "编辑 Markdown 源码", "li", "完成事项", "任务更新"],
+  ]) {
+    const block = page.locator(`[data-block-id="${id}"]`);
+    await block.hover();
+    await block.getByRole("button", { name: label, exact: true }).click({ timeout: 4000 });
+    const source = block.locator("textarea");
+    await expect(source).toBeFocused();
+    await source.fill((await source.inputValue()).replace(before, after));
+    await block.getByRole("button", { name: id === "rich-table" ? "返回表格" : "返回排版编辑", exact: true }).click();
+    await expect(block.locator(selector).first()).toContainText(after);
+    await page.getByLabel("笔记标题", { exact: true }).click();
+  }
 });

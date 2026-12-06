@@ -17,12 +17,15 @@
   --mewiki-ui-hover: #e9edf3;
   --mewiki-ui-selected: #f0f3f7;
   --mewiki-ui-brand-navy: #01357c;
+  --mewiki-ui-on-brand-navy: #ffffff;
   --mewiki-ui-accent: var(--mewiki-ui-brand-navy);
   --mewiki-ui-accent-hover: #012557;
   --mewiki-ui-on-accent: #ffffff;
   --mewiki-ui-focus: #0076aa;
   --mewiki-ui-info: #005d86;
   --mewiki-ui-info-soft: #d9f2fd;
+  --mewiki-ui-text-selection: #e8f2ff;
+  --mewiki-ui-text-selection-border: var(--mewiki-ui-brand-navy);
   --mewiki-ui-category-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6' fill='%23787878'%3E%3Ccircle cx='1.5' cy='1.5' r='.32'/%3E%3Ccircle cx='4.5' cy='4.5' r='.32'/%3E%3C/svg%3E");
   --mewiki-ui-success: #36540c;
   --mewiki-ui-success-soft: #edf8dd;
@@ -106,6 +109,8 @@
   --mewiki-ui-focus: #4cc3f7;
   --mewiki-ui-info: #80d4f9;
   --mewiki-ui-info-soft: #002a3d;
+  --mewiki-ui-text-selection: #143450;
+  --mewiki-ui-text-selection-border: #5697d5;
   --mewiki-ui-category-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6' fill='%238c97a8'%3E%3Ccircle cx='1.5' cy='1.5' r='.32'/%3E%3Ccircle cx='4.5' cy='4.5' r='.32'/%3E%3C/svg%3E");
   --mewiki-ui-success: #86d21f;
   --mewiki-ui-success-soft: #223408;

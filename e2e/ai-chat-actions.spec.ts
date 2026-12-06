@@ -1,9 +1,9 @@
+import { readSavedAiSession, failAiStorageWrites } from './helpers/aiStorage.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
 import { dictionaryReferenceMarkdown } from '../src/domain/researchTerms.ts';
 import { setAiReferenceScope } from './helpers/ai.ts';
 
-const sessionKey = 'mewiki:library:default:ai-session:v1';
 const provider = { id: 'actions', name: '操作测试', baseUrl: 'http://127.0.0.1:9999/v1', protocol: 'openai-chat', model: 'actions-model', hasApiKey: false };
 const done = (content: string) => JSON.stringify({ type: 'done', result: { message: { role: 'assistant', content }, usage: { inputTokens: 9, outputTokens: 3 } } }) + '\n';
 async function setup(page: Page, english = false, source = '这个句子需要稍微润色。其他内容保持原样。') {
@@ -139,7 +139,7 @@ test('cancels message editing and retains its draft when saving a branch fails',
   await user.getByRole('button', { name: '编辑消息', exact: true }).click(); await user.getByLabel('编辑消息内容', { exact: true }).fill('尚未提交的改写');
   await user.getByRole('button', { name: '取消编辑', exact: true }).click(); await expect(user).toContainText('已有问题'); await expect(input).toHaveValue('继续追问的草稿');
   await user.getByRole('button', { name: '编辑消息', exact: true }).click(); await user.getByLabel('编辑消息内容', { exact: true }).fill('保存失败仍保留');
-  await page.evaluate(() => { const original = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key.endsWith(':ai-conversations:v1')) throw new Error('denied'); original.call(this, key, value); }; });
+  await failAiStorageWrites(page, 'switch');
   await user.getByRole('button', { name: '重新发送', exact: true }).click(); await expect(ai.getByRole('alert')).toContainText('保存');
   await expect(user.getByLabel('编辑消息内容', { exact: true })).toHaveValue('保存失败仍保留'); await expect(ai.getByText('原回复', { exact: true })).toBeVisible(); expect(count).toBe(1);
 });
@@ -181,7 +181,7 @@ test('retries a partial network failure after reload without duplicating the que
   expect(requests[1].messages.at(-1)?.content).toBe('帮我检查措辞');
   expect(requests[1].messages).toEqual(requests[0].messages);
   expect(requests[1].messages.some(message => message.content.includes('部分回复仍要保留'))).toBe(false);
-  const stored = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), sessionKey);
+  const stored = await readSavedAiSession(page);
   expect(stored.usageHistory).toHaveLength(1);
 });
 
@@ -269,7 +269,7 @@ test('offers the selection action again after attaching, dismissing and a cancel
   await expect(ai.getByRole('group', { name: '选中文字', exact: true })).toContainText('另一段保留的文字。');
 });
 
-test('keeps selected context to two compact gray lines and unifies object and library references', async ({ page }, info) => {
+test('keeps selected context to two compact blue lines and unifies object and library references', async ({ page }, info) => {
   const ai = await setup(page);
   const title = '一份需要在狭窄面板中省略显示但仍能打开来源的很长笔记名称'.repeat(3);
   const text = '第一行是选中的原文。\n第二行继续保留。\n这段选区只做摘要显示，实际发送保留完整文字。'.repeat(8);
@@ -280,6 +280,7 @@ test('keeps selected context to two compact gray lines and unifies object and li
     localStorage.setItem('mewiki:research-notebook', JSON.stringify(state));
   }, { title, text });
   await page.reload();
+  await expect(ai.getByRole('textbox', { name: '任务要求', exact: true })).toBeEditable();
   const tag = ai.locator('.mewiki-ai-reference-tag');
   const normalStyle = await tag.evaluate(element => { const css = getComputedStyle(element); return { background: css.backgroundColor, radius: css.borderRadius }; });
   await setAiReferenceScope(ai, 'library');
@@ -300,7 +301,9 @@ test('keeps selected context to two compact gray lines and unifies object and li
     await expect(name).toHaveAttribute('title', title); await expect(excerpt).toHaveAttribute('title', text);
     for (const line of [name, excerpt]) { await expect(line).toHaveCSS('white-space', 'nowrap'); await expect(line).toHaveCSS('text-overflow', 'ellipsis'); }
     const box = (await quote.boundingBox())!; expect(box.height).toBeLessThanOrEqual(46);
-    expect(await quote.evaluate(element => getComputedStyle(element).backgroundColor)).not.toMatch(/rgba\(0, 0, 0, 0\)|rgb\(255, 255, 255\)/);
+    await expect(quote).toHaveCSS('background-color', 'rgb(232, 242, 255)');
+    await expect(quote).toHaveCSS('border-top-color', 'rgb(1, 53, 124)');
+    await expect(quote).toHaveCSS('border-top-left-radius', '0px');
     expect(await excerpt.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath(`ai-context-lines-${width}.png`) });
   }
@@ -394,7 +397,7 @@ for (const [kind, source] of [
   await expect(trigger).toBeVisible(); await trigger.click();
   await expect(ai).toBeVisible();
   await expect(ai.getByRole('group', { name: '选中文字', exact: true })).toContainText('的说明需要进一步修改。');
-  await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null')?.selection?.blocks[0]?.ranges, sessionKey)).toEqual([
+  await expect.poll(() => readSavedAiSession(page).then(value => value?.selection?.blocks[0]?.ranges)).toEqual([
     { field: 'text', start: portion === 'whole' ? 0 : source.indexOf('的说明'), end: editedSource.length },
   ]);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mewiki:research-notebook')!).notes.find((note: { id: string }) => note.id === 'fixture-definition').blocks[0].text)).toBe(editedSource);
@@ -417,7 +420,7 @@ test('attaches words after a reference-style link using its original label', asy
   const trigger = page.getByRole('button', { name: '用 AI 处理选中文字', exact: true });
   await expect(trigger).toBeVisible(); await trigger.click();
   await expect(ai.getByRole('group', { name: '选中文字', exact: true })).toContainText('的说明需要进一步修改。');
-  await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null')?.selection?.blocks[0]?.ranges, sessionKey)).toEqual([
+  await expect.poll(() => readSavedAiSession(page).then(value => value?.selection?.blocks[0]?.ranges)).toEqual([
     { field: 'text', start: source.indexOf('的说明'), end: source.indexOf('\n\n') },
   ]);
 });
@@ -489,11 +492,11 @@ test('retains complete suggestions and reuses them when retrying a partially fai
   });
   await ai.getByLabel('任务要求', { exact: true }).fill('生成一篇新笔记'); await ai.getByRole('button', { name: '发送消息', exact: true }).click();
   await expect(ai.getByRole('alert')).toContainText('中断'); await expect(ai.locator('.mewiki-ai-proposal')).toHaveCount(1);
-  const firstId = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).proposals[0].id, sessionKey);
+  const firstId = await readSavedAiSession(page).then(value => value?.proposals[0].id);
   await ai.getByRole('button', { name: '重试任务', exact: true }).click();
   await expect(ai.getByText('建议保留一份，请审阅', { exact: true })).toBeVisible();
   await expect(ai.locator('.mewiki-ai-proposal')).toHaveCount(1); expect(reused).toMatchObject({ proposalId: firstId, reused: true });
-  const stored = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), sessionKey);
+  const stored = await readSavedAiSession(page);
   expect(stored.usageHistory).toHaveLength(2); expect(stored.history.filter((message: { role: string }) => message.role === 'user')).toHaveLength(1);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('mewiki:research-notebook')!).notes.some((note: { title: string }) => note.title === '只保留一份的新笔记'))).toBe(false);
 });
@@ -503,7 +506,7 @@ test('selects a nested tab and a split note by their real stable sources while e
   await page.getByRole('tab', { name: '第二页', exact: true }).click();
   await selectText(page, '[data-block-id="tab-text-b"] .research-read-text p'); await page.keyboard.press('Alt+Enter');
   await expect(ai.getByRole('group', { name: '选中文字', exact: true })).toContainText('第二页选中的原文。');
-  await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null')?.selection?.blocks[0].id, sessionKey)).toBe('tab-text-b');
+  await expect.poll(() => readSavedAiSession(page).then(value => value?.selection?.blocks[0].id)).toBe('tab-text-b');
   await page.screenshot({ path: info.outputPath('ai-selection-tab-desktop.png') });
   await ai.getByRole('button', { name: '移除选中文字', exact: true }).click();
   await selectText(page, '[data-note-embed="embedded-source"] .research-read-text p');
@@ -512,7 +515,7 @@ test('selects a nested tab and a split note by their real stable sources while e
   const peer = page.locator('[data-reading-note-id="fixture-summary"]'); await expect(peer).toBeVisible();
   await selectText(page, '[data-reading-note-id="fixture-summary"] [data-block-id="fixture-summary:text"] .research-read-text p'); await page.keyboard.press('Alt+Enter');
   await expect(ai.getByRole('group', { name: '选中文字', exact: true })).toContainText('结果摘要');
-  await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null')?.selection?.noteId, sessionKey)).toBe('fixture-summary');
+  await expect.poll(() => readSavedAiSession(page).then(value => value?.selection?.noteId)).toBe('fixture-summary');
   await expect(page.locator('[data-reading-note-id="fixture-definition"]')).toBeVisible();
 });
 

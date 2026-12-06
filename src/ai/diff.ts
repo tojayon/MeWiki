@@ -84,9 +84,37 @@ function tokenDiff(before: string[], after: string[], budget: DiffBudget): Token
   return runs;
 }
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const graphemeTokens = (value: string) => Array.from(graphemes.segment(value), item => item.segment);
+
+/** Compose two independent edits in the coordinate space of their common original. */
+export function mergeIndependentAiText(original: string, approved: string, pending: string): string | undefined {
+  const base = graphemeTokens(original);
+  const edits = (value: string) => {
+    const spans: { start: number; end: number; text: string }[] = [];
+    let offset = 0, span: typeof spans[number] | undefined;
+    for (const run of tokenDiff(base, graphemeTokens(value), { cells: 500000 })) {
+      if (run.kind === 'context') { offset += run.tokens.length; span = undefined; continue; }
+      if (!span) { span = { start: offset, end: offset, text: '' }; spans.push(span); }
+      if (run.kind === 'remove') { offset += run.tokens.length; span.end = offset; }
+      else span.text += run.tokens.join('');
+    }
+    return spans;
+  };
+  const first = edits(approved), second = edits(pending);
+  const combined = [...first.map(span => ({ ...span, side: 0 })), ...second.map(span => ({ ...span, side: 1 }))]
+    .sort((a, b) => a.start - b.start);
+  let offset = 0, text = '';
+  for (const [index, span] of combined.entries()) {
+    const previous = combined[index - 1];
+    if (previous && span.side !== previous.side && span.start <= previous.end) return;
+    text += base.slice(offset, span.start).join('') + span.text;
+    offset = span.end;
+  }
+  return text + base.slice(offset).join('');
+}
+
 function inlineParts(before: string, after: string, budget: DiffBudget): [AiDiffPart[], AiDiffPart[]] {
-  const tokens = (value: string) => Array.from(graphemes.segment(value), item => item.segment);
-  const runs = tokenDiff(tokens(before), tokens(after), budget);
+  const runs = tokenDiff(graphemeTokens(before), graphemeTokens(after), budget);
   const parts = (side: 'remove' | 'add') => runs.filter(run => run.kind === 'context' || run.kind === side).map(run => ({ text: run.tokens.join(''), changed: run.kind !== 'context' }));
   return [parts('remove'), parts('add')];
 }

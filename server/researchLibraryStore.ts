@@ -9,6 +9,9 @@ import {
   stat,
 } from "node:fs/promises";
 import path from "node:path";
+import { createHash } from "node:crypto";
+import { diskAiConversations } from "./aiConversationDisk.ts";
+import type { AiSession } from "../src/ai/session.ts";
 import type { ResearchNotebookState } from "../src/domain/researchNotebook.ts";
 import type {
   LibraryCatalog,
@@ -226,6 +229,25 @@ export class ResearchLibraryStore {
   }
   private async configured(id = "default"): Promise<string | null> {
     return this.profile(await this.settings(), id).directory;
+  }
+  aiConversations(libraryId: string, operation: string, input: Record<string, unknown>) {
+    return this.mutate(async () => {
+      const directory = await this.configured(libraryId);
+      return diskAiConversations(this.aiConversationDirectory(libraryId, directory), libraryId, operation, input, atomicWrite);
+    });
+  }
+  private aiConversationDirectory(libraryId: string, directory: string | null) {
+    const key = createHash("sha256").update(libraryId).digest("hex");
+    const root = directory ? path.join(directory, ".mewiki", "ai-conversations-v1") : this.settingsFile + ".ai-conversations-v1";
+    return path.join(root, key);
+  }
+  archiveExternalAiReview(libraryId: string, directory: string, revision: string, session: AiSession) {
+    return this.mutate(async () => {
+      const bound = await this.binding(directory, libraryId);
+      if ((await this.file(bound)).revision !== revision)
+        throw new ResearchLibraryError("资料库已更新，请重新读取目标并提交建议。", 409);
+      await diskAiConversations(this.aiConversationDirectory(libraryId, bound), libraryId, "archive", { session }, atomicWrite);
+    });
   }
   catalog(): Promise<LibraryCatalog> {
     return this.serial(async () => {

@@ -766,3 +766,37 @@ test("drags either endpoint onto a different port while preserving the connectio
   await expect(flow.getByRole("button", { name: "更换连线终点" })).toHaveCount(0);
   expect(await edges()).toEqual([{ ...initialEdges[0], source: "b", target: "c", targetPort: "left" }, initialEdges[1]]);
 });
+
+test("shrinks the group past the proportional minimum of a short row", async ({ page }) => {
+  const note = { ...createResearchNote("紧凑流程验收"), blocks: [{
+    id: "compact-flow", type: "flow", title: "紧凑流程", groupHeight: 720,
+    steps: ["a", "b", "c", "d"].map(id => ({ id, title: id, text: "一行正文" })),
+    layout: [{ direction: "rows", ratio: 0.15 }, { stepId: "a" },
+      { direction: "rows", ratio: 0.18 }, { stepId: "b" },
+      { direction: "rows", ratio: 0.22 }, { stepId: "c" }, { stepId: "d" }],
+    edges: [],
+  }] };
+  await page.addInitScript(state => {
+    if (!localStorage.getItem("mewiki:research-notebook")) {
+      localStorage.setItem("mewiki:research-notebook", JSON.stringify(state));
+    }
+  }, { ...createNotebookFixture(), notes: [note], view: "notes" as const, activeNoteId: note.id });
+  await page.goto("/");
+  await enableNotebookEditing(page.getByTestId("research-notebook"));
+  const group = page.getByRole("group", { name: "流程组" });
+  const resize = group.getByRole("separator", { name: "调整流程组高度" });
+  await resize.scrollIntoViewIfNeeded();
+  const box = (await resize.boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 310, { steps: 12 });
+  await page.mouse.up();
+  await expect(resize).toHaveAttribute("aria-valuenow", "432");
+  const regions = group.locator(".research-flow-region");
+  for (const region of await regions.all()) {
+    expect((await region.boundingBox())!.height).toBeCloseTo(108, 0);
+  }
+  await page.reload();
+  await expect.poll(async () => (await group.boundingBox())?.height).toBeCloseTo(432, 0);
+});

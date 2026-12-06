@@ -20,7 +20,7 @@ export async function waitForPublicationSurface(root: HTMLElement, signal: Abort
     const mediaLoading = [...root.querySelectorAll('audio,video')].some(element => (element as HTMLMediaElement).readyState === 0 && !(element as HTMLMediaElement).error);
     const imagesLoading = [...root.querySelectorAll('img')].some(image => !image.complete);
     const next = `${root.innerHTML.length}:${root.scrollHeight}:${root.querySelectorAll('canvas').length}`;
-    stable = !loading && !mediaLoading && !imagesLoading && next === fingerprint ? stable + 1 : 0;
+    stable = !loading && !mediaLoading && !imagesLoading && document.fonts.status === 'loaded' && next === fingerprint ? stable + 1 : 0;
     fingerprint = next;
     if (stable >= 3) {
       await document.fonts.ready;
@@ -101,7 +101,7 @@ export async function capturePublicationSurface(root: HTMLElement, signal: Abort
     signal.throwIfAborted();
     if (source.nodeType === Node.TEXT_NODE) return [source.textContent ?? ''];
     if (!(source instanceof Element)) return [];
-    if (source.matches('script,style,link,iframe,object,embed,math,.katex-mathml,.research-pdf-text,.mewiki-external-card > details,[hidden],input[type="file"]')) return [];
+    if (source.matches('script,style,link,iframe,object,embed,math,.katex-mathml,.research-pdf-text,.research-flow-accessible-links,.mewiki-external-card > details,[hidden],input[type="file"]')) return [];
     const computed = getComputedStyle(source);
     if (computed.display === 'none' || computed.visibility === 'hidden' || computed.display !== 'contents' && !source.getClientRects().length) return [];
     let tag = source.tagName.toLowerCase();

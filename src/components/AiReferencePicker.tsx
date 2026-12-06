@@ -12,10 +12,10 @@ export interface AiReferencePickerProps {
   onOpenChange: (open: boolean) => void;
   onSelect: (item: AiReferenceItem) => void;
   current?: AiReferenceItem;
-  libraryScope: boolean;
-  selectionLocked: boolean;
-  onPinCurrent: () => void;
-  onLibraryScopeChange: (enabled: boolean) => void;
+  libraryScope?: boolean;
+  selectionLocked?: boolean;
+  onPinCurrent?: () => void;
+  onLibraryScopeChange?: (enabled: boolean) => void;
   initialQuery?: string;
   disabled?: boolean;
 }
@@ -50,7 +50,7 @@ export default function AiReferencePicker({ state, open, onOpenChange, onSelect,
     if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) onOpenChange(false);
   }}>
     <button ref={trigger} type="button" data-ui="icon-action" aria-label={t('添加对象引用')} title={t('添加对象引用')} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled} onClick={() => onOpenChange(!open)}><AtSign size={15} aria-hidden="true" /></button>
-    {open && <AiReferenceOptions key={initialQuery} state={state} id={id} initialQuery={initialQuery} disabled={disabled} onSelect={choose} onClose={close} current={current} libraryScope={libraryScope} selectionLocked={selectionLocked} onPinCurrent={() => { close(); onPinCurrent(); }} onLibraryScopeChange={enabled => { close(); onLibraryScopeChange(enabled); }} />}
+    {open && <AiReferenceOptions key={initialQuery} state={state} id={id} initialQuery={initialQuery} disabled={disabled} onSelect={choose} onClose={close} current={current} libraryScope={libraryScope} selectionLocked={selectionLocked} onPinCurrent={onPinCurrent && (() => { close(); onPinCurrent(); })} onLibraryScopeChange={onLibraryScopeChange && (enabled => { close(); onLibraryScopeChange(enabled); })} />}
   </div>;
 }
 
@@ -65,8 +65,8 @@ function AiReferenceOptions({ state, id, initialQuery, disabled, onSelect, onClo
   const matches = (words: string[]) => !needle || words.some(word => word.toLocaleLowerCase().includes(needle));
   const currentLabels = { note: t('当前笔记'), symbol: t('当前符号'), term: t('当前术语'), map: t('当前地图'), module: t('当前页面'), block: t('内容块') };
   const results = [
-    ...(current && matches([t('当前页面'), currentLabels[current.kind], 'current page', '当前页面', '当前笔记', '当前符号', '当前术语', '当前地图']) ? [{ key: 'current', label: currentLabels[current.kind], detail: current.label, icon: icons[current.kind], blocked: selectionLocked, choose: onPinCurrent }] : []),
-    ...(matches([t('整库检索'), '整库检索', '当前资料库', '资料库', '整个资料库', 'library', 'search library']) ? [{ key: 'library', label: t('整库检索'), detail: selectionLocked ? t('选区任务仅处理引用区域') : t('当前资料库，不含使用手册'), icon: LibraryBig, blocked: selectionLocked, choose: () => onLibraryScopeChange(!libraryScope) }] : []),
+    ...(current && onPinCurrent && matches([t('当前页面'), currentLabels[current.kind], 'current page', '当前页面', '当前笔记', '当前符号', '当前术语', '当前地图']) ? [{ key: 'current', label: currentLabels[current.kind], detail: current.label, icon: icons[current.kind], blocked: selectionLocked, choose: onPinCurrent }] : []),
+    ...(onLibraryScopeChange && matches([t('整库检索'), '整库检索', '当前资料库', '资料库', '整个资料库', 'library', 'search library']) ? [{ key: 'library', label: t('整库检索'), detail: selectionLocked ? t('选区任务仅处理引用区域') : t('当前资料库，不含使用手册'), icon: LibraryBig, blocked: selectionLocked, choose: () => onLibraryScopeChange(!libraryScope) }] : []),
     ...searchAiReferences(state, query).map(item => ({ key: JSON.stringify([item.kind, item.id]), label: item.label, detail: item.kind === 'module' ? `${t('功能模块')} · ${item.detail}` : item.detail, icon: icons[item.kind], blocked: false, choose: () => onSelect(item) })),
   ], listId = `${id}-list`;
   const activeIndex = Math.min(active, Math.max(0, results.length - 1));
