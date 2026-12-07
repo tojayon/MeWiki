@@ -186,9 +186,9 @@ import {
   type ResearchOutlineHeading,
 } from "../domain/researchOutline.ts";
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
-import ResearchReadingPane, {
-  type ReadingContentTarget,
-} from "./ResearchReadingPane.tsx";
+import { resolveResearchNoteAtom, type ResearchNoteAtomAddress } from '../domain/researchNoteAtoms.ts';
+import ResearchReadingPane from './ResearchReadingPane.tsx';
+import { readingTargetElement, whenReadingTargetIsReady, type ReadingContentTarget } from './researchReadingTarget.ts';
 import ResearchReadingConnections from "./ResearchReadingConnections.tsx";
 import { useNarrowResearchNoteHeader, useResearchNoteTitleLayout } from "./useResearchNoteHeader.ts";
 import {
@@ -232,7 +232,7 @@ function revealPaneInRail(rail: HTMLDivElement | null, id: string) {
   if (rect.left < bounds.left) rail.scrollLeft += rect.left - bounds.left;
   else if (rect.right > bounds.right) rail.scrollLeft += rect.right - bounds.right;
 }
-type ContentTarget = FormulaAddress & { headingId?: string };
+type ContentTarget = FormulaAddress & { headingId?: string; atom?: ResearchNoteAtomAddress };
 
 function loadReadOnlyMode() {
   try {
@@ -737,8 +737,10 @@ export default function ResearchNotebook({
     targetId: string,
     blockId?: string,
     sourceElement?: HTMLElement,
+    atom?: ResearchNoteAtomAddress,
   ) => {
-    if (!latestState.current.notes.some((note) => note.id === targetId)) return;
+    const targetNote = latestState.current.notes.find(note => note.id === targetId);
+    if (!targetNote || atom && !resolveResearchNoteAtom(targetNote.blocks, atom)) return;
     const sourceBlock = sourceElement?.closest<HTMLElement>("[data-block-id]");
     const linkIndex =
       sourceBlock && sourceElement
@@ -757,14 +759,15 @@ export default function ResearchNotebook({
       crypto.randomUUID(),
       blockId,
       reference,
+      atom,
     );
     revealReadingPane.current = next.activeId;
     setReading(next);
     if (blockId && next.activeId) {
       if (next.activeId === "primary")
-        openContent({ noteId: targetId, blockId });
-      else setReadingTarget({ paneId: next.activeId, target: { blockId } });
-    }
+        openContent({ noteId: targetId, blockId }, undefined, false, atom);
+      else setReadingTarget({ paneId: next.activeId, target: { blockId, atom } });
+    } else setReadingTarget(null);
   };
   const closeReading = (id: string) => {
     const next = closeReadingPane(synchronizedReading, id);
@@ -894,30 +897,15 @@ export default function ResearchNotebook({
       !state.open
     )
       return;
-    const blockElement = [
-      ...(pageRef.current?.querySelectorAll<HTMLElement>("[data-block-id]") ??
-        []),
-    ].find((item) => item.dataset.blockId === contentTarget.formulaId);
-    const element = contentTarget.headingId
-      ? [
-          ...(blockElement?.querySelectorAll<HTMLElement>(
-            "[data-outline-id]",
-          ) ?? []),
-        ].find((item) => item.dataset.outlineId === contentTarget.headingId)
-      : blockElement;
-    if (
-      !element ||
-      !element.getClientRects().length ||
-      element.closest("[inert]")
-    )
-      return;
+    const container = pageRef.current;
+    if (!container) return;
     let cancelled = false;
-    const locate = () => {
+    const locate = (element: HTMLElement) => {
       if (cancelled || !element.isConnected) return;
       locatedContentRef.current = contentTarget;
       element.focus({ preventScroll: true });
       element.scrollIntoView({ block: "center", inline: "nearest" });
-      if (contentTarget.headingId) {
+      if (contentTarget.headingId || contentTarget.atom) {
         for (const animation of pageRef.current?.getAnimations({
           subtree: true,
         }) ?? [])
@@ -933,17 +921,23 @@ export default function ResearchNotebook({
         highlight.id = "research-heading-location";
       }
     };
-    const animations =
-      pageRef.current
-        ?.querySelector(".research-note-content-frame")
-        ?.getAnimations() ?? [];
-    if (animations.length)
-      void Promise.allSettled(
-        animations.map((animation) => animation.finished),
-      ).then(locate);
-    else locate();
+    const locateWhenRendered = () => {
+      const blockElement = container.querySelector<HTMLElement>(
+        `[data-block-id="${CSS.escape(contentTarget.formulaId)}"]`,
+      ) ?? undefined;
+      const element = readingTargetElement(blockElement, contentTarget);
+      if (!element?.getClientRects().length || element.closest("[inert]")) return false;
+      const animations = container.querySelector(".research-note-content-frame")?.getAnimations() ?? [];
+      if (animations.length)
+        void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => locate(element));
+      else locate(element);
+      return true;
+    };
+    const stopWaiting = contentTarget.atom ? whenReadingTargetIsReady(container, locateWhenRendered) : undefined;
+    if (!contentTarget.atom) locateWhenRendered();
     return () => {
       cancelled = true;
+      stopWaiting?.();
     };
   }, [
     contentTarget,
@@ -982,13 +976,15 @@ export default function ResearchNotebook({
       ?.focus({ preventScroll: true });
   }, [note?.blocks, drawers.given, drawers.conclusion]);
 
-  const openContent = (ref: TheoryReference, headingId?: string, keepFilters = false) => {
+  const openContent = (ref: TheoryReference, headingId?: string, keepFilters = false, atom?: ResearchNoteAtomAddress) => {
     const targetNote = state.notes.find((note) => note.id === ref.noteId);
     const location =
       targetNote && ref.blockId
         ? findResearchBlock(targetNote.blocks, ref.blockId)
         : undefined;
     if (!targetNote || (ref.blockId && !location)) return;
+    const atomTarget = atom && resolveResearchNoteAtom(targetNote.blocks, atom);
+    if (atom && !atomTarget) return;
     if (isMeWikiManualNote(targetNote)) {
       setManualOpen(true);
       browseSidebar("manual");
@@ -999,14 +995,16 @@ export default function ResearchNotebook({
             noteId: ref.noteId,
             formulaId: ref.blockId,
             ...(headingId ? { headingId } : {}),
+            ...(atom ? { atom } : {}),
           }
         : null,
     );
-    if (location?.path.length)
+    const path = atomTarget?.path ?? location?.path ?? [];
+    if (path.length)
       setExampleTabs((current) => ({
         ...current,
         ...Object.fromEntries(
-          location.path.map((owner) => [owner.exampleBlockId, owner.tabId]),
+          path.map((owner) => [owner.exampleBlockId, owner.tabId]),
         ),
       }));
     const section = location?.path.length
@@ -2203,7 +2201,7 @@ export default function ResearchNotebook({
     if (activeReadingPane?.id === pane.id) revealPaneInRail(readingRail.current, pane.id);
     else revealReadingPane.current = pane.id;
     activateReadingPane(pane.id);
-    if (pane.blockId) setReadingTarget({ paneId: pane.id, target: { blockId: pane.blockId } });
+    if (pane.blockId) setReadingTarget({ paneId: pane.id, target: { blockId: pane.blockId, atom: pane.atom } });
   };
   const closeWorkspaceTab = (id: string) => {
     const index = openedWorkspacePages.findIndex(item => workspacePageKey(item) === id);
@@ -2280,7 +2278,7 @@ export default function ResearchNotebook({
     panelHidden={!aiOpen} settingsOpen={!!settingsSection} onTaskStatusChange={setAiTaskStatus}
     selectionRequest={aiSelectionRequest}
     onSelectionConsumed={id => setAiSelectionRequest(current => current?.id === id ? undefined : current)}
-    onOpenNote={(id, blockId, source) => { if (state.view === 'notes' || state.view === 'foundations') openLinkedNote('primary', id, blockId, source); else openContent({ noteId: id, ...(blockId ? { blockId } : {}) }); }}
+    onOpenNote={(id, blockId, source, atom) => { if (state.view === 'notes' || state.view === 'foundations') openLinkedNote('primary', id, blockId, source, atom); else openContent({ noteId: id, ...(blockId ? { blockId } : {}) }, undefined, false, atom); }}
     onOpenReference={reference => {
       if (reference.kind === 'note') { openContent({ noteId: reference.id }); return; }
       if (reference.kind === 'module') {
@@ -2528,8 +2526,8 @@ export default function ResearchNotebook({
                             terms: state.terms ?? [],
                             state,
                             sourceNoteId: note.id,
-                            openNote: (id, blockId, source) =>
-                              openLinkedNote("primary", id, blockId, source),
+                            openNote: (id, blockId, source, atom) =>
+                              openLinkedNote("primary", id, blockId, source, atom),
                           }}
                         >
                           <section
@@ -2966,8 +2964,8 @@ export default function ResearchNotebook({
                                   detachReadingPane(current, pane.id),
                                 )
                               }
-                              onOpenNote={(id, blockId, source) =>
-                                openLinkedNote(pane.id, id, blockId, source)
+                              onOpenNote={(id, blockId, source, atom) =>
+                                openLinkedNote(pane.id, id, blockId, source, atom)
                               }
                               onContentRef={(element) => {
                                 if (element)

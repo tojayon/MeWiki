@@ -158,7 +158,7 @@ AI 请求经过本机服务，发送到你选择的模型服务；该服务会�
 
 希望直接在线使用，可打开 **[wiki.mecore.cc](https://wiki.mecore.cc)**；以下步骤安装本仓库的本地版，无需 MeAccount 账户。
 
-Windows x64 支持 Tauri 桌面安装包。从源码生成安装包，见[桌面构建说明](docs/DEVELOPMENT.md#构建-windows-桌面安装包)。安装操作和旧资料迁移见[快速开始手册](docs/wiki/01-getting-started.md#windows-桌面版)。
+Windows x64 的安装包发行后，可从 [GitHub Releases](https://github.com/tojayon/MeWiki/releases) 下载安装包和 SHA-256 校验文件。安装、校验和旧资料迁移见[快速开始手册](docs/wiki/01-getting-started.md#windows-桌面版)。从源码打包见[桌面构建说明](docs/DEVELOPMENT.md#构建-windows-桌面安装包)。
 
 ### 从源码运行
 

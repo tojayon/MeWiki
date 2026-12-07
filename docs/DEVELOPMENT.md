@@ -136,13 +136,20 @@ AI 原位置逐项审阅：`AiInlineSuggestion` 在块／标签／属性附近�
 
 在 Windows x64 上准备 Node.js、Rust 的 `x86_64-pc-windows-msvc` 工具链，以及带 Windows SDK 的 Visual Studio C++ 构建工具。执行 `npm ci` 和 `npm run desktop:build`。Tauri 生成按当前用户安装的 NSIS `.exe`，默认位于 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`。可通过 `CARGO_TARGET_DIR` 指定产物目录。
 
-向社区仓库 `main` 推送 `package.json` 的版本变更后，GitHub Actions 的 **Windows installer** 会自动生成同版本的 Windows x64 安装包。可用 `npm version 0.1.1 --no-git-tag-version` 同步修改 `package.json` 和 `package-lock.json`。工作流比较整次推送前后的 `version`，仅改依赖或其他字段时跳过打包。可在运行详情的 **Artifacts** 下载 `MeWiki-<版本>-windows-x64`，解压得到 `MeWiki_<版本>_x64-setup.exe`。正式发行时可将验收后的安装包附到 GitHub Releases。
-
 `scripts/prepare-desktop.mjs` 构建前端和独立启动入口，从锁文件准备运行依赖，并核验随包 Node.js 的完整性。`server/localServicePlugins.ts` 是源码版与桌面服务的共同 API 入口。桌面窗口待服务确认监听后才打开，弹出的同源觅维窗口共享 WebView2 环境和独立会话。没有向网页开放 Tauri 命令，外部网页交给系统浏览器。图文导出仍由本机 Edge 执行。
 
 Windows 应用窗口、任务栏、快捷方式及安装器使用 `src-tauri/mewiki.ico`。它由 `npm run brand:generate` 从圆角矩形图标生成，覆盖常用 Windows 缩放尺寸。托盘入口接入时也使用同一图标资源。
 
 桌面验收使用虚构资料和独立目录。启动安装后的 `mewiki.exe --port 5290 --data-dir <绝对路径>` 可同时隔离服务、资料设置和窗口缓存。验收覆盖目录授权、笔记保存与恢复、PDF 与媒体、图文导出及下载、AI 服务和嵌入协议。安装器升级或卸载后核对用户指定的资料库。公开分发前按[发行检查清单](open-source/RELEASE_CHECKLIST.md)审阅二进制许可证与签名。
+
+### 在 GitHub 构建与发布 Windows 安装包
+
+1. 用 `npm version 0.1.1 --no-git-tag-version`（将示例换成目标版本）同步修改 `package.json` 和 `package-lock.json`。推送到社区仓库 `main` 后，**Windows Release** 比较整次推送前后的版本号，版本变化时自动构建预发布草稿。
+2. 首次为当前版本出包或需要重新打包时，在 **Actions → Windows Release → Run workflow** 选择 `main`，填写与 `package.json` 一致的 `version`（省略 `v`），按需选择 `prerelease`。修复后用 **Run workflow** 发起新运行，才能选用更新后的提交。
+3. 在运行详情的 **Artifacts** 下载 `MeWiki-<版本>-windows-x64`，或从运行摘要打开 Release 草稿。两处都提供 `MeWiki_<版本>_x64-setup.exe` 与 `SHA256.txt`。工作流复验校验值，将 `v<版本>` 标签绑定到构建提交，并生成发行说明。
+4. 核对校验值、发行说明与签名状态，试装并检查升级和卸载后的资料保留情况，再在草稿页点击 **Publish release**。用户可在 [GitHub Releases](https://github.com/tojayon/MeWiki/releases) 下载已公开的附件。
+
+同版本已有 Release（含草稿），或同名标签指向其他提交时，创建草稿会报错。上传中断时，可以从同次运行的 **Artifacts** 下载附件，补齐原草稿。GitHub 在创建标签或草稿时报告权限错误时，检查仓库或组织的 Actions 权限和标签规则。
 
 ## 品牌标志与应用图标
 

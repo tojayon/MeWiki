@@ -5,7 +5,8 @@ import { useLocale } from "../i18n/react.ts";
 import { dictionaryReferenceBindings, dictionaryReferenceId, formatTermReference, termReferenceMarkdown, termReferenceSelection } from "../domain/researchTerms.ts";
 import { resolveSymbolEntry } from "../domain/researchDictionary.ts";
 import { joinFormulaTex } from "../domain/formulaLatex.ts";
-import { researchNoteLinkId, researchNoteLinkMarkdown } from "../domain/researchNoteLinks.ts";
+import { parseResearchNoteLink, researchNoteLinkMarkdown } from "../domain/researchNoteLinks.ts";
+import { listResearchNoteAtoms, researchNoteAtomKey, researchNoteAtomLabels } from '../domain/researchNoteAtoms.ts';
 import { flattenResearchBlocks } from "../domain/researchBlockTree.ts";
 import { editedResearchSymbolReference, referenceAssetPattern, researchReferenceTokens, validatedInlineMathSource, type ResearchReferenceKind } from "../domain/researchReferenceEditor.ts";
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
@@ -36,12 +37,16 @@ export default function ResearchReferencePopover({ reference, target, onApply, o
   const context = useContext(ResearchNoteLinkContext), ref = useRef<HTMLDivElement>(null), triggerRef = useRef(target);
   const kind = reference.kind, inline = "inline" in reference ? reference.inline : undefined;
   const href = "href" in reference ? reference.href : "", originalLabel = "label" in reference ? reference.label : "";
-  const originalId = inline?.entryId ?? (kind === "note" ? researchNoteLinkId(href) ?? "" : kind === "file" ? referenceAssetPattern.exec(href)?.[1] ?? "" : dictionaryReferenceId(href) ?? "");
+  const originalLink = kind === 'note' ? parseResearchNoteLink(href) : null;
+  const originalId = inline?.entryId ?? (kind === "note" ? originalLink?.noteId ?? "" : kind === "file" ? referenceAssetPattern.exec(href)?.[1] ?? "" : dictionaryReferenceId(href) ?? "");
   const originalPage = referenceAssetPattern.exec(href)?.[2] ?? "";
   const [selected, setSelected] = useState(originalId), [form, setForm] = useState(() => JSON.stringify(termReferenceSelection(href)));
   const [bindings, setBindings] = useState(() => inline?.bindings ?? dictionaryReferenceBindings(href));
   const [page, setPage] = useState(originalPage);
+  const [atomKey, setAtomKey] = useState(originalLink?.atom ? researchNoteAtomKey(originalLink.atom) : '');
   const term = context?.terms.find(item => item.id === selected), symbol = context?.symbols.find(item => item.id === selected), note = context?.notes.find(item => item.id === selected);
+  const atoms = kind === 'note' && note ? listResearchNoteAtoms(note.blocks) : [];
+  const atom = atoms.find(item => researchNoteAtomKey(item) === atomKey);
   const files = useMemo(() => {
     const result = new Map<string, ResearchChoice>();
     if (kind !== "file") return result;
@@ -57,7 +62,7 @@ export default function ResearchReferencePopover({ reference, target, onApply, o
     if (!result.has(originalId)) result.set(originalId, { id: originalId, label: originalLabel, searchText: originalLabel });
     return result;
   }, [context?.notes, kind, originalId, originalLabel, locale]);
-  const choices = kind === "term" ? (context?.terms ?? []).map(researchTermChoice) : kind === "symbol" ? (context?.symbols ?? []).map(researchSymbolChoice) : kind === "note" ? (context?.notes ?? []).filter(item => item.id !== context?.sourceNoteId).map(item => researchNoteChoice(item)) : [...files.values()];
+  const choices = kind === "term" ? (context?.terms ?? []).map(researchTermChoice) : kind === "symbol" ? (context?.symbols ?? []).map(researchSymbolChoice) : kind === "note" ? (context?.notes ?? []).map(item => researchNoteChoice(item)) : [...files.values()];
   const formats = term ? termReferenceFormOptions(term) : [];
   const selectedForm = formats.find(item => JSON.stringify(item.selection) === form)?.selection ?? { form: "name" as const };
   const symbolTex = symbol && resolveSymbolEntry(symbol, { ...Object.fromEntries(symbol.slots.map(slot => [slot.key, slot.defaultValue])), ...bindings }).tex;
@@ -71,12 +76,12 @@ export default function ResearchReferencePopover({ reference, target, onApply, o
   }
   const selectedHref = kind === "file" ? `webbench-asset:${selected}${page ? `#page=${page}` : ""}` : href;
   const validPage = !page || /^[1-9]\d*$/.test(page) && Number.isSafeInteger(Number(page));
-  const canApply = kind === "term" ? !!term : kind === "symbol" ? !!symbol && (!inline || inlineSource !== null) : kind === "note" ? !!note : !!selected && validPage;
+  const canApply = kind === "term" ? !!term : kind === "symbol" ? !!symbol && (!inline || inlineSource !== null) : kind === "note" ? !!note && (!atomKey || !!atom) : !!selected && validPage;
   const apply = () => {
     if (!canApply) return;
     if (kind === "term" && term) onApply(termReferenceMarkdown(term, selectedForm));
     else if (kind === "symbol" && symbol) onApply(inlineSource ?? editedResearchSymbolReference(symbol, bindings));
-    else if (kind === "note" && note) onApply(researchNoteLinkMarkdown(note));
+    else if (kind === "note" && note) onApply(researchNoteLinkMarkdown(note, atom));
     else {
       let label = selected === originalId ? originalLabel : files.get(selected)?.label ?? originalLabel;
       if (selected !== originalId || page !== originalPage) {
@@ -95,7 +100,7 @@ export default function ResearchReferencePopover({ reference, target, onApply, o
     onPointerDown={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
     <header><strong>{t("编辑引用")}</strong><button type="button" data-ui="icon-action" aria-label={t("关闭引用编辑")} onClick={() => onCancel(true)}><X size={15} /></button></header>
     <div className="research-reference-popover-body">
-      <label className="research-reference-field"><span>{t("引用来源")}</span><ResearchSelectionField label={t("更换引用来源")} choices={choices} value={selected} storageKey={`mewiki:reference-${kind}-folds`} onChange={id => { if (id !== selected) setBindings({}); setSelected(id); }} /></label>
+      <label className="research-reference-field"><span>{t("引用来源")}</span><ResearchSelectionField label={t("更换引用来源")} choices={choices} value={selected} storageKey={`mewiki:reference-${kind}-folds`} onChange={id => { if (id !== selected) { setBindings({}); setAtomKey(''); } setSelected(id); }} /></label>
       {kind === "term" && term && <>
         <p className="research-reference-description"><ResearchMathText text={term.meaning} /></p>
         {term.atoms?.map(atom => <p className="research-reference-atom-description" key={atom.id}><strong>{atom.text}</strong>{atom.meaning}</p>)}
@@ -111,11 +116,17 @@ export default function ResearchReferencePopover({ reference, target, onApply, o
         {inline && !inlineSource && <p role="status">{t("LaTeX 无法显示，请检查命令、括号和角标。")}</p>}
         {symbolTex && onConvert && <button type="button" className="research-reference-source-action" onClick={() => onConvert(symbolTex)}>{t("转为行内公式")}</button>}
       </>}
-      {kind === "note" && note && <p className="research-reference-description">{note.title}</p>}
+      {kind === 'note' && note && (atoms.length > 0 || atomKey) && <label className="research-reference-field"><span>{t('引用内容')}</span>
+        <select value={atomKey} onChange={event => setAtomKey(event.target.value)}>
+          <option value="">{t('引用整篇笔记')}</option>
+          {atomKey && !atom && <option value={atomKey} disabled>{t('引用内容已移除')}</option>}
+          {atoms.map(item => <option key={researchNoteAtomKey(item)} value={researchNoteAtomKey(item)}>{[...item.parentTitles, item.title, t(researchNoteAtomLabels[item.kind])].join(' · ')}</option>)}
+        </select>
+      </label>}
       {kind === "file" && <><label className="research-reference-field"><span>{t("PDF 页码（可选）")}</span><input aria-label={t("PDF 页码（可选）")} type="number" min="1" step="1" value={page} aria-invalid={!validPage || undefined} onChange={event => setPage(event.target.value)} /></label><FileSource href={selectedHref} /></>}
       {kind !== "file" && !canApply && !(inline && symbol) && <p role="status">{t("引用来源已移除")}</p>}
       {(kind === "term" && term || kind === "symbol" && symbol) && <button type="button" className="research-reference-source-action" onClick={() => { onCancel(); window.dispatchEvent(new CustomEvent("research-dictionary-open", { detail: { kind, id: selected } })); }}><BookOpen size={14} />{t("打开词典词条")}</button>}
-      {kind === "note" && note && <button type="button" className="research-reference-source-action" onClick={() => { onCancel(); context?.openNote(note.id); }}><ExternalLink size={14} />{t("打开引用来源")}</button>}
+      {kind === "note" && note && <button type="button" className="research-reference-source-action" disabled={!canApply} onClick={() => { onCancel(); context?.openNote(note.id, atom?.blockId, target, atom); }}><ExternalLink size={14} />{t("打开引用来源")}</button>}
     </div>
     <footer>{onDelete && <button type="button" className="research-reference-remove" onClick={onDelete}><Trash2 size={14} />{t("删除此引用")}</button>}<span /><button type="button" onClick={() => onCancel(true)}>{t("取消")}</button><button type="button" className="is-primary" disabled={!canApply} onClick={apply}>{t("应用引用修改")}</button></footer>
   </div>;

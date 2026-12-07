@@ -1,12 +1,14 @@
 import { useLocale } from "../i18n/react.ts";
 import { t } from "../i18n/locale.ts";
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ContextType, type ReactNode } from "react";
 import ResearchRichBlock from "./ResearchRichBlock.tsx";
 import { isResearchRichBlock } from "../domain/researchRichContent.ts";
 import { FileText, Unlink, X } from "lucide-react";
 import type { ResearchNote, ResearchNotebookBlock, ResearchNotebookState } from "../domain/researchNotebook.ts";
 import { buildResearchOutline } from "../domain/researchOutline.ts";
 import { findResearchBlock } from "../domain/researchBlockTree.ts";
+import { resolveResearchNoteAtom } from '../domain/researchNoteAtoms.ts';
+import { readingTargetElement, whenReadingTargetIsReady, type ReadingContentTarget } from './researchReadingTarget.ts';
 import type { ResearchReadingPane as ReadingPane } from "../state/researchReadingPanes.ts";
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
 import ResearchTextBlock from "./ResearchTextBlock.tsx";
@@ -19,34 +21,38 @@ import ResearchMediaBlock from "./ResearchMediaBlock.tsx";
 import ResearchBookmarkBlock from "./ResearchBookmarkBlock.tsx";
 import { ResearchNoteEmbedContent } from './ResearchReadOnlyContent.tsx';
 
-export interface ReadingContentTarget { blockId: string; headingId?: string }
 export default function ResearchReadingPane({ pane, note, state, active, target, onActivate, onClose, onDetach, onOpenNote, onContentRef }: {
   pane: ReadingPane; note: ResearchNote; state: ResearchNotebookState; active: boolean;
   target?: ReadingContentTarget;
   onActivate: () => void; onClose: () => void; onDetach: () => void;
-  onOpenNote: (id: string, blockId?: string, source?: HTMLElement) => void;
+  onOpenNote: NonNullable<ContextType<typeof ResearchNoteLinkContext>>['openNote'];
   onContentRef: (element: HTMLDivElement | null) => void;
 }) {
   useLocale();
   const content = useRef<HTMLDivElement>(null);
-  const effectiveTarget = useMemo(() => target ?? (pane.blockId ? { blockId: pane.blockId } : undefined), [target, pane.blockId]);
+  const effectiveTarget = useMemo(() => target ?? (pane.blockId ? { blockId: pane.blockId, atom: pane.atom } : undefined), [target, pane.blockId, pane.atom]);
   const [tabs, setTabs] = useState<{ target: ReadingContentTarget | undefined; selected: Record<string, string> }>({ target: undefined, selected: {} });
   if (effectiveTarget !== tabs.target) {
-    const location = effectiveTarget && findResearchBlock(note.blocks, effectiveTarget.blockId);
+    const location = effectiveTarget && (effectiveTarget.atom ? resolveResearchNoteAtom(note.blocks, effectiveTarget.atom) : findResearchBlock(note.blocks, effectiveTarget.blockId));
     setTabs({ target: effectiveTarget, selected: { ...tabs.selected, ...Object.fromEntries((location?.path ?? []).map(owner => [owner.exampleBlockId, owner.tabId])) } });
   }
   const outline = useMemo(() => buildResearchOutline(note.blocks), [note.blocks]);
   useLayoutEffect(() => {
-    if (!effectiveTarget) return;
-    const block = [...(content.current?.querySelectorAll<HTMLElement>("[data-block-id]") ?? [])].find(element => element.dataset.blockId === effectiveTarget.blockId);
-    const element = effectiveTarget.headingId ? [...(block?.querySelectorAll<HTMLElement>("[data-outline-id]") ?? [])].find(element => element.dataset.outlineId === effectiveTarget.headingId) : block;
-    if (!element) return;
-    element.scrollIntoView({ block: "center", inline: "nearest" });
-    // A restored location must not steal focus from the saved active pane.
-    if (target) element.focus({ preventScroll: true });
-    const animation = element.animate([{ backgroundColor: "var(--mewiki-ui-info-soft)" }, { backgroundColor: "var(--mewiki-ui-info-soft)", offset: 0.8 }, { backgroundColor: "transparent" }], { duration: 1500 });
-    return () => animation.cancel();
-  }, [effectiveTarget, note.id, target]);
+    const container = content.current;
+    if (!container || !effectiveTarget || effectiveTarget.atom && !resolveResearchNoteAtom(note.blocks, effectiveTarget.atom)) return;
+    let animation: Animation | undefined;
+    const stopWaiting = whenReadingTargetIsReady(container, () => {
+      const block = container.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(effectiveTarget.blockId)}"]`) ?? undefined;
+      const element = readingTargetElement(block, effectiveTarget);
+      if (!element?.getClientRects().length) return false;
+      element.scrollIntoView({ block: "center", inline: "nearest" });
+      // A restored location must not steal focus from the saved active pane.
+      if (target) element.focus({ preventScroll: true });
+      animation = element.animate([{ backgroundColor: "var(--mewiki-ui-info-soft)" }, { backgroundColor: "var(--mewiki-ui-info-soft)", offset: 0.8 }, { backgroundColor: "transparent" }], { duration: 1500 });
+      return true;
+    });
+    return () => { stopWaiting?.(); animation?.cancel(); };
+  }, [effectiveTarget, note.id, note.blocks, target]);
   const render = (block: ResearchNotebookBlock): ReactNode => <section key={block.id} className={`research-note-block is-${block.type}`} data-block-id={block.id} tabIndex={-1}>
     {(block.type === "paragraph" || block.type === "markdown" || block.type === "heading") && <ResearchTextBlock readOnly label={t("分屏笔记正文")} value={block.type === "heading" ? `${"#".repeat(block.level)} ${block.text}` : block.text} headings={outline.filter(heading => heading.blockId === block.id)} onChange={() => {}} />}
     {block.type === "list" && <ul className="research-note-read-list">{block.items.map((item, index) => <li key={index}><ResearchMathText text={item} /></li>)}</ul>}

@@ -158,7 +158,7 @@ All screenshots use general examples and fictional data. AI demonstrations use p
 
 To use the hosted service, open **[wiki.mecore.cc](https://wiki.mecore.cc)**. The steps below install this repository's local version, which needs no MeAccount account.
 
-Windows x64 supports a Tauri desktop installer. See the [desktop build instructions](docs/DEVELOPMENT.md#构建-windows-桌面安装包) to build it from source and the [quick-start manual](docs/wiki/01-getting-started.md#windows-桌面版) for installation and migration.
+Once a Windows x64 installer is published, download it and its SHA-256 checksum file from [GitHub Releases](https://github.com/tojayon/MeWiki/releases). See the [quick-start manual](docs/wiki/01-getting-started.md#windows-桌面版) for verification, installation, and migration, or the [desktop build instructions](docs/DEVELOPMENT.md#构建-windows-桌面安装包) to build from source.
 
 ### Run from source
 

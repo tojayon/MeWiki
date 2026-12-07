@@ -162,10 +162,12 @@ test('uses classified note and symbol tables for inline insertion with visible-r
   await editor.press('ArrowDown');
   const keyboardTarget = picker.locator('[data-keyboard-target]');
   await expect(keyboardTarget).toHaveCount(1);
+  await expect(keyboardTarget).toHaveAccessibleName('编辑笔记');
   await expect(keyboardTarget).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   expect(await keyboardTarget.evaluate(node => getComputedStyle(node, '::before').content)).toBe('""');
   await editor.press('Enter');
-  await expectEditorSource(editor, /#research-note\/source/);
+  await picker.getByRole('searchbox', { name: '搜索笔记内容', exact: true }).press('Enter');
+  await expectEditorSource(editor, /#research-note\/owner/);
   await editor.fill('$');
   const symbols = page.getByRole('dialog', { name: '插入词典符号', exact: true });
   await expect(symbols.locator('.research-note-tree')).toBeVisible();

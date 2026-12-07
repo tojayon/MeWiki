@@ -1,16 +1,26 @@
-name: Windows installer
+name: Windows Release
 
 on:
   push:
     branches: [main]
     paths: [package.json]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version in package.json (without a v prefix)
+        required: true
+        type: string
+      prerelease:
+        description: Mark the draft as a pre-release
+        default: true
+        type: boolean
 
 permissions:
   contents: read
 
 jobs:
   detect-version:
-    if: github.repository == 'tojayon/MeWiki' && github.event.before != '0000000000000000000000000000000000000000'
+    if: github.repository == 'tojayon/MeWiki' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -20,27 +30,41 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Compare product versions
+      - name: Compare or validate the product version
         id: compare
         shell: bash
         env:
           BEFORE: ${{ github.event.before }}
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
-          git cat-file -e "$BEFORE^{commit}" || git fetch --no-tags origin "$BEFORE"
+          if [[ "$GITHUB_EVENT_NAME" == 'push' ]]; then
+            if [[ "$BEFORE" == '0000000000000000000000000000000000000000' ]]; then
+              echo 'Use Run workflow to build the initial version.'
+              exit 0
+            fi
+            git cat-file -e "$BEFORE^{commit}" || git fetch --no-tags origin "$BEFORE"
+          fi
           node --input-type=module <<'NODE'
           import { execFileSync } from 'node:child_process';
           import { appendFileSync, readFileSync } from 'node:fs';
 
-          const previous = JSON.parse(execFileSync('git', ['show', `${process.env.BEFORE}:package.json`], { encoding: 'utf8' })).version;
+          const { BEFORE, GITHUB_EVENT_NAME, GITHUB_OUTPUT, REQUESTED_VERSION } = process.env;
           const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
           if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(version)) {
             throw new Error('package.json must contain a valid product version.');
           }
-          if (version !== previous) {
-            appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);
-          } else {
-            console.log(`Product version remains ${version}. Skipping the installer build.`);
+
+          if (GITHUB_EVENT_NAME === 'push') {
+            const previous = JSON.parse(execFileSync('git', ['show', `${BEFORE}:package.json`], { encoding: 'utf8' })).version;
+            if (version === previous) {
+              console.log(`Product version remains ${version}. Skipping the installer build.`);
+              process.exit(0);
+            }
+          } else if (REQUESTED_VERSION !== version) {
+            throw new Error(`Requested version must match package.json (${version}).`);
           }
+
+          appendFileSync(GITHUB_OUTPUT, `version=${version}\n`);
           NODE
 
   build-windows:
@@ -48,6 +72,8 @@ jobs:
     if: needs.detect-version.outputs.version != ''
     runs-on: windows-2025
     timeout-minutes: 45
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -58,11 +84,80 @@ jobs:
           cache: npm
       - run: rustup target add x86_64-pc-windows-msvc
       - run: npm ci --no-audit --no-fund
+      - run: npm run lint
       - run: npm run desktop:build
-      - name: Upload the Windows x64 installer
+      - run: npm test -- --maxWorkers=4
+      - name: Collect the installer and SHA-256
+        env:
+          VERSION: ${{ needs.detect-version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $filename = "MeWiki_${env:VERSION}_x64-setup.exe"
+          $installer = Join-Path $env:CARGO_TARGET_DIR "x86_64-pc-windows-msvc/release/bundle/nsis/$filename"
+          $assets = New-Item -ItemType Directory -Path release-assets
+          Copy-Item -LiteralPath $installer -Destination $assets.FullName
+          $hash = (Get-FileHash -LiteralPath (Join-Path $assets.FullName $filename) -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath (Join-Path $assets.FullName 'SHA256.txt') -Value "$hash *$filename`n" -Encoding ascii -NoNewline
+      - name: Upload the installer and checksum for review
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: MeWiki-${{ needs.detect-version.outputs.version }}-windows-x64
-          path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/MeWiki_${{ needs.detect-version.outputs.version }}_x64-setup.exe
+          path: release-assets/
           if-no-files-found: error
           compression-level: 0
+          overwrite: true
+
+  draft-release:
+    needs: [detect-version, build-windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: windows-release-draft-${{ needs.detect-version.outputs.version }}
+      cancel-in-progress: false
+    steps:
+      - name: Download the installer and checksum
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: MeWiki-${{ needs.detect-version.outputs.version }}-windows-x64
+          path: release-assets/
+      - name: Verify the installer and create a Release draft
+        shell: bash
+        working-directory: release-assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.detect-version.outputs.version }}
+          PRERELEASE: ${{ github.event_name == 'push' || inputs.prerelease }}
+        run: |
+          tag="v${VERSION}"
+          installer="MeWiki_${VERSION}_x64-setup.exe"
+          test -s "$installer"
+          sha256sum --binary -- "$installer" | cmp - SHA256.txt
+
+          repository="repos/$GITHUB_REPOSITORY"
+          releases=$(gh api --paginate "$repository/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq -- "$tag" <<< "$releases"; then
+            echo "A Release or draft for $tag already exists." >&2
+            exit 1
+          fi
+
+          tag_ref="refs/tags/$tag"
+          existing_ref=$(gh api "$repository/git/matching-refs/tags/$tag" --jq ".[] | select(.ref == \"$tag_ref\") | .ref")
+          if [[ -z "$existing_ref" ]]; then
+            gh api --method POST "$repository/git/refs" -f "ref=$tag_ref" -f "sha=$GITHUB_SHA" --silent
+          else
+            tag_sha=$(gh api "$repository/commits/$tag_ref" --jq .sha)
+            if [[ "$tag_sha" != "$GITHUB_SHA" ]]; then
+              echo "Tag $tag points to $tag_sha instead of $GITHUB_SHA." >&2
+              exit 1
+            fi
+          fi
+
+          options=(--draft --verify-tag --generate-notes --title "MeWiki $tag")
+          if [[ "$PRERELEASE" == 'true' ]]; then
+            options+=(--prerelease)
+          fi
+          notes=$(printf 'Unsigned Windows x64 installer. Verify with `SHA256.txt` before installing.\n\nSource commit: `%s`.' "$GITHUB_SHA")
+          release_url=$(gh release create "$tag" "$installer" SHA256.txt --repo "$GITHUB_REPOSITORY" "${options[@]}" --notes "$notes")
+          printf '### [%s Release draft](%s)\n\nReview the installer and notes, then publish manually.\n' "$tag" "$release_url" >> "$GITHUB_STEP_SUMMARY"

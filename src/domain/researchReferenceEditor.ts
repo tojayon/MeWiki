@@ -4,7 +4,8 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import katex from "katex";
 import { dictionaryReferenceKind, dictionaryReferenceUrl, formatTermReference, resolveDictionaryReference, termReferenceSelection } from "./researchTerms.ts";
-import { researchNoteLinkId } from "./researchNoteLinks.ts";
+import { parseResearchNoteLink, researchNoteLinkId } from "./researchNoteLinks.ts";
+import { resolveResearchNoteAtom } from './researchNoteAtoms.ts';
 import { resolveSymbolEntry, type ResearchSymbolEntry } from "./researchDictionary.ts";
 import { createReferenceDocument } from "./researchRichText.ts";
 import type { ResearchNotebookState } from "./researchNotebook.ts";
@@ -109,7 +110,7 @@ export function cleanResearchMarkdownReferences(source: string, state: Pick<Rese
       let text = "";
       if (node.type !== "definition") {
         const reference = resolveDictionaryReference(href, state.symbols, state.terms);
-        const noteId = researchNoteLinkId(href);
+        const noteLink = parseResearchNoteLink(href);
         const label = markdownLabel(node);
         if (reference.kind === "symbol" && reference.entry && "notation" in reference.entry) {
           const entry = reference.entry;
@@ -121,7 +122,8 @@ export function cleanResearchMarkdownReferences(source: string, state: Pick<Rese
           // The saved label escapes backslashes for the link wrapper.
           text = clipboardInlineMath(label.replace(/\\([\\[\]])/g, "$1"), inTable);
         } else {
-          const noteTitle = noteId ? state.notes.find(note => note.id === noteId)?.title : undefined;
+          const note = noteLink && state.notes.find(note => note.id === noteLink.noteId);
+          const noteTitle = noteLink?.atom ? note && resolveResearchNoteAtom(note.blocks, noteLink.atom)?.title : note && note.title;
           text = escapeResearchMarkdownLabel(noteTitle || (privateUrl.test(label) ? "" : label));
         }
       }

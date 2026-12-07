@@ -1,7 +1,7 @@
 import { useLocale } from "../i18n/react.ts";
 import { t } from "../i18n/locale.ts";
 import { useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
-import { Atom, CheckSquare2, FileText, Square } from 'lucide-react';
+import { Atom, CheckSquare2, ChevronRight, FileText, Square } from 'lucide-react';
 import { resolveSymbolEntry } from '../domain/researchDictionary.ts';
 import { getNoteReviewStatus, noteReviewStates } from '../domain/researchNoteOrganization.ts';
 import { buildResearchTagTree, type ResearchTagBranch, type ResearchTaggedItem } from '../domain/researchTags.ts';
@@ -25,8 +25,8 @@ export interface ResearchChoiceListHandle {
   move: (key: string, focus?: boolean) => void;
   pick: () => void;
 }
-function ChoiceOption({ choice, selected, keyboardTarget, navigation, multiple, disabled, onActive, onSelect }: {
-  choice: ResearchChoice; selected: boolean; keyboardTarget: string; navigation: boolean; multiple: boolean; disabled: boolean;
+function ChoiceOption({ choice, selected, keyboardTarget, navigation, multiple, disabled, drillDown, onActive, onSelect }: {
+  choice: ResearchChoice; selected: boolean; keyboardTarget: string; navigation: boolean; multiple: boolean; disabled: boolean; drillDown?: boolean;
   onActive: (id: string) => void; onSelect: (choice: ResearchChoice) => void;
 }) {
   useLocale();
@@ -39,14 +39,15 @@ function ChoiceOption({ choice, selected, keyboardTarget, navigation, multiple, 
     aria-selected={navigation ? undefined : selected} disabled={disabled}
     onFocus={() => onActive(id)} onClick={() => onSelect(choice)}>
     <ResearchChoiceContent choice={choice} multiple={multiple} checked={selected} />
+    {drillDown && <ChevronRight size={14} aria-hidden="true" />}
   </button>;
 }
 
-export default function ResearchClassifiedList({ choices, branches: suppliedBranches, foldingItems, selectedId, selectedIds, activeTags, query = '', filtering = !!query.trim(), filterKey = query, storageKey, label, treeLabel = label, navigation = false, listId, className = '', listRef, activeOptionId, onActiveChange, onSelect, disabled, empty = t('没有匹配的内容') }: {
+export default function ResearchClassifiedList({ choices, branches: suppliedBranches, foldingItems, selectedId, selectedIds, activeTags, query = '', filtering = !!query.trim(), filterKey = query, storageKey, label, treeLabel = label, navigation = false, listId, className = '', listRef, activeOptionId, onActiveChange, onSelect, disabled, drillDown, empty = t('没有匹配的内容') }: {
   choices: ResearchChoice[]; branches?: ResearchTagBranch<ResearchChoice>[]; selectedId?: string; selectedIds?: readonly string[]; activeTags?: string[];
   foldingItems?: ResearchTaggedItem[];
   query?: string; filtering?: boolean; filterKey?: string; storageKey: string; label: string; treeLabel?: string;
-  navigation?: boolean; listId?: string; className?: string; listRef?: Ref<ResearchChoiceListHandle>;
+  navigation?: boolean; listId?: string; className?: string; listRef?: Ref<ResearchChoiceListHandle>; drillDown?: boolean;
   activeOptionId?: string;
   onActiveChange?: (id: string) => void; onSelect: (choice: ResearchChoice) => void; disabled?: (choice: ResearchChoice) => boolean; empty?: ReactNode;
 }) {
@@ -79,7 +80,7 @@ export default function ResearchClassifiedList({ choices, branches: suppliedBran
     const next = active?.id ?? '';
     onActiveChange?.(next);
   });
-  const renderChoice = (choice: ResearchChoice) => <ChoiceOption key={choice.id} choice={choice} selected={selected.includes(choice.id)} keyboardTarget={activeOptionId ?? (activeChoice.virtualFocus ? activeId : '')} navigation={navigation} multiple={!!selectedIds} disabled={disabled?.(choice) ?? false} onActive={id => setActiveChoice({ filterKey, id, virtualFocus: false })} onSelect={onSelect} />;
+  const renderChoice = (choice: ResearchChoice) => <ChoiceOption key={choice.id} choice={choice} selected={selected.includes(choice.id)} keyboardTarget={activeOptionId ?? (activeChoice.virtualFocus ? activeId : '')} navigation={navigation} multiple={!!selectedIds} disabled={disabled?.(choice) ?? false} drillDown={drillDown} onActive={id => setActiveChoice({ filterKey, id, virtualFocus: false })} onSelect={onSelect} />;
   return <div ref={root} id={listId} className={`research-classified-list ${className}`} role={navigation ? undefined : 'listbox'} aria-label={label} aria-multiselectable={selectedIds ? true : undefined}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing || event.keyCode === 229 || !(event.target instanceof HTMLButtonElement)) return;

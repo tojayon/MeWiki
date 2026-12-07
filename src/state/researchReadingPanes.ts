@@ -1,5 +1,7 @@
+import type { ResearchNoteAtomAddress } from '../domain/researchNoteAtoms.ts';
+
 export interface ResearchReadingSource { blockId: string; linkIndex: number }
-export interface ResearchReadingPane { id: string; noteId: string; parentId: string | null; blockId?: string; source?: ResearchReadingSource }
+export interface ResearchReadingPane { id: string; noteId: string; parentId: string | null; blockId?: string; atom?: ResearchNoteAtomAddress; source?: ResearchReadingSource }
 export interface ResearchReadingPanes { primaryNoteId: string; panes: ResearchReadingPane[]; activeId: string | null }
 
 export function createReadingPanes(noteId: string): ResearchReadingPanes {
@@ -28,16 +30,21 @@ export function closeReadingPane(state: ResearchReadingPanes, id: string): Resea
 export function detachReadingPane(state: ResearchReadingPanes, id: string): ResearchReadingPanes {
   return { ...state, panes: state.panes.map(pane => pane.id === id ? { ...pane, parentId: null, source: undefined } : pane) };
 }
-export function openReadingPane(state: ResearchReadingPanes, sourceId: string, noteId: string, id: string, blockId?: string, reference?: ResearchReadingSource): ResearchReadingPanes {
+export function openReadingPane(state: ResearchReadingPanes, sourceId: string, noteId: string, id: string, blockId?: string, reference?: ResearchReadingSource, atom?: ResearchNoteAtomAddress): ResearchReadingPanes {
   const source = state.panes.find(pane => pane.id === sourceId);
   if (!source) return state;
   // References always open to this pane's right, including notes already in
   // its ancestry. Unique pane IDs keep the layout acyclic when notes repeat.
   const child = state.panes.find(pane => pane.parentId === sourceId);
-  if (child?.noteId === noteId) return { ...state, activeId: child.id, panes: blockId || reference ? state.panes.map(pane => pane.id === child.id ? { ...pane, ...(blockId ? { blockId } : {}), ...(reference ? { source: reference } : {}) } : pane) : state.panes };
+  if (child?.noteId === noteId) return { ...state, activeId: child.id, panes: blockId || reference || child.atom ? state.panes.map(pane => {
+    if (pane.id !== child.id) return pane;
+    const { atom: previousAtom, blockId: previousBlock, ...rest } = pane;
+    const nextBlock = blockId ?? (previousAtom ? undefined : previousBlock);
+    return { ...rest, ...(nextBlock ? { blockId: nextBlock } : {}), ...(atom ? { atom } : {}), ...(reference ? { source: reference } : {}) };
+  }) : state.panes };
   const removed = child ? descendants(state.panes, child.id) : new Set<string>();
   const panes = state.panes.filter(pane => !removed.has(pane.id));
-  panes.splice(panes.findIndex(pane => pane.id === sourceId) + 1, 0, { id, noteId, parentId: sourceId, ...(blockId ? { blockId } : {}), ...(reference ? { source: reference } : {}) });
+  panes.splice(panes.findIndex(pane => pane.id === sourceId) + 1, 0, { id, noteId, parentId: sourceId, ...(blockId ? { blockId } : {}), ...(atom ? { atom } : {}), ...(reference ? { source: reference } : {}) });
   return { ...state, panes, activeId: id };
 }
 export function selectReadingPrimary(state: ResearchReadingPanes, noteId: string): ResearchReadingPanes {

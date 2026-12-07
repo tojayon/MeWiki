@@ -10,7 +10,13 @@
 
 ### Windows 桌面版
 
-开发构建在 GitHub **Actions → Windows installer**。登录 GitHub，打开对应版本的成功运行，在 **Artifacts** 下载 `MeWiki-<版本>-windows-x64` 并解压。[Windows installer](https://github.com/tojayon/MeWiki/actions/workflows/windows-installer.yml)
+安装包发行后，打开 [GitHub Releases](https://github.com/tojayon/MeWiki/releases)，从同一个版本下载 `MeWiki_<版本>_x64-setup.exe` 和 `SHA256.txt`。测试构建也可在登录 GitHub 后从 **Actions → Windows Release** 的成功运行中下载 `MeWiki-<版本>-windows-x64` 并解压。[Windows Release](https://github.com/tojayon/MeWiki/actions/workflows/windows-installer.yml)
+
+在下载目录打开 PowerShell，运行以下命令（把示例替换为实际文件名），将输出的完整哈希与 `SHA256.txt` 比对。未签名的安装包可能触发 Windows SmartScreen 提示。
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\MeWiki_0.1.0_x64-setup.exe'
+```
 
 在 Windows x64 上运行 `MeWiki_…_x64-setup.exe`，安装后从开始菜单打开 **MeWiki**。运行环境随软件安装。窗口使用 Microsoft Edge WebView2，缺少 WebView2 时安装器会联网安装。社交图文导出还需要本机的 Microsoft Edge 浏览器。
 

@@ -337,7 +337,7 @@ function FlowStepCard({ step, name, editable, layoutEditable, change, remove, sw
     ? <input className="research-flow-step-title" aria-label={t("步骤名称")} placeholder={name}
       maxLength={flowLimits.title} value={step.title} onChange={event => change({ title: event.target.value })} />
     : name;
-  return <article ref={card} className="research-flow-step" aria-label={numberedFlowStepName(step, name)} data-flow-step={step.id} data-swap={swapState}
+  return <article ref={card} tabIndex={-1} className="research-flow-step" aria-label={numberedFlowStepName(step, name)} data-flow-step={step.id} data-swap={swapState}
     data-card-sized={!!bounds || undefined} data-card-expanded={!!bounds?.expansion || undefined}
     data-review-flow-step-id={review == null ? undefined : step.id} style={geometry}>
     <ResearchCalloutFrame appearance={step.appearance ?? defaultCalloutAppearance}

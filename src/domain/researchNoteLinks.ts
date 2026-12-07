@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import type { ResearchNote, ResearchNotebookBlock } from "./researchNotebook.ts";
 import { flattenResearchBlocks } from "./researchBlockTree.ts";
+import { readResearchNoteAtomAddress, validResearchLinkId, type ResearchNoteAtomAddress } from './researchNoteAtoms.ts';
 
 const prefix = "#research-note/";
 const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
@@ -13,19 +14,36 @@ type TextNode = {
   children?: TextNode[];
 };
 
-export function researchNoteLinkUrl(id: string) {
-  return prefix + encodeURIComponent(id);
+export function researchNoteLinkUrl(id: string, atom?: ResearchNoteAtomAddress) {
+  const note = prefix + encodeURIComponent(id).replace(/[()]/g, char => char === '(' ? '%28' : '%29');
+  if (!atom) return note;
+  const params = new URLSearchParams({ atom: atom.kind, block: atom.blockId });
+  if (atom.childId !== undefined) params.set('child', atom.childId);
+  return `${note}?${params}`;
 }
-export function researchNoteLinkId(url: string | undefined): string | null {
+export function parseResearchNoteLink(url: string | undefined): { noteId: string; atom?: ResearchNoteAtomAddress } | null {
   if (!url?.startsWith(prefix)) return null;
   try {
-    const id = decodeURIComponent(url.slice(prefix.length));
-    return id && !Array.from(id).some(char => char.codePointAt(0)! < 32 || char.codePointAt(0) === 127) ? id : null;
+    const source = url.slice(prefix.length), at = source.indexOf('?');
+    const query = at < 0 ? '' : source.slice(at + 1);
+    if (!query.startsWith('atom=')) {
+      const noteId = decodeURIComponent(source);
+      return validResearchLinkId(noteId) ? { noteId } : null;
+    }
+    const noteId = decodeURIComponent(source.slice(0, at));
+    decodeURIComponent(query); // URLSearchParams otherwise replaces malformed UTF-8.
+    const params = new URLSearchParams(query);
+    if (new Set(params.keys()).size !== params.size || [...params.keys()].some(key => !['atom', 'block', 'child'].includes(key))) return null;
+    const atom = readResearchNoteAtomAddress({ blockId: params.get('block'), kind: params.get('atom'), childId: params.get('child') ?? undefined });
+    return validResearchLinkId(noteId) && atom ? { noteId, atom } : null;
   } catch { return null; }
 }
-export function researchNoteLinkMarkdown(note: Pick<ResearchNote, "id" | "title">) {
-  const title = (note.title || "未命名笔记").replace(/[\r\n]+/g, " ").replace(/[\\[\]]/g, "\\$&");
-  return `[${title}](${researchNoteLinkUrl(note.id)})`;
+export function researchNoteLinkId(url: string | undefined): string | null {
+  return parseResearchNoteLink(url)?.noteId ?? null;
+}
+export function researchNoteLinkMarkdown(note: Pick<ResearchNote, "id" | "title">, atom?: ResearchNoteAtomAddress & { title: string }) {
+  const title = (atom?.title || note.title || "未命名笔记").replace(/[\r\n]+/g, " ").replace(/[\\[\]*_`~$<>]/g, "\\$&");
+  return `[${title}](${researchNoteLinkUrl(note.id, atom)})`;
 }
 
 export function researchTextNoteLinks(text: string): string[] {
@@ -73,9 +91,30 @@ export function findResearchNoteMention(text: string, caret: number): ResearchNo
   return insideLiteral(parser.parse(text) as TextNode) ? null : { start, end: caret, query: match[1] };
 }
 
-export function insertResearchNoteMention(text: string, mention: ResearchNoteMention, note: Pick<ResearchNote, "id" | "title">) {
-  const link = researchNoteLinkMarkdown(note);
+export function insertResearchNoteMention(text: string, mention: ResearchNoteMention, note: Pick<ResearchNote, "id" | "title">, atom?: ResearchNoteAtomAddress & { title: string }) {
+  const link = researchNoteLinkMarkdown(note, atom);
   return { text: text.slice(0, mention.start) + link + text.slice(mention.end), caret: mention.start + link.length };
+}
+
+export function remapLocalResearchAtomLinks(text: string, oldId: string, newId: string): string {
+  const prefix = `${researchNoteLinkUrl(oldId)}?atom=`;
+  if (!text.includes(prefix)) return text;
+  const replacements: { start: number; end: number; value: string }[] = [];
+  const visit = (node: TextNode) => {
+    if (node.type === 'link' || node.type === 'definition') {
+      const link = parseResearchNoteLink(node.url);
+      const start = node.children?.at(-1)?.position?.end.offset ?? node.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (link?.noteId === oldId && link.atom && node.url && start !== undefined && end !== undefined) {
+        const offset = text.slice(start, end).indexOf(node.url);
+        if (offset >= 0) replacements.push({ start: start + offset, end: start + offset + node.url.length, value: researchNoteLinkUrl(newId, link.atom) });
+      }
+      return;
+    }
+    node.children?.forEach(visit);
+  };
+  visit(parser.parse(text) as TextNode);
+  return replacements.reverse().reduce((source, item) => source.slice(0, item.start) + item.value + source.slice(item.end), text);
 }
 
 function blockText(block: ResearchNotebookBlock): string {

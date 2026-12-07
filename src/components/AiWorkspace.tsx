@@ -43,6 +43,7 @@ import { addAiMaterial, selectAiMaterials, type AiMaterial } from '../ai/materia
 import { nativeOperationLabel } from './aiNativeLabels.ts';
 import ResearchMarkdown from './ResearchMarkdown.tsx';
 import { ResearchNoteLinkContext } from './ResearchNoteLinkContext.ts';
+import type { ResearchNoteAtomAddress } from '../domain/researchNoteAtoms.ts';
 import { AiDraftReferences, AiRowReference } from './AiRowReference.tsx';
 import './AiWorkspace.css';
 
@@ -108,7 +109,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
   client?: AiClient;
   readOnly: boolean; reviewHost: HTMLElement | null; reviewControls?: ReactNode; reviewActions?: ReactNode; onClose: () => void; onSettings: () => void;
   panelHidden?: boolean; settingsOpen?: boolean; onTaskStatusChange?: (status: AiSession['status']) => void;
-  onOpenNote: (noteId: string, blockId?: string, source?: HTMLElement) => void;
+  onOpenNote: (noteId: string, blockId?: string, source?: HTMLElement, atom?: ResearchNoteAtomAddress) => void;
   onOpenReference?: (reference: AiObjectReference) => void;
   selectionRequest?: AiComposerAttachment;
   onSelectionConsumed?: (id: string) => void;
@@ -1022,11 +1023,11 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     </section>;
   }
 
-  function openReplyNote(noteId: string, blockId?: string, source?: HTMLElement) {
+  function openReplyNote(noteId: string, blockId?: string, source?: HTMLElement, atom?: ResearchNoteAtomAddress) {
     const snapshot = controller.getSnapshot();
     if (!snapshot.notebook.notes.some(note => note.id === noteId) || snapshot.busy || snapshot.status === 'loading' || access.current.switching || mutatingRef.current) return;
     setPreviewSelection(null); pauseLiveReview();
-    onOpenNote(noteId, blockId, source);
+    onOpenNote(noteId, blockId, source, atom);
   }
 
   return <ResearchNoteLinkContext.Provider value={{ notes: library.notebook.notes, symbols: library.notebook.symbols, terms: library.notebook.terms ?? [], state: library.notebook, sourceNoteId: library.notebook.activeNoteId, openNote: openReplyNote, openProductModule: id => openObject({ kind: 'module', id }) }}><section ref={popoverRoot} aria-label={t('AI 对话')} className="mewiki-ai-workspace" onKeyDown={event => {

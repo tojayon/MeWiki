@@ -263,6 +263,8 @@ AI 浏览笔记每页最多 50 项，全文检索每页最多 20 项，工具会
 
 AI 答复中的笔记引用按当前资料库的稳定标识解析，名称随笔记当前标题显示。点击引用可打开只读对照，悬浮对话保留；刷新后仍可使用。真正找不到该标识时才提示“目标笔记已移除”，不会用同名笔记代替。引用的显示与点击不扩大发送给 AI 的资料范围。
 
+若答复中含有[正文原子引用](07-links-and-references.md#原子引用)的链接，点击可定位到对应的内容块、流程步骤或标签页。聊天输入框中的 `@` 继续用于附加 AI 任务引用，读取和修改范围由当前任务的引用决定。
+
 ## 审阅、应用与撤回
 
 预览中的流程图沿用笔记的[放大查看](14-diagrams.md#放大查看)：点击图形或放大图标打开独立矢量画布，可滚轮缩放、拖动平移，按 Esc 返回审阅。查看不应用建议，也不改变原笔记。
@@ -397,7 +399,7 @@ Agent 的工具说明和执行入口共用同一注册表。MeWiki 新增内容�
 本地版可以把一个已经绑定目录的资料库连接到 Codex 或其他支持 stdio MCP 的客户端。先运行 `npm ci`，然后把以下命令配置为 MCP 服务。将路径以及 `default` 替换为自己的源码路径和目标资料库 ID。默认库的 ID 是 `default`，其他 ID 可在本机服务的 `/api/research-library/catalog` 查看。使用自定义设置文件时，追加 `--settings` 与设置文件的绝对路径。
 
 ```powershell
-codex mcp add mewiki -- node --experimental-strip-types D:/Projects/Develop/MeWiki/scripts/mewiki-mcp.mjs --library default
+codex mcp add mewiki-mcp -- node --experimental-strip-types D:/Projects/Develop/MeWiki/scripts/mewiki-mcp.mjs --library default
 ```
 
 其他客户端使用 `node` 作为 command，其余部分依次作为 args。每个连接读取一个资料库。可以要求智能体搜索笔记、查看正文和术语、修改已有内容块或流程卡片、插入内容块。它应先读取目标，再暂存建议，最后调用 `submit_review`。

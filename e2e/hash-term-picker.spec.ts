@@ -1,13 +1,14 @@
 import { expectEditorSource, startEditorComposition, finishEditorComposition } from "./helpers/referenceEditor.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { createNotebookFixture } from "../src/domain/testUtils/notebook.ts";
-import { createResearchNote } from "../src/domain/researchNotebook.ts";
+import { createResearchNote, type ResearchNotebookBlock } from "../src/domain/researchNotebook.ts";
+import { runNotebookAction } from './helpers/researchNotebook.ts';
 
-async function openText(page: Page, empty = false) {
+async function openText(page: Page, empty = false, targetBlocks: ResearchNotebookBlock[] = []) {
   const state = createNotebookFixture();
   state.terms = empty ? [] : [{ id: "hash-mse", name: "均方误差", englishName: "Mean squared error", englishAbbreviation: "MSE", aliases: ["平方误差均值"], meaning: "误差平方的均值。", tags: ["写作/术语"] }];
   const note = { ...createResearchNote("井号输入测试"), id: "hash-owner", blocks: [{ id: "hash-body", type: "paragraph" as const, text: "前文 后文" }] };
-  state.notes = [note, { ...createResearchNote("均方误差笔记"), id: "hash-target", blocks: [] }];
+  state.notes = [note, { ...createResearchNote("均方误差笔记"), id: "hash-target", blocks: targetBlocks }];
   state.activeNoteId = note.id; state.view = "notes"; state.open = true;
   await page.addInitScript(value => {
     localStorage.setItem("mewiki:research-notebook", JSON.stringify(value));
@@ -23,6 +24,79 @@ async function openText(page: Page, empty = false) {
   await block.getByRole("textbox", { name: "笔记段落", exact: true }).click();
   return block.locator('[contenteditable="true"]');
 }
+
+test('links to a whole note, a nested flow step and a specific tab with stable targets and type icons', async ({ page }, info) => {
+  const editor = await openText(page, false, [{ id: 'example', type: 'examples', title: '试验记录', tabs: [
+    { id: 'one', title: '第一组', blocks: [] },
+    { id: 'two', title: '第二组', blocks: [{ id: 'review', type: 'flow', title: '复核流程', steps: [{ id: 'verify', title: '核对结果', text: '验证试验结果' }], layout: [{ stepId: 'verify' }], edges: [] }] },
+  ] },
+  { id: 'the-table', type: 'markdown', kind: 'table', text: '|参数|数值|\n|---|---|\n|样本|1|' },
+  { id: 'pasted-table', type: 'paragraph', text: '记录说明\n\n|样本|结果|\n|---|---|\n|1|通过|' },
+  { id: 'the-diagram', type: 'diagram', mode: 'drawing', title: '示意草图', code: '', strokes: [] },
+  { id: 'the-pdf', type: 'media', kind: 'pdf', alt: '试验报告' },
+  { id: 'the-tip', type: 'callout', title: '核对提醒', text: '提醒内容', appearance: {} },
+  ]);
+  const picker = page.getByRole('dialog', { name: '插入笔记引用', exact: true });
+  const selectNote = () => picker.getByRole('option', { name: '均方误差笔记', exact: true }).click();
+  await editor.fill('参见 @均方');
+  await editor.press('Tab');
+  await picker.getByRole('searchbox', { name: '搜索笔记', exact: true }).press('Enter');
+  const options = picker.getByRole('listbox', { name: '选择要引用的内容', exact: true });
+  await expectEditorSource(editor, '参见 @均方');
+  for (const kind of ['note', 'examples', 'tab', 'flow', 'flow-step', 'table', 'diagram', 'pdf', 'callout']) {
+    await expect(options.locator(`[data-note-reference-icon="${kind}"]`).first()).toBeVisible();
+  }
+  await picker.screenshot({ path: info.outputPath('note-atom-picker.png') });
+  const search = picker.getByRole('searchbox', { name: '搜索笔记内容', exact: true });
+  await expect(search).toBeFocused();
+  await search.fill('不存在的流程步骤');
+  await search.press('Enter');
+  await expect(picker.getByRole('status')).toHaveText('没有匹配的笔记内容');
+  await expectEditorSource(editor, '参见 @均方');
+  await search.fill('核对结果');
+  await search.press('Enter');
+  const stepLink = '[核对结果](#research-note/hash-target?atom=flow-step&block=review&child=verify)';
+  await expectEditorSource(editor, `参见 ${stepLink}`);
+  await expect(editor.locator('[data-note-reference-icon="flow-step"]')).toBeVisible();
+  await editor.press('End'); await page.keyboard.insertText(' 和 @均方');
+  await selectNote();
+  await options.getByRole('option', { name: '引用整篇笔记', exact: true }).click();
+  const noteLink = '[均方误差笔记](#research-note/hash-target)';
+  await expectEditorSource(editor, `参见 ${stepLink} 和 ${noteLink}`);
+  await editor.press('End'); await page.keyboard.insertText('，以及 @均方');
+  await selectNote();
+  await options.getByRole('option', { name: /第二组.*标签页/ }).click();
+  const tabLink = '[第二组](#research-note/hash-target?atom=tab&block=example&child=two)';
+  const text = `参见 ${stepLink} 和 ${noteLink}，以及 `;
+  await expectEditorSource(editor, text + tabLink);
+  await editor.press('F2');
+  const editReference = page.getByRole('dialog', { name: '编辑引用', exact: true });
+  const target = editReference.getByRole('combobox', { name: '引用内容', exact: true });
+  await expect(target.locator('option:checked')).toHaveText('试验记录 · 第二组 · 标签页');
+  await target.selectOption('');
+  await editReference.getByRole('button', { name: '应用引用修改', exact: true }).click();
+  await expectEditorSource(editor, text + noteLink);
+  await editor.press('F2');
+  await target.selectOption({ label: '试验记录 · 第二组 · 标签页' });
+  await editReference.getByRole('button', { name: '应用引用修改', exact: true }).click();
+  await expectEditorSource(editor, text + tabLink);
+  await editor.press('End'); await page.keyboard.insertText('，以及 @均方');
+  await selectNote();
+  await search.fill('样本');
+  await options.getByRole('option', { name: /样本 · 结果/ }).click();
+  await expectEditorSource(editor, `${text}${tabLink}，以及 [样本 · 结果](#research-note/hash-target?atom=table&block=pasted-table)`);
+  await runNotebookAction(page.getByTestId('research-notebook'), '切换为只读模式');
+  const body = page.locator('[data-block-id="hash-body"]');
+  await body.getByRole('link', { name: '核对结果', exact: true }).click();
+  const pane = page.locator('.research-reading-pane[data-reading-note-id="hash-target"]');
+  await expect(pane.getByRole('tab', { name: '第二组', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(pane.locator('[data-flow-step="verify"]')).toBeFocused();
+  await pane.getByRole('tab', { name: '第一组', exact: true }).click();
+  await body.getByRole('link', { name: '第二组', exact: true }).click();
+  await expect(pane.getByRole('tab', { name: '第二组', exact: true })).toBeFocused();
+  await body.getByRole('link', { name: '样本 · 结果', exact: true }).click();
+  await expect(pane.locator('[data-block-id="pasted-table"] .research-markdown-table')).toBeFocused();
+});
 
 test("opens a term-only picker immediately for # and keeps @ for notes", async ({ page }, info) => {
   const editor = await openText(page);
@@ -42,6 +116,12 @@ test("opens a term-only picker immediately for # and keeps @ for notes", async (
   await expect(notes.getByRole("option", { name: "均方误差", exact: true })).toHaveCount(0);
   await expect(notes.getByLabel("术语引用形式", { exact: true })).toHaveCount(0);
   await editor.press("Enter");
+  await expectEditorSource(editor, '@均方');
+  await expect(notes.getByRole('status')).toHaveText('这篇笔记暂无可引用的内容');
+  await notes.getByRole('button', { name: '返回笔记选择', exact: true }).click();
+  await expect(notes.getByRole('searchbox', { name: '搜索笔记', exact: true })).toBeFocused();
+  await notes.getByRole('option', { name: '均方误差笔记', exact: true }).click();
+  await notes.getByRole('option', { name: '引用整篇笔记', exact: true }).click();
   await expectEditorSource(editor, "[均方误差笔记](#research-note/hash-target)");
 });
 

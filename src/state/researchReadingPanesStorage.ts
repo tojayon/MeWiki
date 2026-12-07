@@ -1,4 +1,5 @@
 import { createReadingPanes, type ResearchReadingPane, type ResearchReadingPanes } from "./researchReadingPanes.ts";
+import { readResearchNoteAtomAddress } from '../domain/researchNoteAtoms.ts';
 
 export const READING_PANES_STORAGE_KEY = "mewiki:research-reading-panes";
 
@@ -16,9 +17,11 @@ export function loadReadingPanes(noteId: string, scope: string, storage?: Pick<S
         || (pane.parentId !== null && (typeof pane.parentId !== "string" || !ids.has(pane.parentId)))
         || (!panes.length && (pane.id !== "primary" || pane.parentId !== null || pane.noteId !== reading.primaryNoteId))) return fallback();
       const source = pane.source;
+      const atom = readResearchNoteAtomAddress(pane.atom);
       panes.push({
         id: pane.id, noteId: pane.noteId, parentId: pane.parentId,
         ...(typeof pane.blockId === "string" && pane.blockId ? { blockId: pane.blockId } : {}),
+        ...(atom && atom.blockId === pane.blockId ? { atom } : {}),
         ...(source && typeof source.blockId === "string" && source.blockId && Number.isSafeInteger(source.linkIndex) && source.linkIndex >= 0
           ? { source: { blockId: source.blockId, linkIndex: source.linkIndex } } : {}),
       });

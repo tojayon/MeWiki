@@ -50,6 +50,8 @@ AI 字段契约使用 `fieldValidation.ts` 将受信任的 schema 子集转换�
 
 “发送到 AI”从行菜单将笔记 ID 和内容块 ID 交给 `AiWorkspace`，激活面板时沿用已保存的浮窗位置。它用最新同库快照识别目标，在草稿原光标处插入句内 `block` 引用。行号取笔记块树的前序位置，文字写入时固定，地址在移动后仍有效。`AiDraftReferences` 让主输入和旧消息编辑共用各类句内引用边界。左右方向键跨越引用，部分选中时扩展到完整范围，相邻删除交给浏览器处理。对象标签点击后选择其范围，复用 `AiReferencePicker` 在原位置插入新对象。内容行保留原文预览。编辑旧消息时选择器只处理句内引用，资料范围、固定引用和绑定校验沿用原任务。草稿、历史和请求继续使用 v1 的 UTF-16 范围和稳定 ID。旧会话的整行 `AiTextSelection` 卡片按原范围恢复。
 
+正文原子引用扩展 `#research-note/` 的片段，笔记 ID 随链接参与反向链接和删除依赖检查，块和子项 ID 用于同库导航。AI 答复复用 `ResearchMarkdown` 渲染，打开时沿用工作区的只读分屏导航。工具仍按现有笔记范围读取原文，地址中的目标不会授予工具读写权限。
+
 `aiReferencedNoteIds` 将行引用的所属笔记纳入本次读取范围。任务上下文保留每行的稳定地址，Agent 使用 `read_block` 读取实际内容，句内范围区分同名行和目标。`assertAiReferencedBlockEdit` 共享于正常工具调用和流式草稿，已有块更新限定于显式引用的行及其子块，保留原生字段校验、先读后改和建议审阅。回归见 `blockSelection.test.ts`、`e2e/ai-block-menu.spec.ts` 和使用手册第 4／22 章。
 
 本轮实现见[计划](../plans/2026-11-12-ai-workspace.md)，用户操作见[AI 手册](../wiki/22-ai-workspace.md)。Agent 与 MeWiki 核心一起维护，使用现有领域函数和保存控制器，不另建笔记实现。

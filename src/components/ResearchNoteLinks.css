@@ -20,6 +20,12 @@ a.research-note-link[aria-disabled="true"] { color: var(--mewiki-ui-muted); text
 .research-note-mention-picker small { color: var(--mewiki-ui-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 11); }
 .research-mention-options small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .research-mention-options > button[aria-selected="true"], .research-mention-options > button:hover { background: var(--mewiki-ui-selected); }
+.research-note-atom-heading { display: flex; min-width: 0; align-items: center; gap: 5px; padding: 0 4px 6px; }
+.research-note-atom-heading > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.research-note-atom-options { padding: 0 3px 4px; }
+.research-note-atom-options > button[aria-selected="true"] { background: var(--mewiki-ui-brand-navy); color: var(--mewiki-ui-on-brand-navy); }
+.research-note-atom-options > button[aria-selected="true"] :is(svg, small) { color: inherit; }
+.research-note-atom-options > button > span { gap: 1px; }
 .research-note-mention-picker[data-dictionary-mention] .research-mention-options [data-research-choice][data-keyboard-target] {
   background: var(--mewiki-ui-brand-navy);
   color: var(--mewiki-ui-on-brand-navy);

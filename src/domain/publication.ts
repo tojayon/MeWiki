@@ -8,7 +8,8 @@ import { findResearchBlock } from './researchBlockTree.ts';
 import { orderedNoteEmbedIds, resolveNoteEmbed } from './researchNoteEmbed.ts';
 import { resolveSymbolEntry } from './researchDictionary.ts';
 import { formatTermReference, resolveDictionaryReference, termReferenceSelection } from './researchTerms.ts';
-import { researchNoteLinkId } from './researchNoteLinks.ts';
+import { parseResearchNoteLink } from './researchNoteLinks.ts';
+import { resolveResearchNoteAtom } from './researchNoteAtoms.ts';
 import { defaultDatasetChart, type ResearchDatasetBlock } from './researchDataset.ts';
 import type { ResearchDiagramBlock } from './researchDiagram.ts';
 import { mediaAssetIdPattern, type ResearchMediaSource } from './researchMedia.ts';
@@ -70,14 +71,15 @@ export async function buildPublicationDocument(state: ResearchNotebookState, not
           }
         }
         const reference = resolveDictionaryReference(url, state.symbols, state.terms ?? []);
-        const targetId = researchNoteLinkId(url);
+        const link = parseResearchNoteLink(url);
         if (reference.kind === 'term' && reference.entry && !('notation' in reference.entry)) changes.push({ start, end, value: literal(formatTermReference(reference.entry, termReferenceSelection(url))) });
         else if (reference.kind === 'symbol' && reference.entry && 'notation' in reference.entry) {
           const entry = reference.entry;
           const bindings = { ...Object.fromEntries(entry.slots.map(slot => [slot.key, slot.defaultValue])), ...reference.bindings };
           changes.push({ start, end, value: `$${resolveSymbolEntry(entry, bindings).tex}$` });
-        } else if (reference.kind || targetId !== null || url?.startsWith('webbench-asset:')) {
-          const title = targetId !== null ? state.notes.find(item => item.id === targetId)?.title : undefined;
+        } else if (reference.kind || link || url?.startsWith('webbench-asset:')) {
+          const note = link && state.notes.find(item => item.id === link.noteId);
+          const title = link?.atom ? note && resolveResearchNoteAtom(note.blocks, link.atom)?.title : note && note.title;
           changes.push({ start, end, value: literal(title || plain(node)) });
         } else if (node.type === 'linkReference') changes.push({ start, end, value: literal(plain(node)) });
         return;

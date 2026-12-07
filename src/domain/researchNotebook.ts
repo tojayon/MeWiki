@@ -12,6 +12,7 @@ import { normalizeTermEntries, type ResearchTermEntry } from "./researchTerms.ts
 import { listFormulaConsumers } from "./researchFormulaLinks.ts";
 import { createResearchFlow } from "./researchFlow.ts";
 import { isResearchRichBlock, normalizeResearchRichBlock, serializeResearchRichMarkdown, type ResearchRichContentBlock } from "./researchRichContent.ts";
+import { remapLocalResearchAtomLinks, researchNoteLinkUrl } from './researchNoteLinks.ts';
 import { formulaLatexError } from "./formulaLatex.ts";
 import { normalizeFormulaRecipe } from "./researchRecipeMetadata.ts";
 import { normalizeSymbolFilters, type ResearchSymbolFilters } from "./researchSymbolOrganization.ts";
@@ -1030,7 +1031,14 @@ export function parseResearchMarkdown(
           const ids = flattenResearchBlocks(blocks).map((block) => block.id);
           if (new Set(ids).size === ids.length) {
             const originalNoteId = value.noteId;
+            const remap = (text: string) => remapLocalResearchAtomLinks(text, originalNoteId, note.id);
             note.blocks = mapResearchBlocks(blocks, (block) => {
+              if (block.type === 'paragraph' || block.type === 'heading' || block.type === 'markdown' || block.type === 'callout') {
+                const text = remap(block.text);
+                return text === block.text ? block : { ...block, text };
+              }
+              if (block.type === 'list') return { ...block, items: block.items.map(remap) };
+              if (block.type === 'flow') return { ...block, steps: block.steps.map(step => ({ ...step, text: remap(step.text) })) };
               if (block.type === 'noteEmbed' && block.sourceNoteId === originalNoteId) return { ...block, sourceNoteId: note.id };
               if (block.type !== "formula" || !block.parts) return block;
               const parts = block.parts.map((part): FormulaPart =>
@@ -1159,7 +1167,7 @@ export function serializeResearchMarkdown(
   });
   const metadata = serializeMetadataYaml(getResearchNoteMetadata(note));
   const readable = [`# ${note.title}`, ...sectionedBody].join("\n\n");
-  const snapshot = flattenResearchBlocks(note.blocks).some(
+  const snapshot = readable.includes(`${researchNoteLinkUrl(note.id)}?atom=`) || flattenResearchBlocks(note.blocks).some(
     (block) => block.type === "noteEmbed" || block.type === "external" || block.type === "examples" || block.type === "media" || block.type === "bookmark" || isResearchRichBlock(block),
   )
     ? `<!-- webbench-blocks: ${JSON.stringify({

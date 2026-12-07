@@ -40,6 +40,23 @@ test('uses the shared brand palette in the workspace and browser icon', async ({
   await page.screenshot({ path: info.outputPath('workspace-palette-mobile.png') });
 });
 
+test('separates the note toolbar from the content in both themes', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  const toolbar = page.getByRole('toolbar', { name: '笔记管理', exact: true });
+  await expect(toolbar).toHaveCSS('height', '44px');
+  await expect(toolbar).toHaveCSS('border-bottom-style', 'solid');
+  await expect(toolbar).toHaveCSS('border-bottom-width', '1px');
+  await expect(toolbar).toHaveCSS('border-bottom-color', 'rgb(217, 225, 235)');
+
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(toolbar).toHaveCSS('height', '44px');
+  await expect(toolbar).toHaveCSS('border-bottom-style', 'solid');
+  await expect(toolbar).toHaveCSS('border-bottom-width', '1px');
+  await expect(toolbar).toHaveCSS('border-bottom-color', 'rgb(48, 53, 60)');
+});
+
 test('switches the workspace theme live, persists it and follows the system on request', async ({ page, context }, info) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');

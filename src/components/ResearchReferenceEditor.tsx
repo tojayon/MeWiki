@@ -13,6 +13,7 @@ import katex from "katex";
 import { Code2, Pilcrow } from "lucide-react";
 import { createReferenceDocument, referenceDocumentSource, referenceClipboardSource, referencePositionAt, referenceSourceOffset, referenceEditorSchema } from "../domain/researchReferenceEditor.ts";
 import { findResearchNoteMention, insertResearchNoteMention } from "../domain/researchNoteLinks.ts";
+import { listResearchNoteAtoms } from '../domain/researchNoteAtoms.ts';
 import { findResearchSymbolMention, insertResearchSymbolMention, searchResearchSymbols } from "../domain/researchSymbolMentions.ts";
 import { findResearchTermMention, insertResearchTermMention, searchResearchTerms, type TermReferenceSelection } from "../domain/researchTerms.ts";
 import { getNoteLibrary } from "../domain/researchNoteLibraries.ts";
@@ -487,12 +488,12 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
   const tokens = search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const choices: MentionChoice[] = !mention ? [] : mention.kind === "symbol" ? searchResearchSymbols(context?.symbols ?? [], search).map(symbol => ({ kind: "symbol", symbol }))
     : mention.kind === "term" ? searchResearchTerms(context?.terms ?? [], search).map(term => ({ kind: "term", term }))
-    : (context?.notes ?? []).filter(note => note.id !== context?.sourceNoteId && tokens.every(token => [note.title, ...(note.tags ?? []), getNoteLibrary(note) === "foundation" ? t("基础理论") : t("研究记录")].join(" ").toLocaleLowerCase().includes(token))).map(note => ({ kind: "note", note }));
+    : (context?.notes ?? []).filter(note => (note.id !== context?.sourceNoteId || listResearchNoteAtoms(note.blocks).length) && tokens.every(token => [note.title, ...(note.tags ?? []), getNoteLibrary(note) === "foundation" ? t("基础理论") : t("研究记录")].join(" ").toLocaleLowerCase().includes(token))).map(note => ({ kind: "note", note }));
   const pick = (choice: MentionChoice, selection?: TermReferenceSelection) => {
     const current = mentionRef.current; if (!current) return;
     const value = handle.current.value, found = detect(value, handle.current.selectionStart);
     if (!found || found.start !== current.start || found.end !== current.end || found.kind !== current.kind) { cancelMention(); return; }
-    const result = choice.kind === "note" ? { ...insertResearchNoteMention(value, current, choice.note), end: current.end } : choice.kind === "term" ? { ...insertResearchTermMention(value, current, choice.term, selection), end: current.end } : insertResearchSymbolMention(value, current, choice.symbol);
+    const result = choice.kind === "note" ? { ...insertResearchNoteMention(value, current, choice.note, choice.atom), end: current.end } : choice.kind === "term" ? { ...insertResearchTermMention(value, current, choice.term, selection), end: current.end } : insertResearchSymbolMention(value, current, choice.symbol);
     clearMention(); dismissed.current = JSON.stringify([result.text, result.caret]);
     handle.current.replaceRange(result.text.slice(current.start, result.caret), current.start, result.end); viewRef.current?.focus();
   };

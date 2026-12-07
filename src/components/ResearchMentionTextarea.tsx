@@ -1,7 +1,7 @@
 import { useLocale } from "../i18n/react.ts";
 import { t } from "../i18n/locale.ts";
 import { forwardRef, useContext, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject, type TextareaHTMLAttributes } from "react";
-import { Search, X } from "lucide-react";
+import { ArrowLeft, Search, X } from "lucide-react";
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
 import { findResearchNoteMention, insertResearchNoteMention } from "../domain/researchNoteLinks.ts";
 import { findResearchSymbolMention, insertResearchSymbolMention, searchResearchSymbols } from "../domain/researchSymbolMentions.ts";
@@ -10,13 +10,51 @@ import type { ResearchSymbolEntry } from "../domain/researchDictionary.ts";
 import type { ResearchNote } from "../domain/researchNotebook.ts";
 import type { ResearchTermEntry } from "../domain/researchTerms.ts";
 import { getNoteLibrary } from "../domain/researchNoteLibraries.ts";
+import { listResearchNoteAtoms, researchNoteAtomKey, researchNoteAtomLabels, type ResearchNoteAtom } from '../domain/researchNoteAtoms.ts';
+import { ResearchNoteReferenceIcon } from './ResearchNoteReferenceIcon.tsx';
 import ResearchClassifiedList, { type ResearchChoiceListHandle } from "./ResearchClassifiedList.tsx";
 import { researchNoteChoice, researchSymbolChoice, researchTermChoice, type ResearchChoice } from './researchChoices.ts';
 import { termReferenceForms, termReferenceFormLabel } from "./researchTermReferenceForms.ts";
 import "./ResearchNoteLinks.css";
 
 export type TextMention = { kind: "note" | "term" | "symbol"; start: number; end: number; query: string };
-export type MentionChoice = { kind: "note"; note: ResearchNote } | { kind: "term"; term: ResearchTermEntry } | { kind: "symbol"; symbol: ResearchSymbolEntry };
+export type MentionChoice = { kind: "note"; note: ResearchNote; atom?: ResearchNoteAtom } | { kind: "term"; term: ResearchTermEntry } | { kind: "symbol"; symbol: ResearchSymbolEntry };
+
+function NoteAtomOptions({ note, id, onBack, onPick }: { note: ResearchNote; id: string; onBack: () => void; onPick: (atom?: ResearchNoteAtom) => void }) {
+  const [query, setQuery] = useState(''), [active, setActive] = useState<number>();
+  const search = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null);
+  const tokens = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const atoms = listResearchNoteAtoms(note.blocks).filter(atom => {
+    const label = [atom.title, t(researchNoteAtomLabels[atom.kind]), ...atom.parentTitles].join(' ').toLocaleLowerCase();
+    return tokens.every(token => label.includes(token));
+  });
+  const firstMatch = atoms.length ? 1 : -1;
+  const index = Math.min(active ?? (tokens.length ? firstMatch : 0), atoms.length);
+  useLayoutEffect(() => { search.current?.focus({ preventScroll: true }); }, []);
+  useLayoutEffect(() => { list.current?.children[index]?.scrollIntoView({ block: 'nearest' }); }, [index]);
+  return <>
+    <div className="research-note-atom-heading"><button type="button" data-ui="icon-action" onClick={onBack} aria-label={t('返回笔记选择')} title={t('返回笔记选择')}><ArrowLeft size={15} /></button><strong title={note.title}>{note.title || t('未命名笔记')}</strong></div>
+    <label className="research-mention-search"><Search size={14} aria-hidden="true" /><input ref={search} data-research-text-picker-search type="search" data-ui="search-input" aria-label={t('搜索笔记内容')} placeholder={t('搜索笔记内容')}
+      aria-controls={`${id}-list`} aria-activedescendant={index < 0 ? undefined : `${id}-atom-${index}`} value={query} onChange={event => { setQuery(event.target.value); setActive(undefined); }}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        const key = event.key;
+        if (key !== 'ArrowUp' && key !== 'ArrowDown' && key !== 'Enter') return;
+        event.preventDefault();
+        if (key === 'Enter') {
+          if (index >= 0) onPick(index === 0 ? undefined : atoms[index - 1]);
+        } else setActive(index < 0 ? 0 : (index + (key === 'ArrowDown' ? 1 : atoms.length)) % (atoms.length + 1));
+      }} /></label>
+    <div ref={list} id={`${id}-list`} role="listbox" aria-label={t('选择要引用的内容')} className="research-mention-options research-note-atom-options">
+      <button type="button" role="option" id={`${id}-atom-0`} aria-selected={index === 0} onClick={() => onPick()}><ResearchNoteReferenceIcon /><span>{t('引用整篇笔记')}</span></button>
+      {atoms.map((atom, position) => <button type="button" role="option" key={researchNoteAtomKey(atom)} id={`${id}-atom-${position + 1}`} aria-selected={index === position + 1} onClick={() => onPick(atom)}>
+        <ResearchNoteReferenceIcon kind={atom.kind} /><span><strong>{atom.title}</strong><small>{[...atom.parentTitles, t(researchNoteAtomLabels[atom.kind])].join(' · ')}</small></span>
+      </button>)}
+    </div>
+    {!atoms.length && <p role="status">{tokens.length ? t('没有匹配的笔记内容') : t('这篇笔记暂无可引用的内容')}</p>}
+    <footer>{t('↑↓ 选择 · Enter 插入 · Esc 取消')}</footer>
+  </>;
+}
 
 function caretAnchor(input: HTMLTextAreaElement) {
   const style = getComputedStyle(input), rect = input.getBoundingClientRect();
@@ -40,6 +78,8 @@ export function MentionPicker({ getAnchor, popupRef, kind, choices, total, activ
   const symbol = kind === "symbol";
   const term = kind === "term";
   const [termForm, setTermForm] = useState<TermReferenceForm>("name");
+  const [noteId, setNoteId] = useState<string>();
+  const selectedNote = choices.find(choice => choice.kind === 'note' && choice.note.id === noteId);
   const aliasQuery = query.trim().toLocaleLowerCase();
   const anchorRef = useRef(getAnchor);
   useLayoutEffect(() => { anchorRef.current = getAnchor; });
@@ -84,7 +124,11 @@ export function MentionPicker({ getAnchor, popupRef, kind, choices, total, activ
     onBlur={onSessionBlur}
     onKeyDown={event => { event.stopPropagation(); if (event.key === "Escape") { event.preventDefault(); if (!event.nativeEvent.isComposing) onCancel(); } }}
     onPointerDown={event => { if (!(event.target instanceof Element) || !event.target.closest("input, select, option")) event.preventDefault(); }}>
-    <header><strong>{symbol ? t("插入词典符号") : term ? t("插入术语") : t("插入笔记")}</strong><button type="button" aria-label={symbol ? t("取消符号选择") : term ? t("取消术语选择") : t("取消笔记选择")} title={t("取消选择")} onClick={onCancel}><X size={14} /></button></header>
+    <header><strong>{symbol ? t("插入词典符号") : term ? t("插入术语") : selectedNote ? t('选择引用内容') : t('选择笔记')}</strong><button type="button" aria-label={symbol ? t("取消符号选择") : term ? t("取消术语选择") : t("取消笔记选择")} title={t("取消选择")} onClick={onCancel}><X size={14} /></button></header>
+    {selectedNote?.kind === 'note' ? <NoteAtomOptions note={selectedNote.note} id={id} onBack={() => {
+      setNoteId(undefined);
+      requestAnimationFrame(() => popupRef.current?.querySelector<HTMLInputElement>('[data-research-text-picker-search]')?.focus({ preventScroll: true }));
+    }} onPick={atom => onPick({ ...selectedNote, atom })} /> : <>
     <label className="research-mention-search"><Search size={14} aria-hidden="true" /><input type="search" data-ui="search-input" data-research-text-picker-search aria-label={symbol ? t("搜索符号") : term ? t("搜索术语") : t("搜索笔记")} placeholder={symbol ? t("搜索名称、LaTeX、含义或标签") : term ? t("搜索术语、英文、缩写、别名或标签") : t("搜索标题、标签或所属库")} value={query}
       aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={active || undefined}
       onChange={event => onQuery(event.target.value)} onKeyDown={onKeyDown}
@@ -94,10 +138,11 @@ export function MentionPicker({ getAnchor, popupRef, kind, choices, total, activ
     </select></label>}
     <ResearchClassifiedList choices={displayChoices} filtering={!!query.trim() || term && termForm !== "name"} filterKey={JSON.stringify([query, termForm])}
       className="research-mention-options" listId={`${id}-list`} listRef={listRef} query={query} label={symbol ? t("选择要插入的符号") : term ? t("选择要插入的术语") : t("选择要引用的笔记")}
-      storageKey={`mewiki:mention-${kind}-folds`} activeOptionId={term || symbol ? active : undefined} onActiveChange={onActiveChange}
-      onSelect={choice => onPick(choice.note ? { kind: 'note', note: choice.note } : choice.term ? { kind: 'term', term: choice.term } : { kind: 'symbol', symbol: choice.symbol! }, displayChoices.find(item => item.id === choice.id)?.termSelection)}
+      storageKey={`mewiki:mention-${kind}-folds`} activeOptionId={term || symbol ? active : undefined} onActiveChange={onActiveChange} drillDown={kind === 'note'}
+      onSelect={choice => choice.note ? setNoteId(choice.note.id) : onPick(choice.term ? { kind: 'term', term: choice.term } : { kind: 'symbol', symbol: choice.symbol! }, displayChoices.find(item => item.id === choice.id)?.termSelection)}
       empty={t`${symbol ? t('没有匹配的符号') : term ? t('没有匹配的术语') : t('没有匹配的笔记')}，可调整搜索词或按 Escape 取消。`} />
-    <footer>{total > choices.length ? t`显示前 ${choices.length} 项，共 ${total} 项 · 可继续搜索` : t("↑↓ 选择 · Enter 插入 · Esc 取消")}{symbol && <span>{t("按词典默认角标插入行内公式")}</span>}</footer>
+    <footer>{total > choices.length ? t`显示前 ${choices.length} 项，共 ${total} 项 · 可继续搜索` : kind === 'note' ? t('↑↓ 选择 · Enter 下一步 · Esc 取消') : t("↑↓ 选择 · Enter 插入 · Esc 取消")}{symbol && <span>{t("按词典默认角标插入行内公式")}</span>}</footer>
+    </>}
   </div>;
 }
 
@@ -124,7 +169,7 @@ const ResearchMentionTextarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttr
   const allChoices: MentionChoice[] = !mention ? [] : mention.kind === "symbol"
     ? searchResearchSymbols(context?.symbols ?? [], search).map(symbol => ({ kind: "symbol", symbol }))
     : mention.kind === "term" ? searchResearchTerms(context?.terms ?? [], search).map(term => ({ kind: "term", term }))
-    : context?.notes.filter(note => note.id !== context.sourceNoteId && tokens.every(token => [note.title, ...(note.tags ?? []), getNoteLibrary(note) === "foundation" ? t("基础理论") : t("研究记录")].join(" ").toLocaleLowerCase().includes(token))).map(note => ({ kind: "note", note })) ?? [];
+    : context?.notes.filter(note => (note.id !== context.sourceNoteId || listResearchNoteAtoms(note.blocks).length) && tokens.every(token => [note.title, ...(note.tags ?? []), getNoteLibrary(note) === "foundation" ? t("基础理论") : t("研究记录")].join(" ").toLocaleLowerCase().includes(token))).map(note => ({ kind: "note", note })) ?? [];
   const choices = allChoices;
   const findMention = (element: HTMLTextAreaElement): TextMention | null => {
     if (!context) return null;
@@ -159,7 +204,7 @@ const ResearchMentionTextarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttr
     if (!element || !mention || props.readOnly || props.disabled) return;
     const current = findMention(element);
     if (!current || current.start !== mention.start || current.end !== mention.end || current.kind !== mention.kind) { cancel(); return; }
-    const result = choice.kind === "note" ? { ...insertResearchNoteMention(element.value, current, choice.note), end: current.end } : choice.kind === "term" ? { ...insertResearchTermMention(element.value, current, choice.term, selection), end: current.end } : insertResearchSymbolMention(element.value, current, choice.symbol);
+    const result = choice.kind === "note" ? { ...insertResearchNoteMention(element.value, current, choice.note, choice.atom), end: current.end } : choice.kind === "term" ? { ...insertResearchTermMention(element.value, current, choice.term, selection), end: current.end } : insertResearchSymbolMention(element.value, current, choice.symbol);
     dismissed.current = { text: result.text, caret: result.caret };
     element.setRangeText(result.text.slice(current.start, result.caret), current.start, result.end, "end");
     element.dispatchEvent(new Event("input", { bubbles: true }));

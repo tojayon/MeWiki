@@ -1,6 +1,40 @@
 import { describe, expect, it } from "vitest";
-import { createResearchNote, parseResearchMarkdown, serializeResearchMarkdown } from "./researchNotebook.ts";
-import { buildResearchNoteBacklinks, findResearchNoteMention, insertResearchNoteMention, researchNoteLinkId, researchNoteLinkMarkdown, researchNoteLinkUrl, researchTextNoteLinks } from "./researchNoteLinks.ts";
+import { createResearchNote, parseResearchMarkdown, serializeResearchMarkdown, type ResearchNotebookBlock } from "./researchNotebook.ts";
+import { buildResearchNoteBacklinks, findResearchNoteMention, insertResearchNoteMention, parseResearchNoteLink, researchNoteLinkId, researchNoteLinkMarkdown, researchNoteLinkUrl, researchTextNoteLinks } from "./researchNoteLinks.ts";
+import { listResearchNoteAtoms, resolveResearchNoteAtom } from './researchNoteAtoms.ts';
+
+it('resolves stable targets within tabs and tracks the owning note as a backlink', () => {
+  const blocks: ResearchNotebookBlock[] = [{ id: 'tabs', type: 'examples', title: '试验', tabs: [{ id: 'tab/2', title: '第二页', blocks: [
+    { id: 'flow?q', type: 'flow', title: '复核流程', edges: [], steps: [{ id: '关键 & 1', title: '核对记录', text: '' }] },
+    { id: 'table', type: 'markdown', kind: 'table', text: '|列|\n|---|\n|1|' },
+    { id: 'pasted-table', type: 'paragraph', text: '试验记录：\n\n|样本|结果|\n|---|---|\n|1|通过|' },
+  ] }] }];
+  const atoms = listResearchNoteAtoms(blocks);
+  expect(atoms.map(atom => atom.kind)).toEqual(['examples', 'tab', 'flow', 'flow-step', 'table', 'table']);
+  expect(atoms[5]).toMatchObject({ blockId: 'pasted-table', title: '样本 · 结果' });
+  const target = atoms[3];
+  const url = researchNoteLinkUrl('source/笔记?x', target);
+  expect(parseResearchNoteLink(url)).toEqual({ noteId: 'source/笔记?x', atom: { blockId: 'flow?q', kind: 'flow-step', childId: '关键 & 1' } });
+  expect(researchTextNoteLinks(`[核对记录](${url})`)).toEqual(['source/笔记?x']);
+  expect(researchNoteLinkId('#research-note/note%3Fatom%3Dnote')).toBe('note?atom=note');
+  expect(parseResearchNoteLink('#research-note/id?atom=flow-step&block=flow')).toBeNull();
+  expect(resolveResearchNoteAtom(blocks, target)?.path).toEqual([{ exampleBlockId: 'tabs', tabId: 'tab/2' }]);
+  expect(resolveResearchNoteAtom(blocks, { ...target, childId: 'deleted' })).toBeUndefined();
+  expect(resolveResearchNoteAtom(blocks, atoms[1])?.path).toEqual([{ exampleBlockId: 'tabs', tabId: 'tab/2' }]);
+  expect(buildResearchNoteBacklinks([{ ...createResearchNote('引用者'), blocks: [{ id: 'source-block', type: 'paragraph', text: `[核对记录](${url})` }] }], 'source/笔记?x')).toMatchObject([{ blockId: 'source-block' }]);
+});
+
+it('keeps self-targeted atom links with a Markdown reimport and preserves links to other notes and literal text', () => {
+  const note = createResearchNote('自引用笔记');
+  const address = { kind: 'heading' as const, blockId: 'target' };
+  const url = researchNoteLinkUrl(note.id, address);
+  const external = researchNoteLinkUrl('other-note', address);
+  note.blocks = [{ id: 'text', type: 'paragraph', text: `[本篇](${url}) [另一篇](${external}) \`[源码](${url})\`` }, { id: 'target', type: 'heading', level: 2, text: '目标章节' }];
+  const imported = parseResearchMarkdown(serializeResearchMarkdown(note));
+  expect(imported.id).not.toBe(note.id);
+  expect(imported.blocks[0]).toMatchObject({ text: `[本篇](${researchNoteLinkUrl(imported.id, address)}) [另一篇](${external}) \`[源码](${url})\`` });
+  expect(resolveResearchNoteAtom(imported.blocks, address)?.title).toBe('目标章节');
+});
 
 describe("笔记双链", () => {
   it("uses stable encoded IDs and escapes Markdown titles", () => {
