@@ -9,19 +9,21 @@ import { aiBlockFields, aiMapFields, aiNoteFields, aiNoteSnapshotFields, aiObjec
 import { findResearchBlock } from '../domain/researchBlockTree.ts';
 import { nativeEditTarget, nativeFingerprint, type AiNativeEffect, type AiNativeTarget } from './nativeEdits.ts';
 import type { AiNativeProposal } from './nativeProposals.ts';
-import { restoreAiUsageHistory, type AiUsageRecord } from './usage.ts';
+import { restoreAiCachedUsage, restoreAiUsageHistory, type AiUsageRecord } from './usage.ts';
 import { normalizeFormulaRecipe } from '../domain/researchRecipeMetadata.ts';
 import { aiRequestScopeKey, restoreAiTextSelection, type AiTextSelection } from './textSelection.ts';
 import type { AiChatRequestRecord } from './chatActions.ts';
 import { aiMaterialContext, restoreAiMaterials, restoreAiMaterialIds, type AiMaterial } from './materials.ts';
 import { restoreAiTaskCheckpoint } from './checkpoint.ts';
+import { restoreAiEditTask, type AiEditTask } from './editTask.ts';
 import { AI_CHAT_MESSAGE_LIMIT, AI_SESSION_CHAR_LIMIT } from './memory.ts';
 import { restoreAiFailure, type AiFailure } from './failures.ts';
 import { restoreAiExecutionSteps, restoreAiRunMetrics, type AiExecutionStep } from './execution.ts';
-import { AI_MAX_TOOL_CALLS } from './limits.ts';
+import { AI_MAX_TOOL_CALLS, AI_SESSION_PROPOSAL_LIMIT } from './limits.ts';
 import { restoreAiReferences, type AiObjectReference } from './references.ts';
 import { hasAiTaskSupport, restoreAiSkillIds, restoreAiTaskSupport, type AiTaskSupport } from './taskSupport.ts';
 import { reconcileAiInlineReferences, restoreAiInlineReferences, type AiInlineReference } from './inlineReferences.ts';
+import { aiImageSize, AI_CONVERSATION_IMAGE_LIMIT, restoreAiImages, type AiImage } from './images.ts';
 
 export interface AiReplyActivity { tools: string[]; proposalIds: string[]; steps?: AiExecutionStep[] }
 export type AiConversationMessage = AiMessage & { id?: string; status?: AiSession['status']; selection?: AiTextSelection; materialIds?: string[]; references?: AiObjectReference[]; pinnedReferences?: AiObjectReference[]; inlineReferences?: AiInlineReference[]; inlineReferencesInvalid?: boolean; referenceNames?: string[]; libraryScope?: boolean; skillIds?: string[]; skillNames?: string[]; libraryGuidance?: boolean; providerName?: string; model?: string; contextKey?: string; activity?: AiReplyActivity };
@@ -32,6 +34,10 @@ export interface AiSession extends AiRunProgress {
   conversationTitle?: string;
   updatedAt?: string;
   draft?: string;
+  draftImages?: AiImage[];
+  longEdit?: boolean;
+  editTask?: AiEditTask;
+  sectionReviewGroups?: Record<string, string>;
   memoryInstructions?: string;
   references?: AiObjectReference[];
   referenceMode?: 'auto' | 'explicit';
@@ -285,9 +291,9 @@ export function restoreAiSessionSnapshot(libraryId: string, value: unknown): AiS
     if (session.version !== 1 || session.libraryId !== libraryId || typeof session.output !== 'string' || session.output.length > 100000 ||
       !['idle', 'running', 'interrupted', 'cancelled', 'complete', 'partial', 'error'].includes(session.status) ||
       !contextKey(session.contextKey) || !Array.isArray(session.history) || session.history.length > AI_CHAT_MESSAGE_LIMIT || session.history.some(message => !record(message) || !['user', 'assistant'].includes(message.role) || !text(message.content, 100000) || !contextKey(message.contextKey) || (message.providerName !== undefined && !text(message.providerName, 300)) || (message.model !== undefined && !text(message.model, 300))) ||
-      !Array.isArray(session.proposals) || session.proposals.length > 40 || session.proposals.some(proposal => !storedProposal(proposal, libraryId)) ||
-      !Array.isArray(session.changes) || session.changes.length > 40 || session.changes.some(change => !storedChange(change, libraryId)) ||
-      !strings(session.appliedIds, 40) || !strings(session.tools, AI_MAX_TOOL_CALLS) || !strings(session.sourceIds, 1000) ||
+      !Array.isArray(session.proposals) || session.proposals.length > AI_SESSION_PROPOSAL_LIMIT || session.proposals.some(proposal => !storedProposal(proposal, libraryId)) ||
+      !Array.isArray(session.changes) || session.changes.length > AI_SESSION_PROPOSAL_LIMIT || session.changes.some(change => !storedChange(change, libraryId)) ||
+      !strings(session.appliedIds, AI_SESSION_PROPOSAL_LIMIT) || !strings(session.tools, AI_MAX_TOOL_CALLS) || !strings(session.sourceIds, 1000) ||
       !text(session.error, 1000) || !text(session.providerName, 300) || !text(session.model, 300) ||
       !Number.isFinite(session.usage?.inputTokens) || session.usage.inputTokens < 0 || !Number.isFinite(session.usage?.outputTokens) || session.usage.outputTokens < 0) return null;
     if (session.changes.some(change => {
@@ -296,7 +302,14 @@ export function restoreAiSessionSnapshot(libraryId: string, value: unknown): AiS
         (change.baseline !== undefined && change.baseline !== nativeFingerprint(proposal.before)));
     })) return null;
     const available = new Set(session.proposals.map(proposal => proposal.id)), claimed = new Set<string>();
+    const draftImages = restoreAiImages(session.draftImages ?? []);
+    if (!draftImages) return null;
+    let imageSize = aiImageSize(draftImages);
     const history: AiConversationMessage[] = session.history.map(message => {
+      const images = restoreAiImages(message.images ?? []);
+      if (!images || (images.length && message.role !== 'user')) throw new Error('Invalid chat images');
+      imageSize += aiImageSize(images);
+      if (imageSize > AI_CONVERSATION_IMAGE_LIMIT) throw new Error('Chat images exceed the conversation limit');
       const activity = restoredReplyActivity(message, available, claimed);
       const selection = message.role === 'user' ? restoreAiTextSelection(message.selection, libraryId) : undefined;
       const materialIds = message.role === 'user' ? restoreAiMaterialIds(message.materialIds) : undefined;
@@ -307,7 +320,7 @@ export function restoreAiSessionSnapshot(libraryId: string, value: unknown): AiS
         || message.inlineReferences !== undefined && !inlineReferences || message.pinnedReferences !== undefined && !pinnedReferences
         || [...(pinnedReferences ?? []), ...(inlineReferences ?? []).map(item => item.reference)].some(item => !references?.some(reference => reference.kind === item.kind && reference.id === item.id)));
       const skillIds = message.role === 'user' ? restoreAiSkillIds(message.skillIds) : undefined;
-      return { role: message.role, content: message.content,
+      return { role: message.role, content: message.content, ...(images.length ? { images } : {}),
         ...(text(message.id, 100) && /^[\w-]+$/.test(message.id) ? { id: message.id } : {}),
         ...(message.role === 'assistant' && ['running', 'complete', 'partial', 'error', 'cancelled', 'interrupted'].includes(message.status ?? '') ? { status: message.status === 'running' ? 'interrupted' : message.status } : {}),
         ...(message.role === 'user' && strings(message.referenceNames, 12, 180) ? { referenceNames: message.referenceNames } : {}),
@@ -335,8 +348,11 @@ export function restoreAiSessionSnapshot(libraryId: string, value: unknown): AiS
       && (!(lastUser.references?.length || lastUser.skillIds?.length || lastUser.libraryGuidance) || request.support !== undefined)
       && inlineSnapshotValid
       && !lastUser.inlineReferencesInvalid
-      ? { messageId: request.messageId, providerId: request.providerId, model: request.model, noteIds: request.noteIds, contextKey: request.contextKey, scopeKey: request.scopeKey, baseline: request.baseline, ...(text(request.memoryInstructions, 4000) ? { memoryInstructions: request.memoryInstructions } : {}), ...(requestSupport ? { support: requestSupport } : {}), ...(request.inlineReferences ? { inlineReferences: requestInline! } : {}) } : undefined;
+      ? { messageId: request.messageId, providerId: request.providerId, model: request.model, noteIds: request.noteIds, contextKey: request.contextKey, scopeKey: request.scopeKey, baseline: request.baseline, ...(text(request.memoryInstructions, 4000) ? { memoryInstructions: request.memoryInstructions } : {}), ...(requestSupport ? { support: requestSupport } : {}), ...(request.inlineReferences ? { inlineReferences: requestInline! } : {}), ...(text(request.editTaskId, 1000) ? { editTaskId: request.editTaskId } : {}) } : undefined;
     const checkpoint = lastRequest && restoreAiTaskCheckpoint(session.checkpoint, libraryId, lastRequest, session.proposals.map(item => item.id));
+    const restoredTask = restoreAiEditTask(session.editTask, session.proposals);
+    const editTask = restoredTask && lastRequest?.editTaskId === restoredTask.id && lastRequest.contextKey === restoredTask.contextKey && lastRequest.noteIds.length === 1 && lastRequest.noteIds[0] === restoredTask.noteId && !lastUser?.selection ? restoredTask : undefined;
+    const reviewGroups = record(session.sectionReviewGroups) ? Object.fromEntries(Object.entries(session.sectionReviewGroups).filter(([id, group]) => available.has(id) && text(group, 100) && /^[\w-]+$/.test(group))) : undefined;
     const selection = restoreAiTextSelection(session.selection, libraryId);
     const materials = session.materials === undefined ? undefined : restoreAiMaterials(session.materials, libraryId);
     const activeMaterialIds = restoreAiMaterialIds(session.activeMaterialIds);
@@ -349,7 +365,7 @@ export function restoreAiSessionSnapshot(libraryId: string, value: unknown): AiS
       ...(edit.inlineReferencesInvalid === true || edit.inlineReferences !== undefined && !editedInline
         || edit.inlineReferences === undefined && (history[edit.index].inlineReferencesInvalid || session.history[edit.index].inlineReferences !== undefined && !history[edit.index].inlineReferences) ? { inlineReferencesInvalid: true } : {}) } : undefined;
     const draftInline = restoreAiInlineReferences(session.inlineReferences, session.draft ?? '');
-    const mergedIds = strings(session.mergedIds, 40) ? [...new Set(session.mergedIds)].filter(id => available.has(id) && session.appliedIds.includes(id) && !session.changes.some(change => change.proposalId === id)) : [];
+    const mergedIds = strings(session.mergedIds, AI_SESSION_PROPOSAL_LIMIT) ? [...new Set(session.mergedIds)].filter(id => available.has(id) && session.appliedIds.includes(id) && !session.changes.some(change => change.proposalId === id)) : [];
     const approvals = { appliedIds: session.appliedIds, changes: session.changes, mergedIds };
     return { version: 1, libraryId, status: session.status === 'running' ? 'interrupted' : session.status,
       ...(session.contextKey ? { contextKey: session.contextKey } : {}),
@@ -357,6 +373,9 @@ export function restoreAiSessionSnapshot(libraryId: string, value: unknown): AiS
       ...(text(session.conversationTitle, 300) ? { conversationTitle: session.conversationTitle } : {}),
       ...(text(session.updatedAt, 40) && Number.isFinite(Date.parse(session.updatedAt)) ? { updatedAt: session.updatedAt } : {}),
       ...(text(session.draft, 12000) ? { draft: session.draft } : {}),
+      ...(draftImages.length ? { draftImages } : {}),
+      ...(session.longEdit === true ? { longEdit: true } : {}), ...(editTask ? { editTask } : {}),
+      ...(reviewGroups && Object.keys(reviewGroups).length ? { sectionReviewGroups: reviewGroups } : {}),
       ...(text(session.memoryInstructions, 4000) ? { memoryInstructions: session.memoryInstructions } : {}),
       ...(restoreAiReferences(session.references) ? { references: restoreAiReferences(session.references) } : {}),
       ...(session.referenceMode === 'auto' || session.referenceMode === 'explicit' ? { referenceMode: session.referenceMode }
@@ -376,10 +395,10 @@ export function restoreAiSessionSnapshot(libraryId: string, value: unknown): AiS
       output: session.output, history,
       tools: session.tools, sourceIds: session.sourceIds, proposals: session.proposals, changes: session.changes, appliedIds: session.appliedIds,
       ...(session.mergedIds !== undefined ? { mergedIds } : {}),
-      ...(session.rejectedIds !== undefined ? { rejectedIds: strings(session.rejectedIds, 40) ? [...new Set(session.rejectedIds)].filter(id => available.has(id) && !isAiProposalApplied(approvals, id)) : [] } : {}),
+      ...(session.rejectedIds !== undefined ? { rejectedIds: strings(session.rejectedIds, AI_SESSION_PROPOSAL_LIMIT) ? [...new Set(session.rejectedIds)].filter(id => available.has(id) && !isAiProposalApplied(approvals, id)) : [] } : {}),
       error: session.error, providerName: session.providerName, model: session.model,
       usageHistory: restoreAiUsageHistory(session),
-      usage: { inputTokens: session.usage.inputTokens, outputTokens: session.usage.outputTokens } };
+      usage: { inputTokens: session.usage.inputTokens, outputTokens: session.usage.outputTokens, ...restoreAiCachedUsage(session.usage) } };
   } catch { return null; }
 }
 export function readAiSession(libraryId: string, storage: Pick<Storage, 'getItem'>): AiSession {

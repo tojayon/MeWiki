@@ -16,6 +16,8 @@ AI 字段契约使用 `fieldValidation.ts` 将受信任的 schema 子集转换�
 
 `AiProviderStore` 支持可选持久化适配器的 `read`／原子 `update`；凭据保护由独立 protector 提供。适配器须在同一原子范围内读取、执行变换并保存，不能绕过 revision 冲突、变更地址后的密钥确认及凭据不回传规则。默认文件存储和系统凭据保护保持兼容。
 
+AI 服务设置可选保存 `reasoningEffort`。运输层按当前协议映射到 Chat Completions 的 `reasoning_effort` 或 Responses 的 `reasoning.effort`；配置缺省时省略整项。连接测试与实际请求共用此映射，对话历史整理独立于服务偏好。
+
 ## 产品情境、对象引用与资料库技能
 
 统一引用入口见[计划](../plans/2026-11-14-ai-unified-context.md)。`composerContext.ts` 是主输入可见引用与笔记授权的共同解析入口，移除旧 `scope` React 状态和 `AiMaterials.scopeControl`。草稿可选 `referenceMode: auto|explicit` 与 `libraryScope` 按库、按对话保存；默认当前对象可移除，显式引用或移除后不再自动补回当前页面。`@` 菜单同时提供当前对象固定、句内对象搜索与独立“整库检索”，普通 module 仍不授权笔记。固定标签和整库状态保留用于追问，句内引用仅随本条正文发送；选区附加时退出整库，冲突笔记引用必须移除，选区／本行卡片保留严格边界。
@@ -33,6 +35,20 @@ AI 字段契约使用 `fieldValidation.ts` 将受信任的 schema 子集转换�
 `skills.ts` 用独立 `mewiki:library:<encoded stable ID>:ai-guidance:v1` 保存 `AiLibraryGuidance`，与会话 v1 和笔记备份分离。无配置返回空值，损坏／超限或存储失败显式报错，不静默覆盖。默认规范最多 4000 字符；每库 40 项技能、单项正文 12000 字符、全部正文 160000 字符、序列化配置 256000 字符。技能包含名称、适用描述、正文、关键词、模块、启用与默认标记。`resolveAiGuidance()` 合并启用的默认技能和显式选择，最多 6 项／24000 字符正文，缺失或停用的显式 ID 报错；关键词／模块仅推荐，不能自动启用。`AiSkillsPanel` 保存失败保留草稿，模板与 Markdown 导入仅预填，导入初始停用且不自动保存；导出仅带可移植名称／描述／关键词／模块／正文。YAML 采用 core schema、唯一键和禁用别名展开，输入最多 20000 字符，不执行脚本、不跟随电脑路径或隐式资源。
 
 `taskSupport.ts` 的 `AiTaskSupport` 冻结引用和白名单 `AiGuidanceSnapshot`，`beginAiChatTask()` 复制到 `lastRequest.support`；重试／继续只用原快照，编辑旧消息的分支保留明确引用并使用当前规范与选择。`contextKey` 绑定引用身份、规范和技能正文，避免把旧规则下的问答混为新任务历史；句内位置随本次提问单独发送，不因位置变化隔离相同对象的历史。空规则与原范围中冗余的唯一笔记引用继续使用旧 v1 key。消息保存引用名、技能名和是否启用库规范，UI 以“本次生效规则”展示名称。会话／归档沿 v1 可选字段恢复，不持久脚本或工具权限。规则优先级为本次明确要求、本对话固定要求、启用技能、库默认规范；本次规则和固定要求置于历史之后，全部服从原任务权限与用户批准，不能替代读取原文或 controller 保存。相邻验证入口为 productCatalog／dictionarySearch／references／inlineReferences／inlineReferenceFlows／skills／taskSupport 单测及聊天范围、重试、分支与恢复回归；实际执行结果以验收记录为准。
+
+### 长笔记编辑
+
+工具契约 v10 新增 `read_note_sections`。目录按顶层原生标题的稳定 ID 及层级返回父子关系，正文按直属章节分页。标签页容器返回子块 ID，子块继续通过 `read_block` 读取。章节读取按页登记真实原文的块引用，允许以已读根层相邻块为插入锚点。修改笔记属性、删除整篇或移动根层块仍沿用完整读取校验。模型可用 `draft=true` 查看长笔记任务中已登记的建议合成的章节草稿。同章冲突走原建议校验，其他章节可分别读取。草稿读取不登记原文权限。
+
+长笔记模式绑定库、唯一笔记和原服务／模型／授权。`update_edit_task` 在会话 v1 的可选字段中保存原目标、决定、下一步和已检查章节哈希。每批只读工具结束后保存未读完章节的根层块区间，接续按章节哈希校验区间，可汇总跨轮分页进度。旧读记录只用于接续，建议应用涉及的目标仍须本轮读取原文。接续使用当前笔记及批准状态，列出变化的章节 ID。普通任务保持原接续校验。按任务 ID 与章节稳定 ID 组成审阅范围，批准仍复用原生操作、依赖校验、批量应用、controller 保存和撤回。会话建议上限 120，单次生成上限 20。
+
+请求省略重复出现在系统提示和工具定义里的工具说明。OpenAI Chat Completions 与 Responses 返回缓存用量时，传输适配与对话历史保留缓存输入 Token。工具进度保存结果字符数。文字预算剔除独立校验的图片编码，图片请求上限仍由传输层执行。当前执行段到达预算时按任务记录手动接续。
+
+### 截图输入
+
+`AiWorkspace` 在主输入框的 `paste` 事件中读取剪贴板的图片文件。`clipboardImages.ts` 本地解码并用画布输出 PNG 或 JPEG，最长边 2048 像素。普通文字粘贴沿用原生输入与句内引用处理。截图先进入对话的 `draftImages`，发送时移入用户消息的 `images`，两者都是 v1 快照的可选字段。单张最多 768 KiB 编码数据，每条消息最多 4 张、合计 2 MiB，每段对话的截图最多 16 MiB。临时标签页恢复仍受原有 512 KiB 副本大小限制，已提交的磁盘或浏览器对话保留截图。
+
+同一任务的各轮模型请求、重试、继续和编辑重发使用该用户消息的图片。后续新任务的自然语言历史只投影文字。`aiTransport.ts` 只接收用户消息里的 PNG／JPEG 内联数据，校验编码、文件签名与请求级预算，分别映射到 OpenAI Chat Completions 的 `image_url`、Responses 的 `input_image` 和 Anthropic Messages 的 `image`。本地 `/chat` 接收上限包括额外的图片预算，其他 AI 接口沿用原上限。线上版整合时应同步传输映射、该路由的请求限制和对话持久化校验。现有资料权限、工具和建议审阅路径继续适用。
 
 ## 相邻功能约束
 
@@ -129,7 +145,7 @@ AI 字段契约使用 `fieldValidation.ts` 将受信任的 schema 子集转换�
 
 runner 对完整参数规范化缓存成功读取，分页参数变化仍执行；建议每次先经注册表权限与字段校验，再复用相同调用或跨旧／原生工具的等价文字修改。读取仍返回原文，建议尚未保存。连续三轮全为重复／失败调用或耗尽预算均进入一次正文收尾，返回 finishReason=stalled／budget，UI 显示 partial；正常结束为 complete。收尾失败保留结果，取消传播 AbortError。超过总调用数的同批请求有配对错误回复，不计为已执行工具，保持单段 tools／activity 的 40 条边界。
 
-`checkpoint.ts` 定义 v1 有界接续记录，绑定库、原 user ID、scopeKey；只存成功只读工具参数（最新 40 条）、本任务建议 ID 和最多 6000 字的公开输出摘要，总量不超过 40000 字符。不持久工具输出、模型私有推理或权限标志。完整工具批次后更新，坏可选字段只丢 checkpoint。`continueAiChatTask()` 仅响应 partial 的显式点击，和失败重试共用原服务／模型／范围／选区／材料／基线核对；UI 请求前重读设置。runner 通过原执行器重放本地读取恢复读取状态并计入当前段读取预算，按最多 8 项一批重建成配对工具消息，使用通用字符调用 ID；随后发送公开摘要、读取结果与已有建议说明。每次请求前检查 400000 字符和 384 条消息的上限，超限时保留已完成结果并进入 partial。相同建议先验证再复用，不更改历史归属。每段重新计数和记录用量，整会话仍限 40 建议。刷新不自动调用模型，新提问／消息分支清除旧 checkpoint。实现与验收见[接续计划](../plans/2026-11-14-ai-collaboration-reliability.md)、`continuation.test.ts`、`e2e/ai-reliability.spec.ts`。
+普通任务的 `checkpoint.ts` 定义 v1 有界接续记录，绑定库、原消息 ID 和范围。接续校验服务、模型、选区、材料与基线，随后通过现有执行器重放允许的本地读取，恢复仍在范围内的原文及已登记建议。每次请求的文字上限为 400000 字符，消息上限为 384 条。每个执行段独立计数和记录用量，新提问／消息分支清除上一段 checkpoint。对话保留最多 120 条建议。实现与验收见[接续计划](../plans/2026-11-14-ai-collaboration-reliability.md)、`continuation.test.ts`、`e2e/ai-reliability.spec.ts`。
 
 旧文字与原生操作使用相同的字段依赖和语义比较，不因 JSON 字段顺序误报冲突，也不依赖批准历史为独立手改授权。`ensureAiTheoryMaps` 为未初始化的系统地图提供稳定投影，读取、生成、审阅及批准共用。地图撤回保留当前导航，只有本次改变的路径参与回退；effects 继续保存 v1 完整快照，兼容此前记录。
 
@@ -258,5 +274,7 @@ Token 使用记录由 `usage.ts` 维护，会话 v1 增加可选 `usageHistory`�
 MCP 的 `get_capabilities` 返回绑定资料库、模块工具和 `contentCatalog.ts` 的内容类型。目录覆盖 `nativeSchema.ts` 的全部块类型及 Markdown 子类，字段仍由 `get_edit_schema` 提供。MCP 只发布已支持的编辑动作。词条完整读取、笔记分类查询和理论地图继续共用现有 Agent 工具；MCP 长连接按单次响应计读取上限。回执带库 ID 及可选名称。回归见 `server/mewikiMcp.test.ts` 和 `e2e/mewiki-mcp.spec.ts`。
 
 公式目录和编辑 schema 将 `conditions` 描述为正文 Markdown，`showExplanation` 控制在公式下方显示。`read_note` 在授权读取的结果中生成 `referenceMarkdown`，与 `read_dictionary_entry` 的符号和术语 Markdown 一起供正文及公式说明引用。
+
+术语的可选 `symbolId` 公开给 Agent 和 MCP。术语读取保留 `referenceMarkdown`，在符号可用时附上 `linkedSymbol` 和可复制的 `referenceWithSymbolMarkdown`，其中的 `symbol` 参数固定本次引用的符号标识。读取符号时用 `linkedTerm` 定位术语定义。内置 Agent 的 `term-save` 可通过 `symbolId` 建议绑定或清除，绑定要求先读取符号并通过已有的审阅、应用和撤回链；外部 MCP 支持在内容块建议中使用组合引用。
 
 已提交的插入建议按 `editDependencies.ts` 核对原有内容块的相对顺序、容器位置及显式锚点。新增同级块可与另一对话的待审插入共存，应用时从当前版本保存撤回基线。

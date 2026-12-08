@@ -12,6 +12,53 @@ function stream(events: unknown[]) {
   return new Response(new ReadableStream({ start(controller) { for (let at = 0; at < bytes.length; at += 7) controller.enqueue(bytes.slice(at, at + 7)); controller.close(); } }), { headers: { 'Content-Type': 'text/event-stream' } });
 }
 describe('AI protocol transport', () => {
+  const screenshot = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aVxkAAAAASUVORK5CYII=';
+  const image = { mediaType: 'image/png', data: screenshot } as const;
+  const url = `data:image/png;base64,${screenshot}`;
+
+  it.each([
+    ['openai-chat', [{ type: 'text', text: '识别截图' }, { type: 'image_url', image_url: { url } }]],
+    ['openai-responses', [{ type: 'input_text', text: '识别截图' }, { type: 'input_image', image_url: url, detail: 'auto' }]],
+    ['anthropic', [{ type: 'text', text: '识别截图' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: screenshot } }]],
+  ] as const)('sends screenshot bytes in the %s image format', async (protocol, content) => {
+    const output = protocol === 'openai-chat' ? { choices: [{ message: { content: '回答' }, finish_reason: 'stop' }] }
+      : protocol === 'openai-responses' ? { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: '回答' }] }] }
+      : { content: [{ type: 'text', text: '回答' }], stop_reason: 'end_turn' };
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(JSON.stringify(output), { headers: { 'Content-Type': 'application/json' } }));
+    await completeAi({ ...provider, protocol }, { messages: [{ role: 'user', content: '识别截图', images: [image] }] }, { fetch });
+    const payload = JSON.parse(String(fetch.mock.calls[0][1]?.body));
+    expect((payload.messages ?? payload.input)[0]).toEqual({ role: 'user', content });
+  });
+
+  it('rejects external sources, invalid image bytes, non-user images and excess image data', () => {
+    const check = (images: unknown, role = 'user') => checkedAiChatInput({ messages: [{ role, content: '', images }] });
+    expect(() => check([{ ...image, data: 'https://example.test/image.png' }])).toThrow(/图片/);
+    expect(() => check([{ ...image, data: 'dGV4dA==' }])).toThrow(/图片/);
+    expect(() => check([{ ...image, mediaType: 'image/svg+xml' }])).toThrow(/图片/);
+    expect(() => check([image], 'assistant')).toThrow(/图片/);
+    expect(() => check(Array(5).fill(image))).toThrow(/图片/);
+    expect(() => checkedAiChatInput({ messages: Array.from({ length: 5 }, () => ({ role: 'user', content: '', images: [image] })) })).toThrow(/图片/);
+    expect(() => check([{ ...image, data: screenshot.slice(0, 12) + 'A'.repeat(1024 * 1024) }])).toThrow(/图片/);
+  });
+  it.each([
+    ['openai-chat', { reasoning_effort: 'high' }],
+    ['openai-responses', { reasoning: { effort: 'high' } }],
+    ['anthropic', {}],
+  ] as const)('maps the optional reasoning setting for %s', async (protocol, expected) => {
+    const settings = { ...provider, protocol, reasoningEffort: 'high' as const };
+    const output = protocol === 'openai-chat' ? { choices: [{ message: { content: '测试回答' }, finish_reason: 'stop' }] }
+      : protocol === 'openai-responses' ? { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: '测试回答' }] }] }
+      : { content: [{ type: 'text', text: '测试回答' }], stop_reason: 'end_turn' };
+    for (const configured of [true, false]) {
+      await completeAi(configured ? settings : { ...provider, protocol }, { messages }, { fetch: async (_url, init) => {
+        const { reasoning, reasoning_effort, ...rest } = JSON.parse(String(init?.body));
+        expect({ ...(reasoning !== undefined ? { reasoning } : {}), ...(reasoning_effort !== undefined ? { reasoning_effort } : {}) })
+          .toEqual(configured ? expected : {});
+        expect(rest.model).toBe(provider.model);
+        return Response.json(output);
+      } });
+    }
+  });
   it('streams a large batch and accepts the complete batch and results as follow-up history', async () => {
     const calls = Array.from({ length: 97 }, (_, index) => ({ index, id: `batch-${index}`, function: { name: 'list_notes', arguments: '{}' } }));
     const fetchBatch = (count: number) => async () => stream([{ choices: [{ delta: { tool_calls: calls.slice(0, count) }, finish_reason: 'tool_calls' }] }, '[DONE]']);
@@ -107,19 +154,19 @@ describe('AI protocol transport', () => {
     const result = await completeAi(provider, { messages, tools }, { onText: chunk => text.push(chunk), fetch: async (url, init) => {
       expect(String(url)).toBe(provider.baseUrl + '/chat/completions'); sent = JSON.parse(String(init?.body));
       expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer ' + provider.apiKey);
-      return stream([{ choices: [{ delta: { content: '中文回答', tool_calls: [{ index: 0, id: 'call-2', function: { name: 'read_note', arguments: '{"id":' } }] } }] }, { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '"note-b"}' } }] }, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 10, completion_tokens: 4 } }, '[DONE]']);
+      return stream([{ choices: [{ delta: { content: '中文回答', tool_calls: [{ index: 0, id: 'call-2', function: { name: 'read_note', arguments: '{"id":' } }] } }] }, { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '"note-b"}' } }] }, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 10, completion_tokens: 4, prompt_tokens_details: { cached_tokens: 3 } } }, '[DONE]']);
     } });
     expect(text.join('')).toBe('中文回答'); expect(result.message.toolCalls).toEqual([{ id: 'call-2', name: 'read_note', arguments: '{"id":"note-b"}' }]);
-    expect(result.usage).toEqual({ inputTokens: 10, outputTokens: 4 });
+    expect(result.usage).toEqual({ inputTokens: 10, outputTokens: 4, cachedInputTokens: 3 });
     expect(sent.messages).toMatchObject([{}, {}, { tool_calls: [{ id: 'call-1', function: { name: 'read_note' } }] }, { role: 'tool', tool_call_id: 'call-1' }]);
   });
   it('converts tool calls and results for Responses and reads its completed output', async () => {
     const result = await completeAi({ ...provider, protocol: 'openai-responses' }, { messages, tools }, { fetch: async (url, init) => {
       expect(String(url)).toBe(provider.baseUrl + '/responses'); const sent = JSON.parse(String(init?.body));
       expect(sent.instructions).toContain('虚构资料'); expect(sent.input).toContainEqual({ type: 'function_call_output', call_id: 'call-1', output: '虚构资料' });
-      return stream([{ type: 'response.output_text.delta', delta: '已找到' }, { type: 'response.completed', response: { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: '已找到' }] }, { type: 'function_call', call_id: 'call-r', name: 'read_note', arguments: '{"id":"note-r"}' }], usage: { input_tokens: 20, output_tokens: 6 } } }]);
+      return stream([{ type: 'response.output_text.delta', delta: '已找到' }, { type: 'response.completed', response: { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: '已找到' }] }, { type: 'function_call', call_id: 'call-r', name: 'read_note', arguments: '{"id":"note-r"}' }], usage: { input_tokens: 20, output_tokens: 6, input_tokens_details: { cached_tokens: 8 } } } }]);
     } });
-    expect(result.message.content).toBe('已找到'); expect(result.message.toolCalls?.[0].id).toBe('call-r'); expect(result.usage.inputTokens).toBe(20);
+    expect(result.message.content).toBe('已找到'); expect(result.message.toolCalls?.[0].id).toBe('call-r'); expect(result.usage).toEqual({ inputTokens: 20, outputTokens: 6, cachedInputTokens: 8 });
   });
   it('converts Anthropic tool blocks and combines input_json_delta fragments', async () => {
     const result = await completeAi({ ...provider, protocol: 'anthropic' }, { messages, tools }, { fetch: async (url, init) => {

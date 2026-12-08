@@ -12,6 +12,7 @@ const source = { noteId: "formula-input-note", formulaId: "definition", outputId
 
 async function openInputNote(page: Page, tags: Record<string, string[]> = {}, explanation?: string) {
   const state = createResearchNotebook();
+  state.terms = [{ id: "formula-state", name: "状态变量", aliases: [], meaning: "描述系统状态的量。", tags: [] }];
   state.symbols = state.symbols.map(entry => tags[entry.id] ? { ...entry, tags: tags[entry.id] } : entry);
   const first = symbol("example-vector", "j", "(t)");
   const blocks: ResearchNotebookBlock[] = [
@@ -80,6 +81,46 @@ test('shows the saved formula explanation below the formula in body typography w
   await expect(explanation).toHaveCount(0);
   await openSettings();
   await expect(settings.getByRole('textbox', { name: '解释说明', exact: true })).toHaveValue(legacyExplanation);
+});
+
+test('edits a formula explanation in the note and saves inline term and symbol references', async ({ page }) => {
+  const panel = await openInputNote(page);
+  const block = formula(panel);
+  await block.hover();
+  await block.getByRole('button', { name: '公式设置', exact: true }).click();
+  const settings = panel.getByRole('dialog', { name: '公式设置', exact: true });
+  await settings.getByRole('switch', { name: '在正文中显示说明', exact: true }).check();
+  await settings.getByRole('button', { name: '保存设置', exact: true }).click();
+
+  const explanation = block.locator('.research-formula-explanation');
+  await explanation.getByRole('textbox', { name: '解释说明', exact: true }).click({ timeout: 5000 });
+  const editor = explanation.locator('[contenteditable="true"]');
+  await page.keyboard.insertText('其中 #状态');
+  const terms = page.getByRole('dialog', { name: '插入术语', exact: true });
+  await terms.getByRole('option', { name: '状态变量', exact: true }).click();
+  await page.keyboard.insertText('使用￥序列索引');
+  const symbols = page.getByRole('dialog', { name: '插入词典符号', exact: true });
+  await symbols.getByRole('option', { name: '序列索引', exact: true }).first().click();
+  await page.keyboard.insertText('表示。');
+  await editor.press('Control+s');
+
+  const expectReferences = async () => {
+    await expect(explanation.locator('[data-reference-href*="formula-state"]')).toHaveText('状态变量');
+    await expect(explanation.locator('[data-reference-href*="example-index"] annotation')).toHaveText('p');
+    await expect(explanation).toContainText('表示。');
+  };
+  await expectReferences();
+  await page.reload();
+  await expectReferences();
+  await explanation.getByRole('textbox', { name: '解释说明', exact: true }).click();
+  await editor.press('End');
+  await page.keyboard.insertText('仅用于当前示例。');
+  await panel.getByLabel('笔记标题', { exact: true }).click();
+  await expect(explanation).toContainText('仅用于当前示例。');
+  await runNotebookAction(panel, '切换为只读模式');
+  await expectReferences();
+  await expect(explanation).toContainText('仅用于当前示例。');
+  await expect(explanation.getByRole('textbox')).toHaveCount(0);
 });
 
 const surface = (block: Locator) => block.getByRole("textbox", { name: "公式光标编辑器", exact: true });

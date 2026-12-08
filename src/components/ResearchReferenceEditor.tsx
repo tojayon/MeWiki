@@ -450,7 +450,12 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
         let result = "";
         content.forEach((node, _offset, index) => {
           if (index > 0 && node.isBlock) result += "\n";
-          result += node.type.name === "reference" ? referencePresentation(node, latest.current.context).text : node.isText ? node.text : node.type.name === "hard_break" ? "\n" : ["inline_math", "math_block"].includes(node.type.name) ? node.attrs.tex : node.type.name === "image" ? node.attrs.alt : readable(node.content);
+          if (node.type.name === "reference") {
+            const { text, attached } = referencePresentation(node, latest.current.context);
+            result += attached?.tex ? `${text} $${attached.tex}$` : text;
+            return;
+          }
+          result += node.isText ? node.text : node.type.name === "hard_break" ? "\n" : ["inline_math", "math_block"].includes(node.type.name) ? node.attrs.tex : node.type.name === "image" ? node.attrs.alt : readable(node.content);
         }); return result;
       };
       event.preventDefault();

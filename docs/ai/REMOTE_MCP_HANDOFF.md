@@ -8,7 +8,11 @@
 
 同步使用 `externalAiInstructions` 初始化客户端。能力查询返回模块和原生内容类型；读取入口包含完整词条、基础理论分类查询和理论地图。可在已授权的适配器中传入 `libraryName`，供能力查询和提交回执显示库名。
 
+长笔记可用 `read_note_sections` 分页查看标题树，随后携带 `sectionId` 读取章节原生块。外部接入沿用同一资料库授权与 `submit_review`；聊天内的 `update_edit_task` 由觅维会话管理。
+
 公式的 `fields.conditions` 使用笔记正文的 Markdown，`fields.showExplanation` 控制正文显示。直接使用共享编辑 schema 和读工具返回的引用字段。符号为 `entry.resolved.markdown`，术语为 `entry.referenceMarkdown`，笔记为 `referenceMarkdown`。
+
+术语有可用关联符号时，`read_dictionary_entry` 还返回 `entry.linkedSymbol` 与 `entry.referenceWithSymbolMarkdown`。直接复制组合 Markdown 可在正文或公式解释说明同时显示术语和符号。符号读取中可用 `entry.linkedTerm` 查找术语定义。这些字段经同一个已授权资料库快照解析。
 
 ## 服务版实现
 

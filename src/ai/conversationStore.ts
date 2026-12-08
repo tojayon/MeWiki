@@ -1,4 +1,5 @@
 import { aiConversationHasContent, aiConversationTitle, identifyAiConversation, legacyAiConversationsKey, touchAiConversation, type AiConversationSummary } from './conversations.ts';
+import { aiImageSize } from './images.ts';
 import { createAiSession, legacyAiSessionKey, restoreAiSessionSnapshot, type AiSession } from './session.ts';
 
 const databaseName = 'mewiki:ai-conversations';
@@ -127,7 +128,7 @@ function readRecovery(libraryId: string, row: SessionRow, raw: string | null | u
   if (copy.base !== row.revision && (!row.writer || copy.writer !== row.writer || copy.sequence! <= (row.sequence ?? 0))) return;
   const draft = copy.draft;
   const session = restoreAiSessionSnapshot(libraryId, copy.snapshot ?? (draft && {
-    ...row.value, draft: draft.draft, messageEdit: draft.messageEdit, inlineReferences: draft.inlineReferences,
+    ...row.value, draft: draft.draft, draftImages: draft.draftImages, messageEdit: draft.messageEdit, inlineReferences: draft.inlineReferences,
     inlineReferencesInvalid: draft.inlineReferencesInvalid, selection: draft.selection, references: draft.references,
     referenceMode: draft.referenceMode, libraryScope: draft.libraryScope, skillIds: draft.skillIds,
     memoryInstructions: draft.memoryInstructions, activeMaterialIds: draft.activeMaterialIds,
@@ -194,13 +195,13 @@ export async function openAiConversationStore(libraryId: string, storage: Pick<S
     stage: (value, includeTask = false) => {
       if (!recovery || value.conversationId !== active.id) return;
       // This recovery copy only bridges a reload in the same tab while IndexedDB is committing.
-      const { draft, messageEdit, inlineReferences, inlineReferencesInvalid, selection, references, referenceMode, libraryScope, skillIds, memoryInstructions, activeMaterialIds } = value;
+      const { draft, draftImages, messageEdit, inlineReferences, inlineReferencesInvalid, selection, references, referenceMode, libraryScope, skillIds, memoryInstructions, activeMaterialIds } = value;
       const metadata = { id: active.id, base: active.revision, writer, sequence: nextSequence(value) };
-      const editable = { draft: draft ?? '', messageEdit: messageEdit ?? null, inlineReferences: inlineReferences ?? [], inlineReferencesInvalid: inlineReferencesInvalid ?? false,
+      const editable = { draft: draft ?? '', draftImages, messageEdit: messageEdit ?? null, inlineReferences: inlineReferences ?? [], inlineReferencesInvalid: inlineReferencesInvalid ?? false,
         selection: selection ?? null, references: references ?? [], referenceMode: referenceMode ?? 'auto', libraryScope: libraryScope ?? false,
         skillIds: skillIds ?? [], memoryInstructions: memoryInstructions ?? '', activeMaterialIds: activeMaterialIds ?? [] };
       try {
-        const size = value.history.reduce((sum, message) => sum + message.content.length, value.output.length);
+        const size = value.history.reduce((sum, message) => sum + message.content.length + aiImageSize(message.images), value.output.length + aiImageSize(draftImages));
         const snapshot = includeTask && size < recoveryLimit ? JSON.stringify({ ...metadata, snapshot: value }) : '';
         const raw = snapshot && snapshot.length <= recoveryLimit ? snapshot : JSON.stringify({ ...metadata, draft: editable });
         if (raw.length <= recoveryLimit) { recovery.setItem(key, raw); staged = { value, raw }; }

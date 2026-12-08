@@ -1311,8 +1311,13 @@ test('configures a custom provider, verifies capabilities and keeps keys out of 
   await settings.getByLabel('API 地址', { exact: true }).fill('https://models.example.invalid/v1');
   await settings.getByLabel('API Key', { exact: true }).fill('fake-key-e2e-only');
   await settings.getByLabel('模型名称', { exact: true }).fill('my-agent-model');
+  const effort = settings.getByRole('combobox', { name: '推理强度', exact: true });
+  await effort.selectOption('high', { timeout: 5000 });
   await settings.getByRole('button', { name: '保存服务', exact: true }).click();
   await expect(settings.getByText('AI 服务配置已保存。', { exact: true })).toBeVisible();
+  expect(saved[0]).toMatchObject({ providers: [{ model: 'my-agent-model', reasoningEffort: 'high' }] });
+  await page.reload();
+  await expect(effort).toHaveValue('high');
   expect(JSON.stringify(saved)).toContain('fake-key-e2e-only');
   await expect(settings.getByLabel('API Key', { exact: true })).toHaveValue('');
   await settings.getByRole('button', { name: '测试服务', exact: true }).click();

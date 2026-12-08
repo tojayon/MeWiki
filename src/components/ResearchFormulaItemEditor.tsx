@@ -7,6 +7,7 @@ import ResearchFormulaSymbolPicker from "./ResearchFormulaSymbolPicker.tsx";
 import { FormulaSourceSelector } from "./ResearchFormulaRelations.tsx";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
 import { formulaOperators, type FormulaPart, type ResearchSymbolEntry } from "../domain/researchDictionary.ts";
+import { termForSymbol } from "../domain/researchTerms.ts";
 import { formulaLatexError } from "../domain/formulaLatex.ts";
 import { formulaOperatorPalette } from "./formulaOperatorPalette.ts";
 import { frequentFormulaOperators, loadFormulaOperatorUsage, recordFormulaOperatorUse } from "../state/formulaOperatorUsage.ts";
@@ -243,7 +244,7 @@ export function ResearchFormulaItemEditor({
                     aria-expanded={advancedOpen} aria-controls={advancedId}
                     onClick={() => setAdvancedOpen(value => !value)}><SlidersHorizontal size={14} /></button>
                   <button type="button" data-ui="icon-action" aria-label={t("符号说明")}
-                    title={[symbol.meaning, symbol.unit && t`单位：${symbol.unit}`, symbol.scope && t`范围：${symbol.scope}`, t("点击预览中的角标编辑，空位置点击 + 添加；回车完成，Esc 取消。")].filter(Boolean).join("\n")}><Info size={14} /></button>
+                    title={[termForSymbol(state.terms, symbol.id)?.meaning ?? symbol.meaning, symbol.unit && t`单位：${symbol.unit}`, symbol.scope && t`范围：${symbol.scope}`, t("点击预览中的角标编辑，空位置点击 + 添加；回车完成，Esc 取消。")].filter(Boolean).join("\n")}><Info size={14} /></button>
                   <button type="button" data-ui="icon-action" className="research-definition-open"
                     onClick={() => window.dispatchEvent(new CustomEvent("research-dictionary-open", { detail: symbol.id }))}
                     aria-label={t("打开词典词条")} title={t("打开词典词条")}><BookOpen size={14} /></button>

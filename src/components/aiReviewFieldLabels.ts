@@ -3,7 +3,7 @@ import { t } from '../i18n/locale.ts';
 export function aiReviewFieldLabel(field: string): string {
   const labels: Record<string, string> = {
     title: t('标题'), content: t('建议正文'), text: t('内容'), name: t('名称'), meaning: t('定义'), englishName: t('英文名称'), englishAbbreviation: t('英文缩写'), chineseAbbreviation: t('中文缩写'),
-    aliases: t('别名'), aliasEntries: t('别名'), atoms: t('原子词汇'), tags: t('标签'), scope: t('适用范围'), unit: t('单位'), status: t('状态'),
+    aliases: t('别名'), aliasEntries: t('别名'), atoms: t('原子词汇'), tags: t('标签'), scope: t('适用范围'), unit: t('单位'), status: t('状态'), symbolId: t('关联符号'),
     notation: t('符号模板'), slots: t('索引槽位'), category: t('分类'), library: t('笔记分区'), researchType: t('研究类型'), basisNoteIds: t('依据笔记'), reviewStatus: t('核对状态'),
     createdAt: t('创建时间'), updatedAt: t('修改时间'), reviewedAt: t('核对时间'), frontmatter: t('自定义属性'), noteIds: t('笔记'), annotations: t('角色标记'), relations: t('理论关系'), view: t('地图布局'),
     tex: 'LaTeX', caption: t('说明'), conditions: t('解释说明'), showExplanation: t('在正文中显示说明'), parts: t('内容'), outputs: t('结果'), layout: t('布局'), section: t('理论分区'),

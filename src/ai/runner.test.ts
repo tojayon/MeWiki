@@ -229,7 +229,7 @@ describe('native AI task loop', () => {
 
   it('tells the model to retain pending proposal results instead of rereading the unchanged original as a failure', () => {
     const prompt = buildAiSystemPrompt(createAiToolContext(createNotebookFixture(), 'a', ['fixture-definition']));
-    expect(prompt).toContain('读取工具始终返回原文');
+    expect(prompt).toContain('默认读取返回原文');
     expect(prompt).toContain('不要再用另一种工具重复提出相同改写');
     expect(prompt).toContain('同一轮并行读取');
   });

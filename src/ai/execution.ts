@@ -5,7 +5,7 @@ import { AI_MAX_TOOL_CALLS, AI_MAX_TOOL_ROUNDS } from './limits.ts';
 export type AiExecutionPhase = 'thinking' | 'tool' | 'responding' | 'review' | 'complete' | 'partial';
 export interface AiExecutionStep {
   tool: string; status: 'running' | 'complete' | 'reused' | 'error' | 'interrupted';
-  noteId?: string; blockId?: string; title?: string; detail?: string;
+  noteId?: string; blockId?: string; title?: string; detail?: string; outputCharacters?: number;
 }
 export interface AiRunMetrics { modelCalls: number; toolCalls: number; reusedCalls: number; repeatedCalls: number; failedCalls: number; durationMs: number }
 const text = (value: unknown, length: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= length;
@@ -24,7 +24,8 @@ export function restoreAiExecutionSteps(value: unknown): AiExecutionStep[] | und
     if (!step || typeof step !== 'object' || !text(step.tool, 128) || !/^[a-zA-Z0-9_-]+$/.test(step.tool) || !['running', 'complete', 'reused', 'error', 'interrupted'].includes(step.status)) continue;
     steps.push({ tool: step.tool, status: step.status === 'running' ? 'interrupted' : step.status,
       ...(text(step.noteId, 1000) ? { noteId: step.noteId, ...(text(step.blockId, 1000) ? { blockId: step.blockId } : {}), ...(text(step.title, 200) ? { title: step.title } : {}) } : {}),
-      ...(text(step.detail, 500) ? { detail: step.detail } : {}) });
+      ...(text(step.detail, 500) ? { detail: step.detail } : {}),
+      ...(typeof step.outputCharacters === 'number' && Number.isSafeInteger(step.outputCharacters) && step.outputCharacters >= 0 && step.outputCharacters <= 150000 ? { outputCharacters: step.outputCharacters } : {}) });
   }
   return steps;
 }

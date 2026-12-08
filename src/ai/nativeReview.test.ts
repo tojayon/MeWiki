@@ -200,6 +200,17 @@ describe('native operation review', () => {
     expect(occurrences(html, '环路')).toBe(1);
   });
 
+  it('shows both symbol names and rendered notation when reviewing a term rebinding', () => {
+    const state = createNotebookFixture();
+    state.terms = [{ id: 'linked-term', name: '状态', meaning: '系统状态。', aliases: [], symbolId: 'example-vector' }];
+    const { html } = renderReview(state, { action: 'term-save', entryId: 'linked-term', fields: { symbolId: 'example-input' } });
+    expect(html).toContain('data-review-field="symbolId"');
+    expect(html).toContain('关联符号');
+    expect(html).toContain('状态向量');
+    expect(html).toContain('输入向量');
+    expect(occurrences(html, 'class="katex"')).toBe(2);
+  });
+
   it('shows map relations using note and block names without duplicating unchanged relations', () => {
     const state = addTheoryMapDocument(createNotebookFixture(), '推导地图', ['fixture-definition', 'fixture-application', 'fixture-summary']);
     const map = state.theoryMaps!.documents.find(item => item.id === state.theoryMaps!.activeMapId)!;

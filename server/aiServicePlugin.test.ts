@@ -83,6 +83,18 @@ describe('local AI service API', () => {
     expect((await fetch(url + '/chat', { method: 'POST', headers: marker, body: JSON.stringify({ providerId: 'fake', messages: [] }) })).status).toBe(400);
     expect((await fetch(url + '/chat', { method: 'POST', headers: marker, body: 'x'.repeat(1024 * 1024 + 1) })).status).toBe(413);
   });
+  it('grants the additional chat request budget only to validated image data', async () => {
+    const { url, baseUrl } = await fixture();
+    const { revision } = await (await fetch(url + '/settings', { headers: marker })).json();
+    await fetch(url + '/settings', { method: 'PUT', headers: marker, body: JSON.stringify({ revision, defaultProviderId: 'fake', providers: [{ id: 'fake', name: '虚构服务', baseUrl, model: 'fixture', protocol: 'openai-chat' }] }) });
+    const image = { mediaType: 'image/png', data: 'iVBORw0KGgoA' + 'A'.repeat(600 * 1024) };
+    const send = (extra: object) => fetch(url + '/chat', { method: 'POST', headers: marker, body: JSON.stringify({ providerId: 'fake', messages: [{ role: 'user', content: '识别截图', ...extra }] }) });
+    const valid = await send({ images: [image, image] });
+    expect(valid.status).toBe(200);
+    expect(await valid.text()).toContain('"type":"done"');
+    const oversized = await send({ unrelated: 'x'.repeat(1024 * 1024) });
+    expect(oversized.status).toBe(413);
+  });
   it('forwards successive tool deltas over HTTP while the model stream is still open', async () => {
     const fragments = ['{"content":"第一段', '，第二段', '"}'];
     const event = (delta: unknown, finish_reason?: string) => 'data: ' + JSON.stringify({ choices: [{ delta, ...(finish_reason ? { finish_reason } : {}) }] }) + '\n\n';

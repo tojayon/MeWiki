@@ -75,11 +75,11 @@ describe("complete research library files", () => {
     await expect(createResearchLibraryFile(malformed)).rejects.toThrow("格式");
   });
 
-  it("round trips bilingual term names, alias identities and reference display choices", async () => {
+  it("round trips term names, alias identities, linked symbols and per-reference display choices", async () => {
     const notebook = createResearchNotebook();
     notebook.terms = [{ id: "term-bilingual", name: "均方误差", englishName: "Mean squared error", englishAbbreviation: "MSE", chineseAbbreviation: "均误",
-      aliases: ["平方误差均值"], aliasEntries: [{ id: "alias-mse", name: "平方误差均值" }], meaning: "误差平方的均值。", status: "active" }];
-    notebook.notes[0].blocks.push({ id: "bilingual-link", type: "paragraph", text: "[均方误差](mewiki-term:term-bilingual?display=full) 和 [MSE](mewiki-term:term-bilingual?display=english-abbreviation)" });
+      aliases: ["平方误差均值"], aliasEntries: [{ id: "alias-mse", name: "平方误差均值" }], meaning: "误差平方的均值。", status: "active", symbolId: "example-vector" }];
+    notebook.notes[0].blocks.push({ id: "bilingual-link", type: "paragraph", text: "[均方误差](mewiki-term:term-bilingual?display=full) 和 [MSE](mewiki-term:term-bilingual?display=english-abbreviation&symbol=example-input)" });
     const file = await createResearchLibraryFile(notebook);
     const restored = await parseResearchLibraryFile(JSON.stringify(file));
     expect(restored.notebook.terms).toEqual(notebook.terms);

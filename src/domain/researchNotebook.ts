@@ -9,6 +9,7 @@ import {
   type ResearchSymbolEntry,
 } from "./researchDictionary.ts";
 import { normalizeTermEntries, type ResearchTermEntry } from "./researchTerms.ts";
+import { cleanResearchMarkdownReferences } from "./researchMarkdownReferences.ts";
 import { listFormulaConsumers } from "./researchFormulaLinks.ts";
 import { createResearchFlow } from "./researchFlow.ts";
 import { isResearchRichBlock, normalizeResearchRichBlock, serializeResearchRichMarkdown, type ResearchRichContentBlock } from "./researchRichContent.ts";
@@ -1076,6 +1077,7 @@ export function serializeResearchMarkdown(
   note: ResearchNote,
   symbols: ResearchSymbolEntry[] = [],
   notes: ResearchNote[] = [],
+  terms: ResearchTermEntry[] = [],
 ): string {
   const renderBlocks = (blocks: ResearchNotebookBlock[], ownerNoteId = note.id, path: string[] = []): string =>
     blocks.map(block => renderBlock(block, ownerNoteId, path)).join("\n\n");
@@ -1169,8 +1171,11 @@ export function serializeResearchMarkdown(
     return `<!-- webbench-section: ${section} -->\n\n${text}`;
   });
   const metadata = serializeMetadataYaml(getResearchNoteMetadata(note));
-  const readable = [`# ${note.title}`, ...sectionedBody].join("\n\n");
-  const snapshot = readable.includes(`${researchNoteLinkUrl(note.id)}?atom=`) || flattenResearchBlocks(note.blocks).some(
+  const originalReadable = [`# ${note.title}`, ...sectionedBody].join("\n\n");
+  const readable = terms.length && originalReadable.includes("mewiki-term:") && originalReadable.includes("symbol=")
+    ? cleanResearchMarkdownReferences(originalReadable, { notes, symbols, terms }, "combined-terms")
+    : originalReadable;
+  const snapshot = readable !== originalReadable || readable.includes(`${researchNoteLinkUrl(note.id)}?atom=`) || flattenResearchBlocks(note.blocks).some(
     (block) => block.type === "noteEmbed" || block.type === "external" || block.type === "examples" || block.type === "media" || block.type === "bookmark" || isResearchRichBlock(block)
       || block.type === "formula" && (typeof block.showExplanation === "boolean" || !!block.conditions?.trim()),
   )

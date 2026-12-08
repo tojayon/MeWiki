@@ -20,6 +20,62 @@ async function setup(page: Page, english = false) {
   const ai = page.getByTestId('mewiki-ai-workspace'); await expect(ai).toBeVisible(); return ai;
 }
 const textFile = (name = '参考.md', text = '材料结论：需要保留可追溯的引用。') => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+
+test('pastes screenshots into the draft and sends only the remaining image with the current task', async ({ page }) => {
+  const ai = await setup(page);
+  const input = ai.getByLabel('任务要求', { exact: true });
+  await expect(input).toBeEditable();
+  await ai.getByRole('button', { name: '对话历史', exact: true }).click();
+  await ai.getByRole('button', { name: '新建对话', exact: true }).click();
+  await expect(input).toBeEditable();
+  const pasteImage = () => input.evaluate(async element => {
+    const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 200;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#16549d'; context.fillRect(0, 0, 320, 200);
+    context.fillStyle = 'white'; context.fillText('Screenshot fixture', 20, 35);
+    const image = await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!)));
+    const clipboardData = new DataTransfer(); clipboardData.items.add(new File([image], 'image.png', { type: 'image/png' }));
+    return element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  const turns: { role: string; content: string; images?: { mediaType: string; data: string }[] }[][] = [];
+  await page.route('**/api/mewiki/ai/chat', route => {
+    turns.push(route.request().postDataJSON().messages);
+    const message = turns.length === 1 ? { role: 'assistant', content: '', toolCalls: [{ id: 'screenshots-tool', name: 'get_product_help', arguments: '{}' }] }
+      : { role: 'assistant', content: turns.length === 2 ? '截图已识别。' : '收到追问。' };
+    return route.fulfill({ contentType: 'application/x-ndjson', body: JSON.stringify({ type: 'done', result: { message, usage: { inputTokens: 1, outputTokens: 1 } } }) + '\n' });
+  });
+  expect(await pasteImage()).toBe(false);
+  const draft = ai.getByRole('group', { name: '待发送截图' });
+  await expect(draft.getByRole('img')).toHaveCount(1);
+  await expect(draft.getByRole('img')).toHaveJSProperty('naturalWidth', 320);
+  expect(await pasteImage()).toBe(false);
+  await expect(draft.getByRole('img')).toHaveCount(2);
+  await draft.getByRole('button', { name: '移除截图 1', exact: true }).click();
+  await expect(draft.getByRole('img')).toHaveCount(1);
+  await expect(input).toHaveValue('');
+  expect(turns).toHaveLength(0);
+  await ai.getByRole('button', { name: '发送消息', exact: true }).click();
+  await expect(ai.getByText('截图已识别。', { exact: true })).toBeVisible({ timeout: 15000 });
+  await expect(draft).toHaveCount(0);
+  expect(turns).toHaveLength(2);
+  const user = turns[0].find(message => message.images)!;
+  expect(user).toMatchObject({ role: 'user', content: '请描述截图的主要内容。', images: [{ mediaType: 'image/png', data: expect.stringMatching(/^iVBOR/) }] });
+  expect(turns[1].find(message => message.images)).toEqual(user);
+  await page.reload();
+  await openAiWorkspace(page);
+  await expect(ai.getByRole('group', { name: '消息截图' }).getByRole('img')).toHaveCount(1);
+  expect(await input.evaluate(element => {
+    const clipboardData = new DataTransfer(); clipboardData.setData('text/plain', '继续解释');
+    return element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  })).toBe(true);
+  await input.fill('继续解释');
+  await ai.getByRole('button', { name: '发送消息', exact: true }).click();
+  await expect(ai.getByText('收到追问。', { exact: true })).toBeVisible({ timeout: 15000 });
+  expect(turns[2].some(message => message.images)).toBe(false);
+  await ai.getByRole('button', { name: '清空会话', exact: true }).click();
+  await ai.getByRole('button', { name: '确认清空', exact: true }).click();
+  await expect(ai.getByRole('group', { name: '消息截图' })).toHaveCount(0);
+});
 function docx(text: string) {
   return Buffer.from(zipSync({ '[Content_Types].xml': strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'), 'word/document.xml': strToU8(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p><w:p><w:r><w:t>第二段与表格内容</w:t></w:r></w:p></w:body></w:document>`) }));
 }

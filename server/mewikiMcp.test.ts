@@ -13,7 +13,7 @@ it('submits proposals over MCP without changing the notebook or replacing active
   const settingsFile = path.join(root, 'settings.json');
   const store = new ResearchLibraryStore({ settingsFile });
   const notebook = createNotebookFixture();
-  notebook.terms = [...(notebook.terms ?? []), { id: 'mcp-term', name: '校验信号', meaning: '用于验证工具链。', aliases: ['验证信号'] }];
+  notebook.terms = [...(notebook.terms ?? []), { id: 'mcp-term', name: '校验信号', meaning: '用于验证工具链。', aliases: ['验证信号'], symbolId: 'example-matrix' }];
   const profile = await store.registerLibrary({ name: 'MCP fixture', directory: path.join(root, 'notes'), mode: 'create', notebook });
   const libraryId = profile.id;
   const active = await store.aiConversations(libraryId, 'open', {}) as { session: { conversationId: string } };
@@ -25,6 +25,7 @@ it('submits proposals over MCP without changing the notebook or replacing active
   try {
     await client.connect(transport);
     expect(client.getInstructions()).toContain('公式解释说明');
+    expect(client.getInstructions()).toContain('entry.referenceWithSymbolMarkdown');
     expect((await client.listTools()).tools.map(tool => tool.name)).toContain('submit_review');
     const noteId = 'fixture-definition', blockId = noteId + ':text';
     const call = (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args });
@@ -56,6 +57,8 @@ it('submits proposals over MCP without changing the notebook or replacing active
     const term = (await read('read_dictionary_entry', { kind: 'term', entryId: termResult.terms[0].id })).entry;
     expect(term).toMatchObject({
       meaning: '用于验证工具链。', referenceMarkdown: expect.stringContaining('mewiki-term:mcp-term'),
+      symbolId: 'example-matrix', referenceWithSymbolMarkdown: '[校验信号](mewiki-term:mcp-term?symbol=example-matrix)',
+      linkedSymbol: { id: 'example-matrix', resolved: { tex: '\\boldsymbol{K}' } },
     });
     expect((await call('get_edit_schema', { action: 'term-save' })).isError).toBe(true);
     const symbolId = 'example-matrix';
@@ -65,7 +68,9 @@ it('submits proposals over MCP without changing the notebook or replacing active
     const formula = { action: 'block-insert', noteId, blockType: 'formula',
       fields: { tex: '\\boldsymbol{K}', parts: [{ type: 'symbol', entryId: symbolId, bindings: {} }] } };
     expect((await call('propose_edit', formula)).isError).toBe(true);
-    const symbol = (await read('read_dictionary_entry', { kind: 'symbol', entryId: symbolId })).entry.resolved;
+    const symbolEntry = (await read('read_dictionary_entry', { kind: 'symbol', entryId: symbolId })).entry;
+    expect(symbolEntry.linkedTerm).toMatchObject({ id: 'mcp-term', meaning: '用于验证工具链。' });
+    const symbol = symbolEntry.resolved;
     expect(symbol.markdown).toContain('mewiki-symbol:example-matrix');
     const source = await read('read_note', { noteId: 'fixture-conditions' });
     expect(source.referenceMarkdown).toBe('[适用条件](#research-note/fixture-conditions)');
@@ -78,7 +83,7 @@ it('submits proposals over MCP without changing the notebook or replacing active
       }
       expect(fields.showExplanation.type).toBe('boolean');
     }
-    const conditions = `**适用范围**\n\n- 用 ${symbol.markdown} 计算 $x^2$。\n- 按 ${term.referenceMarkdown} 判断，详见 ${source.referenceMarkdown}。`;
+    const conditions = `**适用范围**\n\n- 用 ${symbol.markdown} 计算 $x^2$。\n- 按 ${term.referenceWithSymbolMarkdown} 判断，详见 ${source.referenceMarkdown}。`;
     await read('propose_edit', { ...formula, fields: { ...formula.fields, conditions, showExplanation: true } });
     const edit = { action: 'block-update', noteId, blockId, fields: { text: '待审文字' } };
     expect((await call('propose_edit', edit)).isError).toBe(true);

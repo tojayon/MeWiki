@@ -82,6 +82,40 @@ describe('native Agent tool contract and review lifecycle', () => {
     expect(() => applyAiProposal(modified, proposal, 'a')).toThrow(/变化/);
   });
 
+  it('reads, proposes and restores a term-to-symbol binding through normal review', () => {
+    const state = createNotebookFixture();
+    const entryId = 'bound-term', symbolId = 'example-vector';
+    (state.terms ??= []).push({ id: entryId, name: '状态变量', meaning: '系统状态的分量。', aliases: [] });
+    const ctx = createAiToolContext(state, 'a', ['fixture-definition']);
+    executeAiTool(ctx, 'read_dictionary_entry', { kind: 'term', entryId });
+    expect(executeAiTool(ctx, 'get_edit_schema', { action: 'term-save' })).toMatchObject({
+      fields: { properties: { symbolId: { type: 'string' } } },
+    });
+    const args = { action: 'term-save', entryId, fields: { symbolId } };
+    expect(() => executeAiTool(ctx, 'propose_edit', args)).toThrow(/读取/);
+    executeAiTool(ctx, 'read_dictionary_entry', { kind: 'symbol', entryId: symbolId });
+    executeAiTool(ctx, 'propose_edit', args);
+    const proposal = ctx.proposals[0], applied = applyAiProposal(state, proposal, 'a');
+    const read = createAiToolContext(applied.state, 'a', []);
+    expect(executeAiTool(read, 'read_dictionary_entry', { kind: 'term', entryId })).toMatchObject({
+      entry: {
+        symbolId, referenceMarkdown: '[状态变量](mewiki-term:bound-term)',
+        referenceWithSymbolMarkdown: '[状态变量](mewiki-term:bound-term?symbol=example-vector)',
+        linkedSymbol: { id: symbolId, resolved: { tex: expect.stringContaining('(t)') } },
+      },
+    });
+    expect(executeAiTool(read, 'read_dictionary_entry', { kind: 'symbol', entryId: symbolId })).toMatchObject({
+      entry: { linkedTerm: { id: entryId, name: '状态变量', meaning: '系统状态的分量。' } },
+    });
+    const session = { ...createAiSession('a'), proposals: [proposal], changes: [applied.change], appliedIds: [proposal.id] };
+    const recovered = readAiSession('a', { getItem: () => JSON.stringify(session) });
+    expect(recovered.changes).toHaveLength(1);
+    expect(undoAiChange(applied.state, recovered.changes[0], 'a').terms).toEqual(state.terms);
+
+    executeAiTool(read, 'propose_edit', { ...args, fields: { symbolId: '' } });
+    expect(applyAiProposal(applied.state, read.proposals[0], 'a').state.terms?.find(term => term.id === entryId)?.symbolId).toBeUndefined();
+  });
+
   it('chains approved native edits to different blocks but rejects later user changes', () => {
     const state = createNotebookFixture();
     state.notes.find(note => note.id === 'fixture-definition')!.blocks.push({ id: 'second', type: 'paragraph', text: '第二段' });

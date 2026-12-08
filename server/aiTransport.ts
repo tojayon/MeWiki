@@ -4,6 +4,7 @@ import { checkedResponsesReasoning } from '../src/ai/types.ts';
 import { AiServiceError, type AiProviderSecret } from './aiProviderStore.ts';
 import { aiHttpFailure } from '../src/ai/failures.ts';
 import { AI_MAX_CONTEXT_MESSAGES, AI_MAX_TOOL_CALLS } from '../src/ai/limits.ts';
+import { aiImageSize, aiImageUrl, AI_IMAGE_COUNT_LIMIT, AI_IMAGE_TOTAL_LIMIT, restoreAiImages } from '../src/ai/images.ts';
 
 export interface AiChatInput { messages: AiMessage[]; tools?: AiToolDefinition[]; model?: string }
 export interface AiTransportOptions {
@@ -39,9 +40,14 @@ function headers(provider: AiProviderSecret): Record<string, string> {
 }
 function chatPayload(provider: AiProviderSecret, input: AiChatInput): Record<string, unknown> {
   const model = input.model ?? provider.model;
+  const effort = provider.reasoningEffort;
   if (provider.protocol === 'openai-chat') return {
     model, stream: true, stream_options: { include_usage: true },
-    messages: input.messages.map(message => ({ role: message.role, content: message.content || (message.toolCalls?.length ? null : ''),
+    ...(effort ? { reasoning_effort: effort } : {}),
+    messages: input.messages.map(message => ({ role: message.role, content: message.images?.length ? [
+      ...(message.content ? [{ type: 'text', text: message.content }] : []),
+      ...message.images.map(image => ({ type: 'image_url', image_url: { url: aiImageUrl(image) } })),
+    ] : message.content || (message.toolCalls?.length ? null : ''),
       ...(message.toolCallId ? { tool_call_id: message.toolCallId } : {}),
       ...(message.toolCalls?.length ? { tool_calls: message.toolCalls.map(call => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } })) } : {}),
     })),
@@ -55,11 +61,16 @@ function chatPayload(provider: AiProviderSecret, input: AiChatInput): Record<str
       if (message.role === 'tool') items.push({ type: 'function_call_output', call_id: message.toolCallId, output: message.content });
       else {
         if (message.role === 'assistant' && message.responsesReasoning) items.push(...message.responsesReasoning.map(item => ({ ...item })));
-        if (message.content) items.push({ role: message.role, content: message.content });
+        if (message.images?.length) items.push({ role: message.role, content: [
+          ...(message.content ? [{ type: 'input_text', text: message.content }] : []),
+          ...message.images.map(image => ({ type: 'input_image', image_url: aiImageUrl(image), detail: 'auto' })),
+        ] });
+        else if (message.content) items.push({ role: message.role, content: message.content });
         for (const call of message.toolCalls ?? []) items.push({ type: 'function_call', call_id: call.id, name: call.name, arguments: call.arguments });
       }
     }
     return { model, stream: true, store: false, include: ['reasoning.encrypted_content'], max_output_tokens: 8192, instructions: system, input: items,
+      ...(effort ? { reasoning: { effort } } : {}),
       ...(input.tools?.length ? { tools: input.tools.map(tool => ({ type: 'function', ...tool, strict: false })) } : {}),
     };
   }
@@ -71,6 +82,7 @@ function chatPayload(provider: AiProviderSecret, input: AiChatInput): Record<str
     if (message.role === 'tool') content.push({ type: 'tool_result', tool_use_id: message.toolCallId, content: message.content });
     else {
       if (message.content) content.push({ type: 'text', text: message.content });
+      for (const image of message.images ?? []) content.push({ type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.data } });
       for (const call of message.toolCalls ?? []) {
         let argumentsObject: unknown;
         try { argumentsObject = JSON.parse(call.arguments); } catch { throw new AiServiceError('历史工具参数不是有效的 JSON，请开始新任务。'); }
@@ -89,10 +101,19 @@ function chatPayload(provider: AiProviderSecret, input: AiChatInput): Record<str
 export function checkedAiChatInput(value: unknown): AiChatInput {
   const body = record(value);
   if (!Array.isArray(body.messages) || !body.messages.length || body.messages.length > AI_MAX_CONTEXT_MESSAGES) throw new AiServiceError('AI 对话消息数量无效。');
+  let imageCount = 0, imageSize = 0;
   const messages = body.messages.map((item): AiMessage => {
     const message = record(item);
     if (!['system', 'user', 'assistant', 'tool'].includes(str(message.role)) || typeof message.content !== 'string' || message.content.length > 262144) throw new AiServiceError('AI 对话消息无效或过长。');
     const result: AiMessage = { role: message.role as AiMessage['role'], content: message.content };
+    if (message.images !== undefined) {
+      const images = message.role === 'user' ? restoreAiImages(message.images) : undefined;
+      if (!images) throw new AiServiceError('AI 消息的图片无效或超出大小限制。');
+      imageCount += images.length;
+      imageSize += aiImageSize(images);
+      if (imageCount > AI_IMAGE_COUNT_LIMIT || imageSize > AI_IMAGE_TOTAL_LIMIT) throw new AiServiceError('AI 消息的图片无效或超出大小限制。');
+      if (images.length) result.images = images;
+    }
     if (message.responsesReasoning !== undefined) {
       if (message.role !== 'assistant') throw new AiServiceError('AI 推理续接数据无效或过长。');
       try { result.responsesReasoning = checkedResponsesReasoning(message.responsesReasoning); }
@@ -162,10 +183,11 @@ async function responseText(response: Response, signal: AbortSignal, touch: () =
     return result + decoder.decode();
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
-function checkStatus(response: Response, models = false) {
+function checkStatus(response: Response, models = false, hasImages = false) {
   if (!response.ok) {
     void response.body?.cancel().catch(() => {});
     const failure = aiHttpFailure(response.status);
+    if (hasImages && [400, 422].includes(response.status)) throw new AiServiceError(`AI 服务拒绝了含截图的请求（HTTP ${response.status}），请检查模型和接口是否支持图像输入，或缩小截图。`, response.status, failure);
     if (response.status === 429) {
       const retry = response.headers.get('retry-after')?.trim();
       const wait = retry && /^\d+(?:\.\d+)?$/.test(retry) ? Number(retry) * 1000 : retry ? Date.parse(retry) - Date.now() : NaN;
@@ -183,9 +205,11 @@ interface StreamState {
   complete: boolean;
   responsesReasoning?: AiMessage['responsesReasoning'];
 }
-function usage(state: StreamState, input: unknown, output: unknown) {
+function usage(state: StreamState, input: unknown, output: unknown, details?: unknown) {
   if (input !== undefined) state.usage.inputTokens = tokens(input);
   if (output !== undefined) state.usage.outputTokens = tokens(output);
+  const cached = record(details).cached_tokens;
+  if (typeof cached === 'number' && Number.isSafeInteger(cached) && cached >= 0 && cached <= state.usage.inputTokens) state.usage.cachedInputTokens = cached;
 }
 function incomplete(reason: unknown) {
   if (['length', 'max_tokens', 'max_output_tokens', 'content_filter', 'refusal'].includes(str(reason))) throw new AiServiceError('AI 输出达到限制或被服务阻止，请缩小任务后重试。', 400, { kind: 'request', recovery: 'revise', status: 400 });
@@ -208,7 +232,7 @@ function finalResponses(state: StreamState, value: unknown) {
     }
     state.content = content; state.calls = calls;
   }
-  const count = record(response.usage); usage(state, count.input_tokens, count.output_tokens); state.complete = true;
+  const count = record(response.usage); usage(state, count.input_tokens, count.output_tokens, count.input_tokens_details); state.complete = true;
 }
 function parseEvent(state: StreamState, protocol: AiProtocol, source: string, append: (text: string) => void) {
   if (source === '[DONE]') { if (protocol === 'openai-chat') state.complete = true; return; }
@@ -216,7 +240,7 @@ function parseEvent(state: StreamState, protocol: AiProtocol, source: string, ap
   try { value = record(JSON.parse(source)); } catch { throw new AiServiceError('AI 流式响应格式无效。', 502); }
   if (value.error || value.type === 'error' || value.type === 'response.failed' || value.type === 'response.incomplete') throw new AiServiceError('AI 服务返回错误或未完整结束，请检查模型后重试。', 502);
   if (protocol === 'openai-chat') {
-    const count = record(value.usage); usage(state, count.prompt_tokens, count.completion_tokens);
+    const count = record(value.usage); usage(state, count.prompt_tokens, count.completion_tokens, count.prompt_tokens_details);
     for (const choice of array(value.choices).slice(0, 1)) {
       const item = record(choice); const delta = record(item.delta);
       append(str(delta.content));
@@ -271,7 +295,7 @@ function parseFull(state: StreamState, protocol: AiProtocol, value: unknown) {
     const choice = record(array(body.choices)[0]); incomplete(choice.finish_reason);
     const message = record(choice.message); state.content = str(message.content);
     array(message.tool_calls).forEach((item, index) => { const call = record(item); const fn = record(call.function); state.calls.set(String(index), { id: str(call.id), name: str(fn.name), arguments: str(fn.arguments) }); });
-    const count = record(body.usage); usage(state, count.prompt_tokens, count.completion_tokens);
+    const count = record(body.usage); usage(state, count.prompt_tokens, count.completion_tokens, count.prompt_tokens_details);
   } else {
     incomplete(body.stop_reason);
     array(body.content).forEach((item, index) => { const block = record(item); if (block.type === 'text') state.content += str(block.text); if (block.type === 'tool_use') state.calls.set(String(index), { id: str(block.id), name: str(block.name), arguments: JSON.stringify(block.input ?? {}) }); });
@@ -284,7 +308,7 @@ export async function completeAi(provider: AiProviderSecret, input: AiChatInput,
   const checked = checkedAiChatInput(input);
   return transport(options, async (signal, touch) => {
     const response = await (options.fetch ?? globalThis.fetch)(aiEndpoint(provider.baseUrl, provider.protocol), { method: 'POST', headers: headers(provider), body: JSON.stringify(chatPayload(provider, checked)), signal, redirect: 'error' });
-    checkStatus(response);
+    checkStatus(response, false, checked.messages.some(message => !!message.images?.length));
     if (signal.aborted) throw new AiServiceError('AI 请求已取消。');
     const state: StreamState = { content: '', calls: new Map(), usage: { inputTokens: 0, outputTokens: 0 }, complete: false };
     const secretForms = provider.apiKey ? [...new Set([provider.apiKey, JSON.stringify(provider.apiKey).slice(1, -1)])].sort((a, b) => b.length - a.length) : [];

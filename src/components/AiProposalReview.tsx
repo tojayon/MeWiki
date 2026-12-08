@@ -19,6 +19,8 @@ import AiProposalConflict from './AiProposalConflict.tsx';
 import AiTextCannon from './AiTextCannon.tsx';
 import { AiReviewPair, TextDiff, RenderedTextDiff, type AiReviewPresentation } from './AiReviewChanges.tsx';
 import { textOf, isTextBlock } from '../ai/reviewContent.ts';
+import { aiEditReviewKey } from '../ai/editTask.ts';
+import { aiSectionReview } from '../ai/noteSections.ts';
 import './AiProposalReview.css';
 
 /** A stale suggestion can still be inspected against its captured original; it cannot be applied. */
@@ -43,8 +45,9 @@ function reviewModel(state: ResearchNotebookState, proposal: AiProposal, library
   }
 }
 
-export default function AiProposalReview({ proposal, proposals, state, libraryId, changes, disabledReason, mutating, running = false, streaming = false, autoFollow = false, focusKey = 0, onStop, onApply, onApplyItem, onReject, onRevise, onEditingChange, onClose, onSelect, onOpenNote, pageControls, panelControls }: {
+export default function AiProposalReview({ proposal, proposals, state, libraryId, changes, sectionReviewGroups, disabledReason, mutating, running = false, streaming = false, autoFollow = false, focusKey = 0, onStop, onApply, onApplyItem, onReject, onRevise, onEditingChange, onClose, onSelect, onOpenNote, pageControls, panelControls }: {
   proposal: AiProposal | null; proposals: AiProposal[]; state: ResearchNotebookState; libraryId: string; changes: AiChange[];
+  sectionReviewGroups?: Record<string, string>;
   disabledReason: string; mutating: boolean; onApply: (proposals: AiProposal[]) => void; onClose: () => void; onSelect: (id: string) => void;
   running?: boolean; streaming?: boolean; autoFollow?: boolean; focusKey?: number; onStop?: () => void;
   onApplyItem?: (proposal: AiProposal) => void; onReject?: (proposal: AiProposal) => void;
@@ -54,9 +57,10 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
 }) {
   useLocale();
   const { preview, error } = useMemo(() => proposal ? reviewModel(state, proposal, libraryId, changes) : { preview: null, error: '' }, [state, proposal, libraryId, changes]);
-  const group = useMemo(() => proposal ? aiProposalTarget(proposal) === 'note' ? proposals.filter(item => aiProposalTargetKey(item) === aiProposalTargetKey(proposal)) : [proposal] : [], [proposal, proposals]);
+  const targetKey = useCallback((item: AiProposal) => aiEditReviewKey(sectionReviewGroups, item) ?? (aiProposalTarget(item) === 'note' ? aiProposalTargetKey(item) : item.id), [sectionReviewGroups]);
+  const group = useMemo(() => proposal ? proposals.filter(item => targetKey(item) === targetKey(proposal)) : [], [proposal, proposals, targetKey]);
   const conflicts = useMemo(() => group.map(item => ({ item, ...reviewModel(state, item, libraryId, changes) })).filter(item => item.error), [state, group, libraryId, changes]);
-  const targetKey = (item: AiProposal) => aiProposalTarget(item) === 'note' ? aiProposalTargetKey(item) : item.id;
+  const section = proposal && sectionReviewGroups?.[proposal.id] ? aiSectionReview(proposal) : undefined;
   const targets = [...new Map(proposals.map(item => [targetKey(item), item])).values()];
   const noteReview = useMemo(() => {
     if (!proposal || aiProposalTarget(proposal) !== 'note') return null;
@@ -97,7 +101,7 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
     setEditingIds(ids => editing ? ids.includes(id) ? ids : [...ids, id] : ids.includes(id) ? ids.filter(item => item !== id) : ids);
     onEditingChange?.(id, editing);
   }, [onEditingChange]);
-  const reviewKey = JSON.stringify([libraryId, proposal ? aiProposalTargetKey(proposal) : state.activeNoteId, focusKey]);
+  const reviewKey = JSON.stringify([libraryId, proposal ? targetKey(proposal) : state.activeNoteId, focusKey]);
   const [tabSelection, setTabSelection] = useState<{ key: string; tabs: Record<string, string> }>({ key: reviewKey, tabs: {} });
   if (tabSelection.key !== reviewKey) setTabSelection({ key: reviewKey, tabs: {} });
   const [focusSelection, setFocusSelection] = useState({ key: reviewKey, proposal });
@@ -249,7 +253,7 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
 
   const currentNote = state.notes.find(note => note.id === state.activeNoteId);
   const reviewError = (noteReview ? noteReview.error : error) || disabledReason;
-  const applyLabel = group.length > 1 ? t('应用当前页面修改') : t('应用建议');
+  const applyLabel = section ? t('应用本章修改') : group.length > 1 ? t('应用当前页面修改') : t('应用建议');
   const canReplay = !running && !streaming && !mutating && mode === 'rendered' && !!proposal && !!noteReview?.available && !noteReview.error && !editingIds.length;
   const replaying = canReplay && replayProposal === proposal;
   if (replayProposal && (!canReplay || replayProposal !== proposal)) setReplayProposal(null);
@@ -262,6 +266,7 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
       <div className="mewiki-ai-review-leading">
         {pageControls}
         <GitCompareArrows size={16} aria-hidden="true" /><strong>{t('修改预览')}</strong>
+        {section && <span className="mewiki-ai-review-status" title={section.title || t('开头正文')}>{section.title || t('开头正文')}</span>}
         {(running || streaming) && <span className="mewiki-ai-review-status" role="status">{streaming ? t('正在修改') : t('任务执行中…')}</span>}
       </div>
       {proposal && (noteReview || proposal.kind !== 'native') && <div className="mewiki-ai-review-counts" aria-label={t`新增 ${counts.added} 行，删除 ${counts.removed} 行`}><span>+{counts.added}</span><span>−{counts.removed}</span></div>}

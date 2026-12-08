@@ -64,6 +64,8 @@
 .research-term-field { display: grid; min-width: 0; gap: 7px; color: var(--term-editor-ink); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); font-weight: 600; }
 .research-term-field-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .research-term-field-required { color: var(--term-editor-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 11); font-weight: 400; }
+.research-term-symbol-field { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.research-term-symbol-field > .research-selection-field { flex: 1; min-width: 0; }
 .research-term-editor :is(input:not([type="checkbox"]), textarea) { box-sizing: border-box; width: 100%; min-width: 0; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; padding: 8px 10px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); font: inherit; font-size: calc(var(--mewiki-interface-unit, 1px) * 14); font-weight: 400; line-height: 1.6; }
 .research-term-editor input:not([type="checkbox"]) { min-height: 38px; }
 .research-term-editor input.research-term-name-input { min-height: 42px; font-size: calc(var(--mewiki-interface-unit, 1px) * 16); font-weight: 600; }

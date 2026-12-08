@@ -10,20 +10,26 @@ import { aiTaskNoteIds, freezeAiTaskSupport, type AiTaskSupport } from './taskSu
 import { aiBlockReferenceAddress, aiReferenceContext, aiReferencedNoteIds, combineAiReferences, type AiObjectReference } from './references.ts';
 import { restoreAiInlineReferences, type AiInlineReference } from './inlineReferences.ts';
 import { t } from '../i18n/locale.ts';
+import type { AiImage } from './images.ts';
+import type { AiEditTask } from './editTask.ts';
+import { isMeWikiManualNote } from '../domain/meWikiManual.ts';
 
 export interface AiChatRequestRecord {
   messageId: string; providerId: string; model: string; noteIds: string[]; contextKey: string; scopeKey: string; baseline: string;
   memoryInstructions?: string;
   support?: AiTaskSupport;
   inlineReferences?: AiInlineReference[];
+  editTaskId?: string;
 }
 export interface AiChatTask {
   session: AiSession; prompt: string; noteIds: string[]; history: AiConversationMessage[]; memoryInstructions?: string;
+  images?: AiImage[];
   provider: AiProvider; model: string; selection?: AiTextSelection;
   materials: AiMaterial[];
   checkpoint?: AiTaskCheckpoint;
   support?: AiTaskSupport;
   inlineReferences?: AiInlineReference[];
+  editTask?: AiEditTask;
 }
 function assistant(provider: AiProvider, model: string, contextKey: string): AiConversationMessage {
   return { role: 'assistant', id: crypto.randomUUID(), content: '', status: 'running', contextKey, providerName: provider.name, model, activity: { tools: [], proposalIds: [] } };
@@ -55,7 +61,7 @@ function taskHistory(history: AiConversationMessage[], provider: AiProvider, rec
     return user.contextKey === aiHistoryContextKey(provider, model, noteIds, user.selection, materials, { ...support, references });
   });
 }
-export function beginAiChatTask(previous: AiSession, provider: AiProvider, model: string, prompt: string, noteIds: string[], state: ResearchNotebookState, input?: AiTaskSupport): AiChatTask {
+export function beginAiChatTask(previous: AiSession, provider: AiProvider, model: string, prompt: string, noteIds: string[], state: ResearchNotebookState, input?: AiTaskSupport, longEdit = false): AiChatTask {
   const selection = previous.selection;
   const inlineReferences = restoreAiInlineReferences(previous.inlineReferences ?? [], prompt);
   if (!inlineReferences || previous.inlineReferencesInvalid) throw new Error('句内引用已失效，请检查引用文字后重新选择。');
@@ -69,17 +75,29 @@ export function beginAiChatTask(previous: AiSession, provider: AiProvider, model
   const ids = selection ? [selection.noteId] : [...new Set([...baseIds, ...referencedNotes])];
   const materials = selectAiMaterials(previous.materials ?? [], previous.activeMaterialIds ?? []);
   const contextKey = aiHistoryContextKey(provider, model, ids, selection, materials, support);
-  const user: AiConversationMessage = { role: 'user', id: crypto.randomUUID(), content: prompt, contextKey, ...(selection ? { selection } : {}), ...(support?.scope ? { libraryScope: support.scope === 'library' } : {}), ...(materials.length ? { materialIds: materials.map(item => item.id) } : {}), ...(inlineReferences.length ? { inlineReferences } : {}), ...(support ? { references: support.references, pinnedReferences, referenceNames: aiReferenceContext(state, support.references).map(item => item.label), skillIds: support.guidance.skills.map(item => item.id), skillNames: support.guidance.skills.map(item => item.name), libraryGuidance: !!support.guidance.instructions } : {}) };
-  const record: AiChatRequestRecord = { messageId: user.id!, providerId: provider.id, model, noteIds: ids, contextKey, scopeKey: aiRequestScopeKey(ids, selection), baseline: taskBaseline(state, ids), memoryInstructions: previous.memoryInstructions, ...(support ? { support } : {}), ...(inlineReferences.length ? { inlineReferences } : {}) };
-  return { session: { ...runningSession(previous, [...previous.history, user, assistant(provider, model, contextKey)], record, provider), draft: '', selection: undefined, references: support?.scope ? structuredClone(previous.references ?? []) : [], libraryScope: support?.scope === 'library' || undefined, inlineReferences: [], inlineReferencesInvalid: undefined, checkpoint: undefined, finishReason: undefined },
-    provider, model, prompt, noteIds: ids, selection, materials, memoryInstructions: previous.memoryInstructions, support, inlineReferences,
+  let editTask: AiEditTask | undefined;
+  if (longEdit) {
+    const note = ids.length === 1 ? state.notes.find(note => note.id === ids[0]) : undefined;
+    if (!note || isMeWikiManualNote(note) || selection || !prompt.trim() || support?.scope === 'library' || support?.references.some(reference => reference.kind === 'block')) throw new Error('长笔记编辑需要一篇可编辑笔记和文字任务，请取消选区或整库检索。');
+    const current = previous.editTask;
+    editTask = current?.noteId === note.id && current.contextKey === contextKey && !current.completed ? current :
+      { id: crypto.randomUUID(), noteId: note.id, contextKey, goal: prompt, decisions: '', next: '', reviewed: [], proposalIds: [] };
+  }
+  const images = previous.draftImages;
+  const user: AiConversationMessage = { role: 'user', id: crypto.randomUUID(), content: prompt, contextKey, ...(images?.length ? { images } : {}), ...(selection ? { selection } : {}), ...(support?.scope ? { libraryScope: support.scope === 'library' } : {}), ...(materials.length ? { materialIds: materials.map(item => item.id) } : {}), ...(inlineReferences.length ? { inlineReferences } : {}), ...(support ? { references: support.references, pinnedReferences, referenceNames: aiReferenceContext(state, support.references).map(item => item.label), skillIds: support.guidance.skills.map(item => item.id), skillNames: support.guidance.skills.map(item => item.name), libraryGuidance: !!support.guidance.instructions } : {}) };
+  const record: AiChatRequestRecord = { messageId: user.id!, providerId: provider.id, model, noteIds: ids, contextKey, scopeKey: aiRequestScopeKey(ids, selection), baseline: taskBaseline(state, ids), memoryInstructions: previous.memoryInstructions, ...(support ? { support } : {}), ...(inlineReferences.length ? { inlineReferences } : {}), ...(editTask ? { editTaskId: editTask.id } : {}) };
+  return { session: { ...runningSession(previous, [...previous.history, user, assistant(provider, model, contextKey)], record, provider), draft: '', draftImages: undefined, selection: undefined, references: support?.scope ? structuredClone(previous.references ?? []) : [], libraryScope: support?.scope === 'library' || undefined, inlineReferences: [], inlineReferencesInvalid: undefined, checkpoint: undefined, finishReason: undefined, editTask },
+    provider, model, prompt, ...(images?.length ? { images } : {}), noteIds: ids, selection, materials, memoryInstructions: previous.memoryInstructions, support, inlineReferences,
+    editTask,
     history: taskHistory(previous.history, provider, record, selection, materials) };
 }
 function resumeAiChatTask(previous: AiSession, providers: AiProvider[], state: ResearchNotebookState, continuing: boolean): AiChatTask {
   const record = previous.lastRequest;
-  if (!record || !(continuing ? previous.status === 'partial' : ['error', 'cancelled', 'interrupted'].includes(previous.status))) throw new Error('此任务无法直接重试，请重新发送要求。');
-  const checkpoint = continuing ? restoreAiTaskCheckpoint(previous.checkpoint, previous.libraryId, record, previous.proposals.map(item => item.id)) : undefined;
-  if (continuing && !checkpoint) throw new Error('任务接续记录已失效，请重新发送要求。');
+  const editTask = record?.editTaskId && previous.editTask?.id === record.editTaskId && previous.editTask.contextKey === record.contextKey && record.noteIds.length === 1 && record.noteIds[0] === previous.editTask.noteId ? previous.editTask : undefined;
+  if (record?.editTaskId && !editTask) throw new Error('长笔记编辑任务的范围已失效。');
+  if (!record || !(continuing ? editTask ? !editTask.completed && ['partial', 'complete', 'error', 'cancelled', 'interrupted'].includes(previous.status) : previous.status === 'partial' : ['error', 'cancelled', 'interrupted'].includes(previous.status))) throw new Error('此任务无法直接重试，请重新发送要求。');
+  const checkpoint = continuing && !editTask ? restoreAiTaskCheckpoint(previous.checkpoint, previous.libraryId, record, previous.proposals.map(item => item.id)) : undefined;
+  if (continuing && !checkpoint && !editTask) throw new Error('任务接续记录已失效，请重新发送要求。');
   const index = previous.history.findIndex(message => message.id === record.messageId && message.role === 'user');
   const user = previous.history[index], provider = providers.find(item => item.id === record.providerId);
   if (index < 0 || previous.history.slice(index + 1).some(message => message.role === 'user')) throw new Error('此任务无法直接重试，请重新发送要求。');
@@ -93,9 +111,10 @@ function resumeAiChatTask(previous: AiSession, providers: AiProvider[], state: R
   if (record.scopeKey !== aiRequestScopeKey(record.noteIds, user.selection) || record.noteIds.some(id => !state.notes.some(note => note.id === id))) throw new Error('原任务的参考笔记已变化，请重新选择范围后发送。');
   const reason = user.selection && aiTextSelectionError(state, previous.libraryId, user.selection);
   if (reason) throw new Error(reason);
-  if (record.baseline !== taskBaseline(state, record.noteIds)) throw new Error('原任务的原文或词典已变化，请保留已有结果并重新发送要求。');
-  return { session: { ...runningSession(previous, [...previous.history, assistant(provider, record.model, record.contextKey)], record, provider), checkpoint, finishReason: undefined }, checkpoint,
-    prompt: user.content, noteIds: [...record.noteIds], selection: user.selection, materials, provider, model: record.model,
+  const baseline = taskBaseline(state, record.noteIds);
+  if (record.baseline !== baseline && !(continuing && editTask)) throw new Error('原任务的原文或词典已变化，请保留已有结果并重新发送要求。');
+  return { session: { ...runningSession(previous, [...previous.history, assistant(provider, record.model, record.contextKey)], { ...record, baseline }, provider), checkpoint, finishReason: undefined }, checkpoint, editTask,
+    prompt: user.content, ...(user.images?.length ? { images: user.images } : {}), noteIds: [...record.noteIds], selection: user.selection, materials, provider, model: record.model,
     memoryInstructions: record.memoryInstructions, support, inlineReferences,
     history: taskHistory(previous.history.slice(0, index), provider, record, user.selection, materials) };
 }
@@ -106,13 +125,14 @@ export function continueAiChatTask(previous: AiSession, providers: AiProvider[],
   return resumeAiChatTask(previous, providers, state, true);
 }
 export function copyAiConversationText(history: AiConversationMessage[], userLabel: string, assistantLabel = 'MeWiki'): string {
-  return history.filter(message => ['user', 'assistant'].includes(message.role) && (message.content || message.selection)).map(message => {
+  return history.filter(message => ['user', 'assistant'].includes(message.role) && (message.content || message.selection || message.images?.length)).map(message => {
     const quote = message.selection ? `${message.selection.noteTitle}\n${message.selection.text.split('\n').map(line => `> ${line}`).join('\n')}\n\n` : '';
     const context = [...(message.libraryScope ? [`@${t('整库检索')}`] : []), ...(message.referenceNames ?? []).flatMap((name, index) => {
       const reference = message.references?.[index];
       return reference && message.inlineReferences?.some(item => item.reference.kind === reference.kind && item.reference.id === reference.id) ? [] : [`@${name}`];
     }), ...(message.skillNames ?? [])].join(' · ');
-    return `${message.role === 'user' ? userLabel : assistantLabel}\n\n${context ? context + '\n\n' : ''}${quote}${message.content}`;
+    const screenshots = message.images?.length ? `[${t`截图 ${message.images.length} 张`}]` : '';
+    return `${message.role === 'user' ? userLabel : assistantLabel}\n\n${context ? context + '\n\n' : ''}${quote}${[message.content, screenshots].filter(Boolean).join('\n\n')}`;
   }).join('\n\n---\n\n');
 }
 
@@ -139,7 +159,8 @@ export function forkAiChatBeforeMessage(previous: AiSession, index: number): AiS
   if (!Number.isInteger(index) || index < 0 || message?.role !== 'user' || message.content.length > 12000) throw new Error('此消息无法编辑，请复制内容后重新发送。');
   const context = aiMessageContextForEdit(previous, index);
   const history = previous.history.slice(0, index), ids = new Set(history.flatMap(item => item.activity?.proposalIds ?? []));
-  return { ...createAiSession(previous.libraryId), history, draft: previous.draft, selection: message.selection, memoryInstructions: previous.memoryInstructions,
+  return { ...createAiSession(previous.libraryId), history, draft: previous.draft, ...(message.images?.length ? { draftImages: message.images } : {}), selection: message.selection, memoryInstructions: previous.memoryInstructions,
+    sectionReviewGroups: previous.sectionReviewGroups && Object.fromEntries(Object.entries(previous.sectionReviewGroups).filter(([id]) => ids.has(id))),
     materials: previous.materials, activeMaterialIds: message.materialIds ?? [], references: context.references, referenceMode: 'explicit', libraryScope: context.libraryScope, inlineReferences: message.inlineReferences, inlineReferencesInvalid: message.inlineReferencesInvalid, skillIds: previous.skillIds,
     proposals: previous.proposals.filter(item => ids.has(item.id)), changes: previous.changes.filter(item => ids.has(item.proposalId)),
     appliedIds: previous.appliedIds.filter(id => ids.has(id)), rejectedIds: previous.rejectedIds?.filter(id => ids.has(id)), mergedIds: previous.mergedIds?.filter(id => ids.has(id)),

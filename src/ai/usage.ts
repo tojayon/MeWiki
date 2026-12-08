@@ -6,12 +6,17 @@ export interface AiUsageRecord {
   model: string;
   inputTokens: number;
   outputTokens: number;
+  cachedInputTokens?: number;
   completedAt?: string;
 }
 
 const MAX_USAGE_RECORDS = 100;
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const text = (value: unknown): value is string => typeof value === 'string' && value.length <= 300;
+export function restoreAiCachedUsage(usage: { inputTokens: number; cachedInputTokens?: number }) {
+  const cached = usage.cachedInputTokens;
+  return count(cached) && cached <= usage.inputTokens ? { cachedInputTokens: cached } : {};
+}
 
 function storedUsageRecord(value: unknown): value is AiUsageRecord {
   if (!value || typeof value !== 'object') return false;
@@ -25,6 +30,7 @@ export function currentAiUsage(session: AiSession): AiUsageRecord {
     prompt: (session.history.findLast(message => message.role === 'user')?.content ?? '').replace(/\s+/g, ' ').trim().slice(0, 300),
     providerName: session.providerName, model: session.model,
     inputTokens: session.usage.inputTokens, outputTokens: session.usage.outputTokens,
+    ...restoreAiCachedUsage(session.usage),
   };
 }
 
@@ -37,6 +43,7 @@ export function restoreAiUsageHistory(session: AiSession): AiUsageRecord[] {
   const history = Array.isArray(session.usageHistory) ? session.usageHistory.filter(storedUsageRecord).slice(-MAX_USAGE_RECORDS).map(entry => ({
     prompt: entry.prompt, providerName: entry.providerName, model: entry.model,
     inputTokens: entry.inputTokens, outputTokens: entry.outputTokens,
+    ...restoreAiCachedUsage(entry),
     ...(entry.completedAt ? { completedAt: entry.completedAt } : {}),
   })) : [];
   const legacy = session.usageHistory === undefined && session.status !== 'idle' && session.status !== 'running';

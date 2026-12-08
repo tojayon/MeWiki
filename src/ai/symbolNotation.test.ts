@@ -50,6 +50,13 @@ describe('AI dictionary symbol notation', () => {
     expect(blocked.readBlockIds.size).toBe(0);
   });
 
+  it('reports the pinned symbol convention for a combined term reference', () => {
+    const { ctx } = fixture('[反馈对象](mewiki-term:fixture-term?symbol=fixture-target)');
+    expect(executeAiTool(ctx, 'read_note', { noteId })).toMatchObject({
+      symbolConventions: { symbols: [{ id: 'fixture-target', resolved: { tex: 'v_{\\mathrm T}' } }] },
+    });
+  });
+
   it('sets the dictionary as the authority for mathematical typography in replies and edits', () => {
     const { ctx } = fixture();
     const prompt = buildAiSystemPrompt(ctx);

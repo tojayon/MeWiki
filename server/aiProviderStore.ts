@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { AiProvider, AiProviderInput, AiSettings, AiSettingsInput } from '../src/ai/types.ts';
+import { aiReasoningEfforts, type AiReasoningEffort, type AiProvider, type AiProviderInput, type AiSettings, type AiSettingsInput } from '../src/ai/types.ts';
 import { withExportProfileLock } from './exportProfileLock.ts';
 
 export class AiServiceError extends Error {
@@ -83,11 +83,17 @@ function checkedProvider(value: unknown): AiProviderInput {
   if (!identifier.test(id) || forbidden.has(id)) throw new AiServiceError('服务标识无效。');
   if (!['openai-chat', 'openai-responses', 'anthropic'].includes(item.protocol as string)) throw new AiServiceError('请选择支持的 AI 接口类型。');
   const result: AiProviderInput = { id, name: text(item.name, '服务名称', 120), baseUrl: normalizeAiBaseUrl(item.baseUrl), protocol: item.protocol as AiProvider['protocol'], model: text(item.model, '模型名称', 256) };
+  if (item.reasoningEffort !== undefined) {
+    const effort = item.reasoningEffort as AiReasoningEffort;
+    if (result.protocol === 'anthropic' || !aiReasoningEfforts.includes(effort)) throw new AiServiceError('请选择当前接口支持的推理强度。');
+    result.reasoningEffort = effort;
+  }
   if (Object.hasOwn(item, 'apiKey')) result.apiKey = text(item.apiKey, 'API Key', 8192, true);
   return result;
 }
 function publicSettings(stored: StoredSettings, revision: string): AiSettings {
-  return { revision, defaultProviderId: stored.defaultProviderId, providers: stored.providers.map(provider => ({ id: provider.id, name: provider.name, baseUrl: provider.baseUrl, protocol: provider.protocol, model: provider.model, hasApiKey: provider.secret.length > 0 })) };
+  return { revision, defaultProviderId: stored.defaultProviderId, providers: stored.providers.map(provider => ({ id: provider.id, name: provider.name, baseUrl: provider.baseUrl, protocol: provider.protocol, model: provider.model,
+    ...(provider.reasoningEffort ? { reasoningEffort: provider.reasoningEffort } : {}), hasApiKey: provider.secret.length > 0 })) };
 }
 
 export class AiProviderStore {
@@ -126,7 +132,8 @@ export class AiProviderStore {
   async resolve(id: string): Promise<AiProviderSecret> {
     const { stored } = await this.load(); const found = stored.providers.find(provider => provider.id === id);
     if (!found) throw new AiServiceError('AI 服务不存在，请重新选择。', 404);
-    return { id: found.id, name: found.name, baseUrl: found.baseUrl, protocol: found.protocol, model: found.model, apiKey: found.secret ? await this.protector.unprotect(found.secret) : '' };
+    return { id: found.id, name: found.name, baseUrl: found.baseUrl, protocol: found.protocol, model: found.model,
+      ...(found.reasoningEffort ? { reasoningEffort: found.reasoningEffort } : {}), apiKey: found.secret ? await this.protector.unprotect(found.secret) : '' };
   }
   async write(value: AiSettingsInput): Promise<AiSettings> {
     if (!value || typeof value !== 'object' || typeof value.revision !== 'string' || !Array.isArray(value.providers) || value.providers.length > 20) throw new AiServiceError('AI 服务配置无效，最多保存 20 项。');

@@ -1,6 +1,6 @@
 import { useLocale } from "../i18n/react.ts";
 import { t } from "../i18n/locale.ts";
-import { forwardRef, useContext, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject, type TextareaHTMLAttributes } from "react";
+import { forwardRef, useContext, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject, type TextareaHTMLAttributes } from "react";
 import { ArrowLeft, Search, X } from "lucide-react";
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
 import { findResearchNoteMention, insertResearchNoteMention } from "../domain/researchNoteLinks.ts";
@@ -16,6 +16,7 @@ import ResearchClassifiedList, { type ResearchChoiceListHandle } from "./Researc
 import { researchNoteChoice, researchSymbolChoice, researchTermChoice, type ResearchChoice } from './researchChoices.ts';
 import { termReferenceForms, termReferenceFormLabel } from "./researchTermReferenceForms.ts";
 import "./ResearchNoteLinks.css";
+import "./ResearchTermReferenceSymbol.css";
 
 export type TextMention = { kind: "note" | "term" | "symbol"; start: number; end: number; query: string };
 export type MentionChoice = { kind: "note"; note: ResearchNote; atom?: ResearchNoteAtom } | { kind: "term"; term: ResearchTermEntry } | { kind: "symbol"; symbol: ResearchSymbolEntry };
@@ -78,25 +79,31 @@ export function MentionPicker({ getAnchor, popupRef, kind, choices, total, activ
   const symbol = kind === "symbol";
   const term = kind === "term";
   const [termForm, setTermForm] = useState<TermReferenceForm>("name");
+  const [attachSymbol, setAttachSymbol] = useState(false);
+  const symbols = useContext(ResearchNoteLinkContext)?.symbols;
+  const symbolsById = useMemo(() => new Map(term ? symbols?.map(item => [item.id, item]) : undefined), [term, symbols]);
   const [noteId, setNoteId] = useState<string>();
   const selectedNote = choices.find(choice => choice.kind === 'note' && choice.note.id === noteId);
   const aliasQuery = query.trim().toLocaleLowerCase();
   const anchorRef = useRef(getAnchor);
   useLayoutEffect(() => { anchorRef.current = getAnchor; });
-  const displayChoices: (ResearchChoice & { termSelection?: TermReferenceSelection })[] = choices.flatMap(choice => {
+  const displayChoices: (ResearchChoice & { termSelection?: TermReferenceSelection; hasLinkedSymbol?: boolean })[] = choices.flatMap(choice => {
     if (choice.kind === "note") return [researchNoteChoice(choice.note)];
     if (choice.kind === "symbol") return [researchSymbolChoice(choice.symbol)];
     const base = researchTermChoice(choice.term);
+    const linked = symbolsById.get(choice.term.symbolId ?? "");
     return termReferenceFormats(choice.term).flatMap(selection => {
       const label = formatTermReference(choice.term, selection);
       const matchesAlias = termForm === "name" && selection.form === "alias" && aliasQuery && label.toLocaleLowerCase().includes(aliasQuery);
       if (selection.form !== termForm && !matchesAlias) return [];
+      const detail = selection.form === "name" ? base.detail : [choice.term.name, choice.term.meaning].join(" · ");
       return [{
         ...base,
         id: selection.form === "alias" ? JSON.stringify([base.id, selection.aliasId]) : base.id,
         label,
-        detail: selection.form === "name" ? base.detail : [choice.term.name, choice.term.meaning].join(" · "),
-        termSelection: selection,
+        detail: attachSymbol && linked ? [linked.name, detail].filter(Boolean).join(" · ") : detail,
+        termSelection: attachSymbol && linked ? { ...selection, symbolId: linked.id } : selection,
+        hasLinkedSymbol: !!linked,
       }];
     });
   });
@@ -136,6 +143,9 @@ export function MentionPicker({ getAnchor, popupRef, kind, choices, total, activ
     {term && <label className="research-term-mention-format"><span>{t("术语引用形式")}</span><select aria-label={t("术语引用形式")} value={termForm} onChange={event => setTermForm(event.target.value as TermReferenceForm)}>
       {termReferenceForms.map(form => <option key={form} value={form}>{termReferenceFormLabel(form)}</option>)}
     </select></label>}
+    {displayChoices.some(choice => choice.hasLinkedSymbol) && <label className="research-term-symbol-option">
+      <input type="checkbox" checked={attachSymbol} onChange={event => setAttachSymbol(event.target.checked)} />{t("附带关联符号")}
+    </label>}
     <ResearchClassifiedList choices={displayChoices} filtering={!!query.trim() || term && termForm !== "name"} filterKey={JSON.stringify([query, termForm])}
       className="research-mention-options" listId={`${id}-list`} listRef={listRef} query={query} label={symbol ? t("选择要插入的符号") : term ? t("选择要插入的术语") : t("选择要引用的笔记")}
       storageKey={`mewiki:mention-${kind}-folds`} activeOptionId={term || symbol ? active : undefined} onActiveChange={onActiveChange} drillDown={kind === 'note'}

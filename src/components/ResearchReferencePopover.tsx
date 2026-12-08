@@ -2,7 +2,7 @@ import { useContext, useMemo, useRef, useState } from "react";
 import { BookOpen, ExternalLink, Trash2, X } from "lucide-react";
 import { t, translate, localizeError } from "../i18n/locale.ts";
 import { useLocale } from "../i18n/react.ts";
-import { dictionaryReferenceBindings, dictionaryReferenceId, formatTermReference, termReferenceMarkdown, termReferenceSelection } from "../domain/researchTerms.ts";
+import { dictionaryReferenceBindings, dictionaryReferenceId, termForSymbol, termReferenceMarkdown, termReferenceSelection } from "../domain/researchTerms.ts";
 import { resolveSymbolEntry } from "../domain/researchDictionary.ts";
 import { joinFormulaTex } from "../domain/formulaLatex.ts";
 import { parseResearchNoteLink, researchNoteLinkMarkdown } from "../domain/researchNoteLinks.ts";
@@ -18,6 +18,7 @@ import { ResearchMediaInlineLink } from "./ResearchMediaInline.tsx";
 import ResearchMathText from "./ResearchMathText.tsx";
 import { termReferenceFormOptions, termReferenceOptionValue } from "./researchTermReferenceForms.ts";
 import { InlineSymbolDetailsContext, type InlineSymbolEdit } from "./ResearchInlineSymbolContext.ts";
+import { ResearchTermReferenceSymbolOption } from "./ResearchTermReferenceSymbol.tsx";
 
 function FileSource({ href }: { href: string }) {
   const match = referenceAssetPattern.exec(href);
@@ -40,7 +41,8 @@ export default function ResearchReferencePopover({ reference, target, onApply, o
   const originalLink = kind === 'note' ? parseResearchNoteLink(href) : null;
   const originalId = inline?.entryId ?? (kind === "note" ? originalLink?.noteId ?? "" : kind === "file" ? referenceAssetPattern.exec(href)?.[1] ?? "" : dictionaryReferenceId(href) ?? "");
   const originalPage = referenceAssetPattern.exec(href)?.[2] ?? "";
-  const [selected, setSelected] = useState(originalId), [form, setForm] = useState(() => JSON.stringify(termReferenceSelection(href)));
+  const [selected, setSelected] = useState(originalId), [form, setForm] = useState(() => termReferenceOptionValue(termReferenceSelection(href)));
+  const [termSymbolId, setTermSymbolId] = useState(() => termReferenceSelection(href).symbolId);
   const [bindings, setBindings] = useState(() => inline?.bindings ?? dictionaryReferenceBindings(href));
   const [page, setPage] = useState(originalPage);
   const [atomKey, setAtomKey] = useState(originalLink?.atom ? researchNoteAtomKey(originalLink.atom) : '');
@@ -64,7 +66,7 @@ export default function ResearchReferencePopover({ reference, target, onApply, o
   }, [context?.notes, kind, originalId, originalLabel, locale]);
   const choices = kind === "term" ? (context?.terms ?? []).map(researchTermChoice) : kind === "symbol" ? (context?.symbols ?? []).map(researchSymbolChoice) : kind === "note" ? (context?.notes ?? []).map(item => researchNoteChoice(item)) : [...files.values()];
   const formats = term ? termReferenceFormOptions(term) : [];
-  const selectedForm = formats.find(item => JSON.stringify(item.selection) === form)?.selection ?? { form: "name" as const };
+  const selectedForm = formats.find(item => item.value === form && !item.disabled)?.selection ?? { form: "name" as const };
   const symbolTex = symbol && resolveSymbolEntry(symbol, { ...Object.fromEntries(symbol.slots.map(slot => [slot.key, slot.defaultValue])), ...bindings }).tex;
   let inlineSource: string | null = null;
   if (inline && symbol && symbolTex) {
@@ -79,7 +81,7 @@ export default function ResearchReferencePopover({ reference, target, onApply, o
   const canApply = kind === "term" ? !!term : kind === "symbol" ? !!symbol && (!inline || inlineSource !== null) : kind === "note" ? !!note && (!atomKey || !!atom) : !!selected && validPage;
   const apply = () => {
     if (!canApply) return;
-    if (kind === "term" && term) onApply(termReferenceMarkdown(term, selectedForm));
+    if (kind === "term" && term) onApply(termReferenceMarkdown(term, { ...selectedForm, symbolId: termSymbolId }));
     else if (kind === "symbol" && symbol) onApply(inlineSource ?? editedResearchSymbolReference(symbol, bindings));
     else if (kind === "note" && note) onApply(researchNoteLinkMarkdown(note, atom));
     else {
@@ -100,17 +102,17 @@ export default function ResearchReferencePopover({ reference, target, onApply, o
     onPointerDown={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
     <header><strong>{t("编辑引用")}</strong><button type="button" data-ui="icon-action" aria-label={t("关闭引用编辑")} onClick={() => onCancel(true)}><X size={15} /></button></header>
     <div className="research-reference-popover-body">
-      <label className="research-reference-field"><span>{t("引用来源")}</span><ResearchSelectionField label={t("更换引用来源")} choices={choices} value={selected} storageKey={`mewiki:reference-${kind}-folds`} onChange={id => { if (id !== selected) { setBindings({}); setAtomKey(''); } setSelected(id); }} /></label>
+      <label className="research-reference-field"><span>{t("引用来源")}</span><ResearchSelectionField label={t("更换引用来源")} choices={choices} value={selected} storageKey={`mewiki:reference-${kind}-folds`} onChange={id => { if (id !== selected) { setBindings({}); setAtomKey(''); setTermSymbolId(undefined); } setSelected(id); }} /></label>
       {kind === "term" && term && <>
         <p className="research-reference-description"><ResearchMathText text={term.meaning} /></p>
         {term.atoms?.map(atom => <p className="research-reference-atom-description" key={atom.id}><strong>{atom.text}</strong>{atom.meaning}</p>)}
         <label className="research-reference-field"><span>{t("术语引用形式")}</span><select aria-label={t("术语引用形式")} value={termReferenceOptionValue(selectedForm)} onChange={event => {
-          const next = formats.find(item => item.value === event.target.value); if (next && !next.disabled) setForm(JSON.stringify(next.selection));
+          setForm(event.target.value);
         }}>{formats.map(item => <option key={item.value} value={item.value} disabled={item.disabled}>{item.label}</option>)}</select></label>
-        <p className="research-reference-preview" aria-label={t("本次引用预览")}>{formatTermReference(term, selectedForm)}</p>
+        <ResearchTermReferenceSymbolOption term={term} selection={selectedForm} symbolId={termSymbolId} onChange={setTermSymbolId} />
         <p className="research-reference-description">{t("不同位置可引用同一术语并分别选择显示形式；缺少的名称请在词典中填写。")}</p>
       </>}
-      {kind === "symbol" && symbol && <><p className="research-reference-description"><ResearchMathText text={symbol.meaning} /></p>
+      {kind === "symbol" && symbol && <><p className="research-reference-description"><ResearchMathText text={termForSymbol(context?.terms, symbol.id)?.meaning ?? symbol.meaning} /></p>
         {symbol.slots.map(slot => <label className="research-reference-field" key={slot.key}><span>{slot.label}{slot.description ? ` · ${slot.description}` : ""}</span><input aria-label={t`本次引用：${slot.label}`} value={bindings[slot.key] ?? slot.defaultValue} onChange={event => setBindings(previous => ({ ...previous, [slot.key]: event.target.value }))} /></label>)}
         <p className="research-reference-preview"><InlineSymbolDetailsContext.Provider value={false}><ResearchMathText text={`$${symbolTex}$`} /></InlineSymbolDetailsContext.Provider></p>
         {inline && !inlineSource && <p role="status">{t("LaTeX 无法显示，请检查命令、括号和角标。")}</p>}

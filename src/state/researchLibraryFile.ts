@@ -315,6 +315,7 @@ const schema = {
               properties: { id: identifier, text: string, meaning: string },
             },
           },
+          symbolId: identifier,
           tags: strings,
           scope: string,
           status: { enum: ["active", "deprecated"] },

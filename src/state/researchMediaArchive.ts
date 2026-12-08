@@ -97,7 +97,7 @@ export async function createBrowserMediaArchive(state: ResearchNotebookState, fo
   try {
     if (format === "library") await writer.add("research-library.webbench.json", new TextReader(JSON.stringify(await createResearchLibraryFile(state), null, 2) + "\n"));
     for (const [index, note] of (format === "markdown" ? notes : []).entries()) {
-      const markdown = serializeResearchMarkdown(note, state.symbols, state.notes).replaceAll(/webbench-asset:([a-f0-9]{64})/g, (_match, id: string) => `../assets/${id}.${ext(resources.get(id)!.asset.mimeType)}`);
+      const markdown = serializeResearchMarkdown(note, state.symbols, state.notes, state.terms).replaceAll(/webbench-asset:([a-f0-9]{64})/g, (_match, id: string) => `../assets/${id}.${ext(resources.get(id)!.asset.mimeType)}`);
       await writer.add(`notes/${index + 1}-${archivePart(note.id)}.md`, new TextReader(markdown));
     }
     for (const id of ids) {

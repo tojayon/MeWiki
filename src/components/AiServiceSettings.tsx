@@ -2,15 +2,17 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { Check, Eraser, Plus, RefreshCw, Save, Square, Trash2, Undo2, X } from 'lucide-react';
 import * as localAiClient from '../ai/client.ts';
 import type { AiClient } from '../ai/client.ts';
-import type { AiConnectionTest, AiProtocol, AiProvider, AiProviderInput, AiSettings } from '../ai/types.ts';
+import { aiReasoningEfforts, type AiConnectionTest, type AiProtocol, type AiProvider, type AiProviderInput, type AiReasoningEffort, type AiSettings } from '../ai/types.ts';
 import { localizeError, t } from '../i18n/locale.ts';
 import { useLocale } from '../i18n/react.ts';
 import './AiServiceSettings.css';
 
 type Operation = 'loading' | 'saving' | 'testing' | 'models';
 function editable(provider: AiProvider): AiProviderInput {
-  return { id: provider.id, name: provider.name, baseUrl: provider.baseUrl, protocol: provider.protocol, model: provider.model };
+  return { id: provider.id, name: provider.name, baseUrl: provider.baseUrl, protocol: provider.protocol, model: provider.model,
+    reasoningEffort: provider.reasoningEffort };
 }
+const effortLabels = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High' } satisfies Record<AiReasoningEffort, string>;
 function errorText(cause: unknown): string { return cause instanceof Error ? cause.message : 'AI 服务操作失败，请稍后重试。'; }
 
 export default function AiServiceSettings({ client = localAiClient, description, dataNotice, onBusyChange }: { client?: AiClient; description?: ReactNode; dataNotice?: ReactNode; onBusyChange?: (busy: boolean) => void } = {}) {
@@ -136,7 +138,10 @@ export default function AiServiceSettings({ client = localAiClient, description,
         <legend>{t('连接设置')}</legend>
         <div className="mewiki-ai-service-fields">
           <label htmlFor="mewiki-ai-provider-name"><span>{t('服务名称')}</span><input ref={nameInput} id="mewiki-ai-provider-name" value={provider.name} required maxLength={120} onChange={event => update({ name: event.target.value })} /></label>
-          <label htmlFor="mewiki-ai-protocol"><span>{t('接口类型')}</span><select id="mewiki-ai-protocol" value={provider.protocol} onChange={event => update({ protocol: event.target.value as AiProtocol })}>
+          <label htmlFor="mewiki-ai-protocol"><span>{t('接口类型')}</span><select id="mewiki-ai-protocol" value={provider.protocol} onChange={event => {
+            const protocol = event.target.value as AiProtocol;
+            update({ protocol, ...(protocol === 'anthropic' ? { reasoningEffort: undefined } : {}) });
+          }}>
             <option value="openai-chat">OpenAI Chat Completions</option><option value="openai-responses">OpenAI Responses</option><option value="anthropic">Anthropic Messages</option>
           </select></label>
           <label className="mewiki-ai-field-wide" htmlFor="mewiki-ai-base-url"><span>{t('API 地址')}</span><input id="mewiki-ai-base-url" type="url" value={provider.baseUrl} required maxLength={2048} placeholder="https://api.example.com/v1" autoComplete="off" spellCheck={false} onChange={event => update({ baseUrl: event.target.value })} /></label>
@@ -147,7 +152,15 @@ export default function AiServiceSettings({ client = localAiClient, description,
             }}>{provider.apiKey === '' ? <Undo2 size={16} /> : <Eraser size={16} />}</button>}
             <small id="mewiki-ai-key-description">{provider.apiKey === '' ? t('保存时将清除密钥。') : saved?.hasApiKey ? t('已保存 API Key；留空保留，输入新值可替换。') : t('密钥仅发送到当前觅维服务保存；不需要密钥的服务可以留空。')}</small>
           </div>
-          <label className="mewiki-ai-field-wide" htmlFor="mewiki-ai-model"><span>{t('模型名称')}</span><input id="mewiki-ai-model" value={provider.model} required maxLength={256} autoComplete="off" spellCheck={false} list={models.length ? 'mewiki-ai-model-options' : undefined} onChange={event => update({ model: event.target.value })} /><datalist id="mewiki-ai-model-options">{models.map(model => <option key={model} value={model} />)}</datalist></label>
+          <label className={provider.protocol === 'anthropic' ? 'mewiki-ai-field-wide' : undefined} htmlFor="mewiki-ai-model"><span>{t('模型名称')}</span><input id="mewiki-ai-model" value={provider.model} required maxLength={256} autoComplete="off" spellCheck={false} list={models.length ? 'mewiki-ai-model-options' : undefined} onChange={event => update({ model: event.target.value })} /><datalist id="mewiki-ai-model-options">{models.map(model => <option key={model} value={model} />)}</datalist></label>
+          {provider.protocol !== 'anthropic' && <label htmlFor="mewiki-ai-reasoning-effort">
+            <span>{t('推理强度')}</span>
+            <select id="mewiki-ai-reasoning-effort" value={provider.reasoningEffort ?? ''}
+              onChange={event => update({ reasoningEffort: (event.target.value || undefined) as AiReasoningEffort | undefined })}>
+              <option value="">{t('使用服务默认值')}</option>
+              {aiReasoningEfforts.map(effort => <option key={effort} value={effort}>{effortLabels[effort]}</option>)}
+            </select>
+          </label>}
         </div>
         <label className="mewiki-ai-default-option"><input type="checkbox" checked={defaultId === provider.id} onChange={event => { setDefaultId(event.target.checked ? provider.id : null); setNotice(''); }} /><span>{t('设为默认 AI 服务')}</span></label>
       </fieldset>}

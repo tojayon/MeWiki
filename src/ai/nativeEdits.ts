@@ -2,7 +2,7 @@ import { createResearchContentBlock, deleteResearchNote, insertResearchBlock, no
 import { findResearchBlock, flattenResearchBlocks, getResearchBlockContainer, updateResearchBlockTree, type ResearchExampleContainer } from '../domain/researchBlockTree.ts';
 import { moveResearchBlock } from '../domain/researchBlockMovement.ts';
 import { addSymbolEntry, createSymbolEntry, deleteSymbolEntry, symbolEntryError, updateSymbolEntry, type ResearchSymbolEntry } from '../domain/researchDictionary.ts';
-import { addTermEntry, createTermEntry, deleteTermEntry, dictionaryReferenceId, dictionaryReferenceKind, researchTermAliases, termEntryError, updateTermEntry, type ResearchTermEntry } from '../domain/researchTerms.ts';
+import { addTermEntry, createTermEntry, deleteTermEntry, dictionaryReferenceId, dictionaryReferenceKind, researchTermAliases, termEntryError, termReferenceSelection, updateTermEntry, type ResearchTermEntry } from '../domain/researchTerms.ts';
 import { applyResearchNoteMetadata, getResearchNoteMetadata, noteMetadataKeys, type ResearchFrontmatter } from '../domain/researchFrontmatter.ts';
 import { addTheoryMapDocument, deleteTheoryMapDocument, ensureTheoryMaps, removeTheoryRelation, saveTheoryRelation, theoryRelationError, updateTheoryMapDocument, type ResearchTheoryMapState, type TheoryDocumentView, type TheoryMapDocument, type TheoryMapWorkspace, type TheoryRelation } from '../domain/researchTheoryMap.ts';
 import { formulaLatexError } from '../domain/formulaLatex.ts';
@@ -71,7 +71,8 @@ function dictionaryLinks(text: string, kind: AiNativeTarget, id: string): boolea
     if (ignored.includes(node.type)) return false;
     if (!collect && node.type === 'definition' && node.identifier && node.url) definitions.set(node.identifier, node.url);
     const url = node.type === 'link' ? node.url : node.type === 'linkReference' ? definitions.get(node.identifier ?? '') : undefined;
-    return collect && dictionaryReferenceKind(url) === kind && dictionaryReferenceId(url) === id || !!node.children?.some(child => visit(child, collect));
+    return collect && (dictionaryReferenceKind(url) === kind && dictionaryReferenceId(url) === id ||
+      kind === 'symbol' && termReferenceSelection(url).symbolId === id) || !!node.children?.some(child => visit(child, collect));
   };
   visit(root, false); return visit(root, true);
 }
@@ -87,6 +88,7 @@ function blockReferences(block: ResearchNotebookBlock, id: string, target: AiNat
   return visit(block);
 }
 function referenceGuard(state: ResearchNotebookState, id: string, target: AiNativeTarget) {
+  if (target === 'symbol' && state.terms?.some(term => term.symbolId === id)) fail('符号仍有关联术语，请先解除关联。');
   const references = state.notes.filter(note => target !== 'note' || note.id !== id);
   if (references.some(note => target === 'note' && note.basisNoteIds?.includes(id) || flattenResearchBlocks(note.blocks).some(block => blockReferences(block, id, target)))) fail('目标内容仍有引用，请先处理引用。');
   if (target === 'note' && (state.theoryMaps?.documents.some(map => map.noteIds.includes(id)) || theoryReferences(state, id))) fail('目标内容仍有地图引用，请先处理引用。');
@@ -306,7 +308,8 @@ export function runNativeEdit(state: ResearchNotebookState, edit: AiNativeEdit):
       }
       const before = edit.entryId ? state.terms?.find(item => item.id === edit.entryId) ?? fail('目标术语已不存在。') : null;
       const candidate = createTermEntry({ ...(before ?? { name: '', meaning: '', aliases: [] }), ...fields } as Omit<ResearchTermEntry, 'id'>, before?.id ?? edit.generatedId);
-      const error = termEntryError(candidate, state.terms ?? []); if (error) fail(error);
+      if (fields.symbolId && !candidate.symbolId) fail('关联的符号标识无效。');
+      const error = termEntryError(candidate, state.terms ?? [], state.symbols); if (error) fail(error);
       return before ? updateTermEntry(state, candidate) : addTermEntry(state, candidate);
     }
     case 'term-delete': {
@@ -473,7 +476,7 @@ export function restoreNativeEffects(state: ResearchNotebookState, effects: AiNa
       restoredNotes.set(restored.id, restored);
     }
     if ('id' in effect && effect.before && effect.collection === 'symbols') { const error = symbolEntryError(effect.before as ResearchSymbolEntry, state.symbols); if (error) fail(error); }
-    if ('id' in effect && effect.before && effect.collection === 'terms') { const error = termEntryError(effect.before as ResearchTermEntry, state.terms ?? []); if (error) fail(error); }
+    if ('id' in effect && effect.before && effect.collection === 'terms') { const error = termEntryError(effect.before as ResearchTermEntry, state.terms ?? [], state.symbols); if (error) fail(error); }
   }
   let next = { ...state };
   for (const effect of effects) {

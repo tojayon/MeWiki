@@ -1,6 +1,6 @@
 import katex from "katex";
 import type { Node as EditorNode } from "prosemirror-model";
-import { dictionaryReferenceBindings, dictionaryReferenceId, formatTermReference, termReferenceSelection } from "../domain/researchTerms.ts";
+import { dictionaryReferenceBindings, dictionaryReferenceId, formatTermReference, resolveTermReferenceSymbol, termForSymbol, termReferenceSelection } from "../domain/researchTerms.ts";
 import { resolveSymbolEntry } from "../domain/researchDictionary.ts";
 import { parseResearchNoteLink } from "../domain/researchNoteLinks.ts";
 import { resolveResearchNoteAtom } from '../domain/researchNoteAtoms.ts';
@@ -18,10 +18,12 @@ export function referencePresentation(node: EditorNode, context: ContextType<typ
   const note = link && context?.notes.find(item => item.id === link.noteId);
   const atom = note && link?.atom && resolveResearchNoteAtom(note.blocks, link.atom);
   const noteTitle = !link?.atom && note ? note.title || t('未命名笔记') : undefined;
-  const text = term ? formatTermReference(term, termReferenceSelection(href)) : symbol ? resolveSymbolEntry(symbol, { ...Object.fromEntries(symbol.slots.map(slot => [slot.key, slot.defaultValue])), ...dictionaryReferenceBindings(href) }).tex : atom?.title ?? noteTitle ?? label;
+  const selection = termReferenceSelection(href);
+  const attached = term ? resolveTermReferenceSymbol(selection, context?.symbols ?? []) : undefined;
+  const text = term ? formatTermReference(term, selection) : symbol ? resolveSymbolEntry(symbol, { ...Object.fromEntries(symbol.slots.map(slot => [slot.key, slot.defaultValue])), ...dictionaryReferenceBindings(href) }).tex : atom?.title ?? noteTitle ?? label;
   const missing = kind !== "file" && !term && !symbol && !noteTitle && !atom;
-  return { text, tex: symbol ? text : undefined, missing, atomKind: link?.atom?.kind,
-    title: term ? term.meaning : symbol ? symbol.meaning : atom ? `${note?.title || t('未命名笔记')} · ${atom.title}` : noteTitle ?? (kind === 'file' ? t('附件引用') : note ? t('引用内容已移除') : t('引用来源已移除')) };
+  return { text, tex: symbol ? text : undefined, attached, missing, atomKind: link?.atom?.kind,
+    title: term ? term.meaning : symbol ? termForSymbol(context?.terms, symbol.id)?.meaning ?? symbol.meaning : atom ? `${note?.title || t('未命名笔记')} · ${atom.title}` : noteTitle ?? (kind === 'file' ? t('附件引用') : note ? t('引用内容已移除') : t('引用来源已移除')) };
 }
 
 export function paintReference(element: HTMLElement, node: EditorNode, context: ContextType<typeof ResearchNoteLinkContext>) {
@@ -33,13 +35,22 @@ export function paintReference(element: HTMLElement, node: EditorNode, context: 
   const linkClass = node.attrs.kind === 'note' ? ' research-note-link' : node.attrs.kind === 'file' ? ' research-file-link' : '';
   element.className = `research-reference-atom${dictionaryClass}${linkClass}${presentation.missing ? " is-missing" : ""}`;
   element.title = presentation.title;
-  element.setAttribute("aria-label", dictionaryClass ? node.attrs.kind === "term" ? t`术语：${presentation.text}` : t`符号：${context?.symbols.find(entry => entry.id === dictionaryReferenceId(node.attrs.href))?.name ?? presentation.title}` : t`编辑引用：${presentation.tex ? presentation.title : presentation.text}`);
+  element.setAttribute("aria-label", dictionaryClass ? node.attrs.kind === "term"
+    ? t`术语：${presentation.text}` + (presentation.attached ? ` · ${presentation.attached.entry.name}` : "")
+    : t`符号：${context?.symbols.find(entry => entry.id === dictionaryReferenceId(node.attrs.href))?.name ?? presentation.title}` : t`编辑引用：${presentation.tex ? presentation.title : presentation.text}`);
   element.replaceChildren();
   if (node.attrs.kind === 'file') {
     element.textContent = presentation.text;
     return;
   }
   if (node.attrs.kind === 'note') element.append(createNoteReferenceIcon(presentation.atomKind));
+  if (presentation.attached?.tex) {
+    const formula = document.createElement("span");
+    formula.className = "formula research-term-attached-symbol";
+    formula.innerHTML = katex.renderToString(presentation.attached.tex, { throwOnError: false, output: "htmlAndMathml" });
+    element.append(presentation.text, " ", formula);
+    return;
+  }
   const label = document.createElement("span");
   if (presentation.tex) label.innerHTML = katex.renderToString(presentation.tex, { throwOnError: false, strict: "ignore", trust: false });
   else label.textContent = presentation.text;

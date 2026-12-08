@@ -9,8 +9,12 @@ import type { TheoryMapDocument } from '../domain/researchTheoryMap.ts';
 import { readableAiNote } from './readable.ts';
 import { isMeWikiManualNote } from '../domain/meWikiManual.ts';
 import type { ResearchNote, ResearchNotebookBlock } from '../domain/researchNotebook.ts';
-import { termReferenceMarkdown } from '../domain/researchTerms.ts';
+import { termForSymbol, termReferenceMarkdown, type ResearchTermEntry } from '../domain/researchTerms.ts';
 import { aiSymbolConventions, aiSymbolNotation, assertAiProposalSymbolNotation } from './symbolNotation.ts';
+import { noteSections } from './noteSections.ts';
+import { applyAiProposalGroup } from './proposalGroup.ts';
+import { applyAiProposal } from './proposals.ts';
+import { isAiEditTaskAction } from './editTask.ts';
 
 export type AiExecutableTool = AiToolDefinition & { execute: (ctx: AiToolContext, args: Record<string, unknown>) => unknown };
 function fail(message: string): never { throw new Error(message); }
@@ -202,6 +206,7 @@ function mapNoteIds(ctx: AiToolContext, doc: TheoryMapDocument): Set<string> {
 export function assertNativeEditAccess(ctx: AiToolContext, args: Record<string, unknown>): void {
   validateAiFields(args, aiNativeEditSchema.properties, ['action']);
   const action = args.action as AiNativeAction;
+  if (ctx.editTask && (args.noteId !== ctx.editTask.noteId || !isAiEditTaskAction(action))) fail('长笔记编辑只允许提出当前笔记的修改。');
   const note = action.startsWith('note-') || action.startsWith('block-') || action.startsWith('tab-') || args.noteId !== undefined ? nativeReadNote(ctx, args.noteId) : undefined;
   if (note && isMeWikiManualNote(note)) fail('应用手册为只读内容，请复制为个人笔记后编辑。');
   const current = action === 'block-update' && note ? findResearchBlock(note.blocks, id(args.blockId))?.block : undefined;
@@ -221,7 +226,7 @@ export function assertNativeEditAccess(ctx: AiToolContext, args: Record<string, 
       if (container) {
         const owner = blockReadRequired(ctx, note!, container.exampleBlockId);
         if (owner.type !== 'examples' || !owner.tabs.some(tab => tab.id === container.tabId)) fail('目标标签页已不存在。');
-      } else fullReadRequired(ctx, note!.id);
+      } else if (action === 'block-move' || !ctx.sectionAnchors.get(note!.id)?.has(typeof args.beforeBlockId === 'string' ? args.beforeBlockId : null)) fullReadRequired(ctx, note!.id);
       const siblings = getResearchBlockContainer(note!.blocks, container) ?? fail('目标内容容器无效。');
       if (args.beforeBlockId !== undefined && !siblings.some(item => item.id === args.beforeBlockId)) fail('排序目标不在指定标签页或根层中。');
       if (args.beforeBlockId !== undefined) blockReadRequired(ctx, note!, args.beforeBlockId);
@@ -238,6 +243,9 @@ export function assertNativeEditAccess(ctx: AiToolContext, args: Record<string, 
   }
   if (action.startsWith('symbol-') || action.startsWith('term-')) {
     if (args.entryId !== undefined) dictionaryReadRequired(ctx, action.startsWith('symbol-') ? 'symbol' : 'term', args.entryId);
+  }
+  if (action === 'term-save' && typeof fields.symbolId === 'string' && fields.symbolId !== '') {
+    dictionaryReadRequired(ctx, 'symbol', fields.symbolId);
   }
   if (args.mapId !== undefined) {
     const doc = ensureAiTheoryMaps(ctx.state).theoryMaps!.documents.find(doc => doc.id === args.mapId) ?? fail('目标理论地图已不存在。');
@@ -286,6 +294,85 @@ function separateFlowSteps(ctx: AiToolContext, proposal: AiNativeProposal): AiNa
   return requests.map(input => createNativeProposal(ctx.state, ctx.libraryId, input));
 }
 
+function readAiTerm(ctx: AiToolContext, term: ResearchTermEntry) {
+  const symbol = term.symbolId && ctx.state.symbols.find(entry => entry.id === term.symbolId);
+  return {
+    ...projectAiFields(term, aiTermFields),
+    referenceMarkdown: termReferenceMarkdown(term),
+    ...(symbol ? {
+      linkedSymbol: { id: symbol.id, name: symbol.name, resolved: aiSymbolNotation(symbol) },
+      referenceWithSymbolMarkdown: termReferenceMarkdown(term, { form: 'name', symbolId: symbol.id }),
+    } : {}),
+  };
+}
+
+export const readAiNoteSections: AiExecutableTool = {
+  name: 'read_note_sections',
+  description: '先读取笔记的大纲，再按 sectionId 读取该章节直属内容块和原生字段。sectionId=null 读取开头正文。用 nextOffset 翻页，子章节单独读。draft=true 查看当前编辑任务的待审草稿。',
+  parameters: aiObject({ noteId: aiString, sectionId: { anyOf: [aiString, { type: 'null' }] }, offset: { type: 'integer', minimum: 0 }, draft: { type: 'boolean' } }, ['noteId']),
+  execute: (ctx, args) => {
+    const original = nativeReadNote(ctx, args.noteId);
+    if (args.draft && ctx.editTask?.noteId !== original.id) fail('只有当前笔记编辑任务可以读取待审草稿。');
+    const pending = args.draft ? [...ctx.pendingEditProposals, ...ctx.proposals].filter(proposal => proposal.targetId === original.id) : [];
+    const conflicts: string[] = [];
+    const valid = pending.filter(proposal => {
+      try { applyAiProposal(ctx.state, proposal, ctx.libraryId); return true; }
+      catch { conflicts.push(proposal.id); return false; }
+    });
+    const draftState = valid.length ? applyAiProposalGroup(ctx.state, valid, ctx.libraryId).state : undefined;
+    const note = draftState ? nativeReadNote({ ...ctx, state: draftState }, original.id) : original;
+    const draftStatus = { draft: !!args.draft, ...(conflicts.length ? { conflictingProposalIds: conflicts } : {}) };
+    const sections = noteSections(note);
+    const offset = typeof args.offset === 'number' ? args.offset : 0;
+    if (args.sectionId === undefined) {
+      if (offset > sections.length) fail('章节分页位置无效。');
+      const page = sections.slice(offset, offset + 100);
+      const result = budgetAiRead(ctx, { noteId: note.id, title: note.title, ...draftStatus,
+        sections: page.map(({ id, title, level, parentId, blocks }) => ({ id, title, level, parentId, blockCount: blocks.length })),
+        nextOffset: offset + page.length < sections.length ? offset + page.length : null });
+      ctx.sourceIds.add(note.id);
+      return result;
+    }
+    const section = sections.find(item => item.id === args.sectionId);
+    if (!section) return fail('目标章节已不存在。');
+    if (offset > section.blocks.length) return fail('章节分页位置无效。');
+    const page: { id: string; type: string; fields: unknown; tabs?: unknown; readBlockRequired: boolean }[] = [];
+    let size = 0;
+    for (const block of section.blocks.slice(offset, offset + 12)) {
+      const tabs = block.type === 'examples' ? block.tabs.map(tab => ({ id: tab.id, title: tab.title, blockIds: tab.blocks.map(child => child.id) })) : undefined;
+      let entry: typeof page[number] = { id: block.id, type: block.type, fields: blockFields(block), ...(tabs ? { tabs } : {}), readBlockRequired: false };
+      let length = JSON.stringify(entry).length;
+      if (length > 16000) {
+        entry = { id: block.id, type: block.type, fields: {}, readBlockRequired: true };
+        length = JSON.stringify(entry).length;
+      }
+      if (size + length > 20000) break;
+      size += length; page.push(entry);
+    }
+    const end = offset + page.length;
+    const readable = readableAiNote({ ...note, title: '', blocks: section.blocks.slice(offset, end).filter((_, index) => !page[index]?.readBlockRequired && page[index]?.type !== 'examples') }, [], ctx.state.symbols);
+    const result = budgetAiRead(ctx, { noteId: note.id, sectionId: section.id, title: section.title, ...draftStatus, blocks: page, symbolConventions: aiSymbolConventions(readable, ctx.state.symbols),
+      nextOffset: end < section.blocks.length ? end : null });
+    ctx.sourceIds.add(note.id);
+    if (!args.draft) {
+      const anchors = ctx.sectionAnchors.get(note.id) ?? new Set<string | null>();
+      for (const entry of page) {
+        if (entry.readBlockRequired) continue;
+        ctx.readBlockIds.add(blockKey(note.id, entry.id));
+        anchors.add(entry.id);
+      }
+      if (end === section.blocks.length && section === sections.at(-1) && (!section.blocks.length || anchors.has(section.blocks.at(-1)!.id))) anchors.add(null);
+      ctx.sectionAnchors.set(note.id, anchors);
+      if (ctx.editTask?.noteId === note.id) ctx.sectionReads.add(section.id);
+    }
+    return result;
+  },
+};
+
+export function aiSectionWasRead(ctx: AiToolContext, noteId: string, rootBlocks: ResearchNotebookBlock[]): boolean {
+  return flattenResearchBlocks(rootBlocks).every(block => ctx.readBlockIds.has(blockKey(noteId, block.id)));
+}
+
 export const nativeAiTools: AiExecutableTool[] = [
   { name: 'get_edit_schema', description: '读取原生操作的精确字段契约。action 指定操作，内容块更新/插入还应传 blockType。fields 只接受返回的属性；省略属性保留原值，数组整体替换，空字符串清除可选文字。', parameters: aiObject({ action: aiNativeEditSchema.properties.action, blockType: aiNativeEditSchema.properties.blockType }, ['action']), execute: (_ctx, args) => {
     const action = id(args.action) as AiNativeAction;
@@ -299,14 +386,16 @@ export const nativeAiTools: AiExecutableTool[] = [
     ctx.readBlockIds.add(blockKey(note.id, block.id)); ctx.sourceIds.add(note.id);
     return result;
   } },
-  { name: 'read_dictionary_entry', description: '读取完整符号或术语字段及稳定 ID。符号的 entry.resolved.markdown 和术语的 entry.referenceMarkdown 可直接插入正文或公式解释说明。修改/删除已有词条前必须调用；搜索片段不能代替完整读取。', parameters: aiObject({ kind: { type: 'string', enum: ['symbol', 'term'] }, entryId: aiString }, ['kind', 'entryId']), execute: (ctx, args) => {
+  { name: 'read_dictionary_entry', description: '读取完整符号或术语字段及稳定 ID。符号的 entry.resolved.markdown 和术语的 entry.referenceMarkdown 可直接插入正文或公式解释说明。术语有可用关联符号时还返回 entry.linkedSymbol 和组合引用 entry.referenceWithSymbolMarkdown；从符号读取到的 entry.linkedTerm 提供术语定义摘要。修改/删除已有词条前必须逐个读取。', parameters: aiObject({ kind: { type: 'string', enum: ['symbol', 'term'] }, entryId: aiString }, ['kind', 'entryId']), execute: (ctx, args) => {
     if (args.kind !== 'symbol' && args.kind !== 'term') fail('词条类型无效。');
     const entryId = id(args.entryId);
     const symbol = args.kind === 'symbol' ? ctx.state.symbols.find(item => item.id === entryId) : undefined;
     const term = args.kind === 'term' ? ctx.state.terms?.find(item => item.id === entryId) : undefined;
+    const linkedTerm = symbol && termForSymbol(ctx.state.terms ?? [], entryId);
     const fields = symbol
-      ? { ...projectAiFields(symbol, aiSymbolSnapshotFields), resolved: aiSymbolNotation(symbol) }
-      : term ? { ...projectAiFields(term, aiTermFields), referenceMarkdown: termReferenceMarkdown(term) }
+      ? { ...projectAiFields(symbol, aiSymbolSnapshotFields), resolved: aiSymbolNotation(symbol),
+        ...(linkedTerm ? { linkedTerm: { id: linkedTerm.id, name: linkedTerm.name, meaning: linkedTerm.meaning.slice(0, 3000), referenceMarkdown: termReferenceMarkdown(linkedTerm) } } : {}) }
+      : term ? readAiTerm(ctx, term)
         : fail('目标词条已不存在。');
     const result = budgetAiRead(ctx, { kind: args.kind, entry: { id: entryId, ...fields } });
     ctx.readDictionaryIds.add(`${args.kind}:${entryId}`);

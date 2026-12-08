@@ -2,7 +2,7 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
-import type { ResearchSymbolEntry } from "./researchDictionary.ts";
+import { resolveSymbolEntry, type ResearchSymbolEntry } from "./researchDictionary.ts";
 import type { ResearchNote, ResearchNotebookBlock, ResearchNotebookState } from "./researchNotebook.ts";
 import { flattenResearchBlocks } from "./researchBlockTree.ts";
 import { invalidateResearchReviews } from "./researchNoteOrganization.ts";
@@ -31,6 +31,7 @@ export interface ResearchTermEntry {
   aliasEntries?: ResearchTermAlias[];
   meaning: string;
   atoms?: ResearchTermAtom[];
+  symbolId?: string;
   tags?: string[];
   scope?: string;
   status?: ResearchTermStatus;
@@ -94,6 +95,7 @@ export function createTermEntry(
     aliases: aliasEntries ? aliasEntries.map(alias => alias.name) : [...new Set(entry.aliases.map(alias => alias.trim()).filter(Boolean))],
     ...(aliasEntries ? { aliasEntries } : {}),
     meaning: entry.meaning.trim(),
+    ...(entry.symbolId && validReferenceId(entry.symbolId) ? { symbolId: entry.symbolId } : {}),
     ...(atoms?.length ? { atoms } : {}),
     ...(entry.tags?.length ? { tags: normalizeResearchTags(entry.tags) } : {}),
     ...(entry.scope?.trim() ? { scope: entry.scope.trim() } : {}),
@@ -103,8 +105,13 @@ export function createTermEntry(
 
 const comparable = (value: string) => value.trim().toLocaleLowerCase();
 
-export function termEntryError(entry: ResearchTermEntry, existing: readonly ResearchTermEntry[]): string | null {
+export function termEntryError(entry: ResearchTermEntry, existing: readonly ResearchTermEntry[], symbols?: readonly ResearchSymbolEntry[]): string | null {
   if (!entry.name.trim() || !entry.meaning.trim()) return "术语名称和含义不能为空";
+  if (entry.symbolId) {
+    if (existing.some(term => term.id !== entry.id && term.symbolId === entry.symbolId)) return "此符号已关联其他术语";
+    if (!validReferenceId(entry.symbolId) || symbols && !symbols.some(symbol => symbol.id === entry.symbolId) &&
+      !existing.some(term => term.id === entry.id && term.symbolId === entry.symbolId)) return "关联的符号不存在";
+  }
   if (entry.aliasEntries) {
     if (entry.aliasEntries.some(alias => !alias.name.trim())) return "术语别名不能为空，请填写或删除空行";
     if (new Set(entry.aliasEntries.map(alias => alias.id)).size !== entry.aliasEntries.length ||
@@ -140,6 +147,7 @@ export function normalizeTermEntries(value: unknown): ResearchTermEntry[] {
       aliases,
       ...(Array.isArray(record.aliasEntries) ? { aliasEntries: normalizeTermAliases(record.aliasEntries) } : {}),
       meaning: record.meaning,
+      ...(typeof record.symbolId === "string" ? { symbolId: record.symbolId } : {}),
       atoms: normalizeTermAtoms(record.atoms),
       tags: Array.isArray(record.tags) ? normalizeResearchTags(record.tags) : undefined,
       ...(typeof record.scope === "string" ? { scope: record.scope } : {}),
@@ -222,6 +230,7 @@ export function dictionaryReferenceUrl(kind: DictionaryReferenceKind, id: string
     const selection = termReferenceSelection(`${base}?${new URLSearchParams(bindings)}`);
     if (selection.form !== "name") query.set("display", selection.form);
     if (selection.form === "alias" && selection.aliasId) query.set("alias", selection.aliasId);
+    if (selection.symbolId) query.set("symbol", selection.symbolId);
   }
   const encoded = query.toString();
   return encoded ? `${base}?${encoded}` : base;
@@ -241,16 +250,30 @@ export function dictionaryReferenceMarkdown(
 }
 
 export type TermReferenceForm = "name" | "full" | "english" | "english-abbreviation" | "chinese-abbreviation" | "alias";
-export interface TermReferenceSelection { form: TermReferenceForm; aliasId?: string }
+export interface TermReferenceSelection { form: TermReferenceForm; aliasId?: string; symbolId?: string }
 
 export function termReferenceSelection(url: string | undefined): TermReferenceSelection {
   if (dictionaryReferenceKind(url) !== "term") return { form: "name" };
   const query = new URLSearchParams(url?.split("?", 2)[1] ?? "");
   const form = query.get("display");
-  if (form === "full" || form === "english" || form === "english-abbreviation" || form === "chinese-abbreviation") return { form };
+  const symbolId = query.get("symbol");
+  const symbol = symbolId && validReferenceId(symbolId) ? { symbolId } : {};
+  if (form === "full" || form === "english" || form === "english-abbreviation" || form === "chinese-abbreviation") return { form, ...symbol };
   const aliasId = query.get("alias");
-  if (form === "alias" && aliasId && validReferenceId(aliasId)) return { form, aliasId };
-  return { form: "name" };
+  if (form === "alias" && aliasId && validReferenceId(aliasId)) return { form, aliasId, ...symbol };
+  return { form: "name", ...symbol };
+}
+
+export function termForSymbol(terms: readonly ResearchTermEntry[] | undefined, symbolId: string) {
+  return terms?.find(term => term.symbolId === symbolId);
+}
+
+export function resolveTermReferenceSymbol(selection: TermReferenceSelection, symbols: readonly ResearchSymbolEntry[]) {
+  if (!selection.symbolId) return;
+  const entry = symbols.find(symbol => symbol.id === selection.symbolId);
+  if (!entry) return;
+  const bindings = Object.fromEntries(entry.slots.map(slot => [slot.key, slot.defaultValue]));
+  return { entry, ...resolveSymbolEntry(entry, bindings) };
 }
 
 export function formatTermReference(entry: ResearchTermEntry, selection: TermReferenceSelection = { form: "name" }): string {
@@ -280,6 +303,7 @@ export function termReferenceFormats(entry: ResearchTermEntry): TermReferenceSel
 export function termReferenceMarkdown(entry: ResearchTermEntry, selection: TermReferenceSelection = { form: "name" }) {
   return dictionaryReferenceMarkdown("term", entry, formatTermReference(entry, selection), {
     display: selection.form, ...(selection.aliasId ? { alias: selection.aliasId } : {}),
+    ...(selection.symbolId ? { symbol: selection.symbolId } : {}),
   });
 }
 
@@ -350,41 +374,70 @@ export interface ResearchTermUse {
   blockId: string;
 }
 
-function blockText(block: ResearchNotebookBlock): string {
+function blockTexts(block: ResearchNotebookBlock): readonly (string | undefined)[] {
   switch (block.type) {
     case "paragraph":
     case "heading":
     case "markdown":
     case "callout":
-      return block.text;
+      return [block.text];
     case "list":
-      return block.items.join("\n");
+      return block.items;
     case "flow":
-      return block.steps.map(step => step.text).join("\n\n");
+      return block.steps.map(step => step.text);
+    case "formula":
+      return [block.caption, block.conditions];
+    case "media":
+      return [block.caption, block.legacySource];
+    case "citation":
+      return [block.notes];
+    case "external":
     case "evidence":
-      return block.note ?? "";
+      return [block.note];
     default:
-      return "";
+      return [];
   }
 }
 
 export function listTermUses(notes: readonly ResearchNote[], entryId: string): ResearchTermUse[] {
-  const marker = dictionaryReferenceUrl("term", entryId);
-  return notes.flatMap(note => flattenResearchBlocks(note.blocks).flatMap(block => blockText(block).includes(marker)
+  return listTermReferenceUses(notes, url => dictionaryReferenceId(url) === entryId);
+}
+
+export function listTermSymbolUses(notes: readonly ResearchNote[], symbolId: string): ResearchTermUse[] {
+  return listTermReferenceUses(notes, url => termReferenceSelection(url).symbolId === symbolId);
+}
+
+function listTermReferenceUses(notes: readonly ResearchNote[], matches: (url: string) => boolean): ResearchTermUse[] {
+  const containsReference = (text?: string) => {
+    if (!text?.includes(prefixes.term)) return false;
+    const root = parser.parse(text) as TextNode;
+    const definitions = new Map<string, string>();
+    const collect = (node: TextNode) => {
+      if (node.type === "definition" && node.identifier && node.url && !definitions.has(node.identifier)) definitions.set(node.identifier, node.url);
+      node.children?.forEach(collect);
+    };
+    collect(root);
+    const visit = (node: TextNode): boolean => {
+      const url = node.type === "link" ? node.url : node.type === "linkReference" ? definitions.get(node.identifier ?? "") : undefined;
+      return !!url && dictionaryReferenceKind(url) === "term" && matches(url) || !!node.children?.some(visit);
+    };
+    return visit(root);
+  };
+  return notes.flatMap(note => flattenResearchBlocks(note.blocks).flatMap(block => blockTexts(block).some(containsReference)
     ? [{ noteId: note.id, noteTitle: note.title, blockId: block.id }]
     : []));
 }
 
 export function addTermEntry(state: ResearchNotebookState, entry: ResearchTermEntry): ResearchNotebookState {
   const terms = state.terms ?? [];
-  if (termEntryError(entry, terms)) return state;
+  if (termEntryError(entry, terms, state.symbols)) return state;
   return { ...state, terms: [...terms, entry] };
 }
 
 export function updateTermEntry(state: ResearchNotebookState, entry: ResearchTermEntry): ResearchNotebookState {
   const terms = state.terms ?? [];
   const current = terms.find(item => item.id === entry.id);
-  if (!current || termEntryError(entry, terms)) return state;
+  if (!current || termEntryError(entry, terms, state.symbols)) return state;
   if (JSON.stringify(current) === JSON.stringify(entry)) return state;
   const notes = JSON.stringify(current) === JSON.stringify(entry) ? state.notes : invalidateResearchReviews(state.notes, listTermUses(state.notes, entry.id).map(use => use.noteId));
   return { ...state, terms: terms.map(item => item.id === entry.id ? entry : item), notes };
@@ -412,6 +465,8 @@ export function replaceResearchDictionaryText(text: string, hit: Pick<ResearchDi
 type TextNode = {
   type: string;
   value?: string;
+  url?: string;
+  identifier?: string;
   position?: { start: { offset?: number }; end: { offset?: number } };
   children?: TextNode[];
 };

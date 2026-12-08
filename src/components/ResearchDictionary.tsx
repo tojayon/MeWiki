@@ -7,13 +7,16 @@ import { ArrowLeft, Check, Filter, FilterX, Pencil, Plus, ScanSearch, Search, Ta
 import {
   createSymbolEntry,
   deleteSymbolEntry,
-  listSymbolUses,
+  symbolEntryInUse,
   symbolEntryError,
   updateSymbolEntry,
   type ResearchSymbolEntry,
   type SymbolIndexSlot,
 } from "../domain/researchDictionary.ts";
 import type { ResearchNotebookState } from "../domain/researchNotebook.ts";
+import { termForSymbol } from "../domain/researchTerms.ts";
+import { ResearchLinkedTermButton } from "./ResearchLinkedTermButton.tsx";
+import ResearchMathText from "./ResearchMathText.tsx";
 import ResearchSymbolDiagram from "./ResearchSymbolDiagram.tsx";
 import { defaultResearchSymbolFilters, filterResearchSymbols, mergeResearchSymbolTags, setResearchSymbolTags, type ResearchSymbolFilters } from "../domain/researchSymbolOrganization.ts";
 import { buildResearchTagTree, getResearchTagTree } from "../domain/researchTags.ts";
@@ -101,7 +104,8 @@ function ResearchSymbolDictionary({
     });
   };
 
-  const uses = selected ? listSymbolUses(state.notes, selected.id) : [];
+  const inUse = useMemo(() => !!selected && symbolEntryInUse(state, selected.id), [selected, state]);
+  const linkedTerm = tagTarget ? termForSymbol(state.terms, tagTarget.id) : undefined;
   const title = draft ? draft.name.trim() || t("新符号") : selected?.name || t("符号词典");
   const beginCreate = () => {
     onOpen();
@@ -137,11 +141,11 @@ function ResearchSymbolDictionary({
     setError("");
   };
   const removeSelected = () => {
-    if (!selected || uses.length) return;
+    if (!selected || inUse) return;
     confirmDelete({ title: t("删除符号词条"), description: t`确定删除符号词条“${selected.name}”及其定义吗？` }, () => {
       const current = latestState.current;
-      if (listSymbolUses(current.notes, selected.id).length) return;
       const next = deleteSymbolEntry(current, selected.id);
+      if (next === current) return;
       const activeSymbolId = current.activeSymbolId === selected.id ? next.symbols[0]?.id ?? "" : current.activeSymbolId;
       onChange({ ...next, activeSymbolId });
     });
@@ -199,7 +203,7 @@ function ResearchSymbolDictionary({
                   <button data-ui="icon-action" className="research-small-button" onClick={saveDraft} aria-label={t("保存定义")} title={t("保存定义")}><Check size={14} /></button>
                 </> : selected && <>
                   <button data-ui="icon-action" className="research-small-button" onClick={beginEdit} aria-label={t("编辑")} title={t("编辑")}><Pencil size={13} /></button>
-                  <button data-ui="icon-action" data-tone="danger" className="research-small-button is-danger" disabled={uses.length > 0} title={uses.length ? t("公式正在引用此符号") : t("删除词条")} onClick={removeSelected} aria-label={t("删除词条")}><Trash2 size={13} /></button>
+                  <button data-ui="icon-action" data-tone="danger" className="research-small-button is-danger" disabled={inUse} title={inUse ? t("此符号已被引用或关联") : t("删除词条")} onClick={removeSelected} aria-label={t("删除词条")}><Trash2 size={13} /></button>
                 </>}
               </div>
             </div>
@@ -214,7 +218,8 @@ function ResearchSymbolDictionary({
             <label>{t("词条名称")}<input aria-label={t("符号词条名称")} placeholder={t("输入符号名称")} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
             <label>{t("符号别名")}<input aria-label={t("符号别名")} placeholder={t("可用顿号或逗号分隔")} value={(draft.aliases ?? []).join("、")} onChange={(event) => setDraft({ ...draft, aliases: aliasesFromInput(event.target.value) })} /></label>
             <label>{t("符号模板")}<input aria-label={t("符号模板")} value={draft.notation} onChange={(event) => setDraft({ ...draft, notation: event.target.value })} /><small>{t("固定模板：符号主体")}{"^{[x1]}_{[x2]}[x3]"}{t("。三个位置的括号与符号均由输入值完整给出。")}</small></label>
-            <label>{t("本体说明")}<textarea aria-label={t("符号含义")} rows={3} value={draft.meaning} onChange={(event) => setDraft({ ...draft, meaning: event.target.value })} /></label>
+            {linkedTerm ? <div><ResearchLinkedTermButton term={linkedTerm} /><p><ResearchMathText text={linkedTerm.meaning} /></p></div>
+              : <label>{t("本体说明")}<textarea aria-label={t("符号含义")} rows={3} value={draft.meaning} onChange={(event) => setDraft({ ...draft, meaning: event.target.value })} /></label>}
             <label>{t("单位")}<input aria-label={t("符号单位")} value={draft.unit ?? ""} onChange={(event) => setDraft({ ...draft, unit: event.target.value })} placeholder={t("可留空")} /></label>
             <label>{t("适用范围")}<input aria-label={t("适用范围")} value={draft.scope ?? ""} onChange={(event) => setDraft({ ...draft, scope: event.target.value })} placeholder={t("例如：地球控制器")} /></label>
             <div className="research-symbol-slots-heading"><strong>{t("各位置的说明与默认值")}</strong><UiInfo label={t('符号填写说明')}><p>{t("旧名称和常见写法会用于一致性检查。")}</p><p>{t("默认值可留空，说明会独立保留并显示。基础定义省略环路上标，涉及多个环路时再填写 (p)。时间变量需要括号时请填写完整的 (t)。系统不自动添加括号。")}</p></UiInfo></div>
@@ -229,7 +234,7 @@ function ResearchSymbolDictionary({
           </div>
         ) : selected ? (
           <div className="research-symbol-definition">
-            <ResearchSymbolDiagram key={selected.id} active={active} entry={selected} entries={state.symbols} bindings={previewBindings}
+            <ResearchSymbolDiagram key={selected.id} active={active} entry={selected} entries={state.symbols} bindings={previewBindings} linkedTerm={linkedTerm}
               onBindingChange={(key, value) => setPreviewState({ entryId: selected.id, bindings: { ...previewBindings, [key]: value } })} />
           </div>
         ) : <p className="research-dictionary-empty">{t("选择或创建符号词条。")}</p>}

@@ -1,11 +1,13 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { BookOpen } from "lucide-react";
-import { formatTermReference, researchTermAtoms, termReferenceMarkdown, type ResearchTermEntry, type TermReferenceSelection } from "../domain/researchTerms.ts";
+import { researchTermAtoms, resolveTermReferenceSymbol, termReferenceMarkdown, type ResearchTermEntry, type TermReferenceSelection } from "../domain/researchTerms.ts";
 import { t } from "../i18n/locale.ts";
 import { useLocale } from "../i18n/react.ts";
 import ResearchMathText from "./ResearchMathText.tsx";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
 import { termReferenceFormOptions, termReferenceOptionValue } from "./researchTermReferenceForms.ts";
+import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
+import { ResearchTermReferenceSymbolOption, ResearchTermSymbolLink } from "./ResearchTermReferenceSymbol.tsx";
 import "./ResearchNotebook.css";
 
 export default function ResearchTermPopover({ entry, target, onCancel, selection, onApplyDisplay }: {
@@ -16,15 +18,20 @@ export default function ResearchTermPopover({ entry, target, onCancel, selection
   onApplyDisplay?: (replacement: string) => boolean;
 }) {
   useLocale();
+  const symbols = useContext(ResearchNoteLinkContext)?.symbols ?? [];
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef(target);
   const displayButton = useRef<HTMLButtonElement>(null), displaySelect = useRef<HTMLSelectElement>(null);
   const [draft, setDraft] = useState<string | null>(null), [failed, setFailed] = useState(false);
+  const [symbolId, setSymbolId] = useState(selection?.symbolId);
   const editing = draft !== null;
   const current = termReferenceOptionValue(selection ?? { form: "name" });
   const forms = onApplyDisplay ? termReferenceFormOptions(entry) : [];
   const selected = forms.find(option => option.value === draft && !option.disabled) ?? forms[0];
+  const dirty = selected?.value !== current || symbolId !== selection?.symbolId;
   const atoms = researchTermAtoms(entry);
+  const visibleSymbolId = selection?.symbolId ?? entry.symbolId;
+  const visibleSymbol = resolveTermReferenceSymbol({ form: "name", symbolId: visibleSymbolId }, symbols);
   useFormulaPopover({ ref, triggerRef, getAnchor: () => target.getBoundingClientRect(), onCancel });
   useLayoutEffect(() => {
     ref.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
@@ -39,22 +46,22 @@ export default function ResearchTermPopover({ entry, target, onCancel, selection
     <p className="research-term-popover-meaning"><ResearchMathText text={entry.meaning} /></p>
     {onApplyDisplay && <>
       <button ref={displayButton} type="button" className="research-reference-source-action" aria-expanded={editing} onClick={() => {
-        setDraft(editing ? null : current); setFailed(false);
+        setDraft(editing ? null : current); setSymbolId(selection?.symbolId); setFailed(false);
       }}>{t("设置显示")}</button>
       {editing && selected && <form className="research-term-display-form" onSubmit={event => {
         event.preventDefault();
-        if (selected.value !== current) setFailed(!onApplyDisplay(termReferenceMarkdown(entry, selected.selection)));
+        if (dirty) setFailed(!onApplyDisplay(termReferenceMarkdown(entry, { ...selected.selection, symbolId })));
       }}>
         <label className="research-reference-field"><span>{t("术语引用形式")}</span>
           <select ref={displaySelect} value={selected.value} onChange={event => { setDraft(event.target.value); setFailed(false); }}>
             {forms.map(option => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
           </select>
         </label>
-        <p className="research-reference-preview" aria-label={t("本次引用预览")}>{formatTermReference(entry, selected.selection)}</p>
+        <ResearchTermReferenceSymbolOption term={entry} selection={selected.selection} symbolId={symbolId} onChange={next => { setSymbolId(next); setFailed(false); }} />
         {failed && <p role="status">{t("无法保存此处引用，请关闭面板后重试。")}</p>}
         <div className="research-term-display-actions">
           <button type="button" onClick={() => { displayButton.current?.focus({ preventScroll: true }); setDraft(null); setFailed(false); }}>{t("取消")}</button>
-          <button type="submit" disabled={selected.value === current}>{t("应用引用修改")}</button>
+          <button type="submit" disabled={!dirty}>{t("应用引用修改")}</button>
         </div>
       </form>}
     </>}
@@ -65,7 +72,10 @@ export default function ResearchTermPopover({ entry, target, onCancel, selection
         <p>{atom.meaning}</p>
       </article>)}
     </section>
-    {(entry.englishName || entry.englishAbbreviation || entry.chineseAbbreviation || entry.aliases.length > 0 || entry.scope) && <dl className="research-term-popover-meta">
+    {(entry.englishName || entry.englishAbbreviation || entry.chineseAbbreviation || entry.aliases.length > 0 || entry.scope || visibleSymbolId) && <dl className="research-term-popover-meta">
+      {visibleSymbolId && <><dt>{selection?.symbolId ? t("此处引用的符号") : t("关联符号")}</dt><dd>{visibleSymbol
+        ? <ResearchTermSymbolLink symbol={visibleSymbol} onOpen={() => { onCancel(); window.dispatchEvent(new CustomEvent("research-dictionary-open", { detail: { kind: "symbol", id: visibleSymbol.entry.id } })); }} />
+        : t("词典符号已移除")}</dd></>}
       {entry.englishName && <><dt>{t("英文名称")}</dt><dd>{entry.englishName}</dd></>}
       {entry.englishAbbreviation && <><dt>{t("英文缩写")}</dt><dd>{entry.englishAbbreviation}</dd></>}
       {entry.chineseAbbreviation && <><dt>{t("中文缩写")}</dt><dd>{entry.chineseAbbreviation}</dd></>}

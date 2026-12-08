@@ -25,6 +25,7 @@ import {
   termReferenceSelection,
   termReferenceMarkdown,
   termReferenceFormats,
+  listTermSymbolUses,
 } from "./researchTerms.ts";
 
 const term = createTermEntry({
@@ -35,6 +36,24 @@ const term = createTermEntry({
 }, "term-orbit-plane");
 
 describe("符号与术语词典", () => {
+  it("keeps a combined citation pinned to its selected symbol and counts only real links", () => {
+    const symbolId = "symbol/原始";
+    const bound = { ...term, symbolId };
+    expect(normalizeTermEntries([bound])[0].symbolId).toBe(symbolId);
+    const reference = termReferenceMarkdown(bound, { form: "name", symbolId });
+    const href = reference.slice(reference.indexOf("](") + 2, -1);
+    expect(termReferenceSelection(href)).toEqual({ form: "name", symbolId });
+    expect(termReferenceMarkdown(bound)).not.toContain("symbol=");
+    const notes = [{ id: "n", title: "测试", createdAt: "", updatedAt: "", blocks: [
+      { id: "code", type: "paragraph" as const, text: `\`${reference}\`` },
+      { id: "explanation", type: "formula" as const, tex: "x", conditions: reference },
+      { id: "citation", type: "citation" as const, notes: reference },
+      { id: "separate", type: "formula" as const, tex: "y", caption: "[术语][ref]", conditions: `[ref]: ${href}` },
+    ] }];
+    expect(listTermSymbolUses(notes, symbolId).map(use => use.blockId)).toEqual(["explanation", "citation"]);
+    expect(termEntryError({ ...bound, id: "another", name: "另一术语", aliases: [] }, [bound])).toBe("此符号已关联其他术语");
+  });
+
   it("normalizes terms while preserving stable IDs and filtering duplicate records", () => {
     const values = normalizeTermEntries([
       { ...term, aliases: ["轨道平面", "轨道平面", ""] },

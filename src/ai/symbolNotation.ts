@@ -5,7 +5,7 @@ import remarkMath from 'remark-math';
 import type { RootContent } from 'mdast';
 import { resolveSymbolEntry, type ResearchSymbolEntry } from '../domain/researchDictionary.ts';
 import { findInlineResearchSymbols } from '../domain/researchInlineSymbols.ts';
-import { dictionaryReferenceBindings, dictionaryReferenceId, dictionaryReferenceKind, dictionaryReferenceMarkdown } from '../domain/researchTerms.ts';
+import { dictionaryReferenceBindings, dictionaryReferenceId, dictionaryReferenceKind, dictionaryReferenceMarkdown, termReferenceSelection } from '../domain/researchTerms.ts';
 import { flattenResearchBlocks } from '../domain/researchBlockTree.ts';
 import { renderedFormulaTex, type ResearchNote, type ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { readableAiNote } from './readable.ts';
@@ -66,8 +66,10 @@ function mathExpressions(markdown: string, symbols: readonly ResearchSymbolEntry
     if (node.type === 'code' || node.type === 'inlineCode' || node.type === 'html') return;
     if (node.type === 'math' || node.type === 'inlineMath') { result.push(node.value); return; }
     const url = node.type === 'link' ? node.url : node.type === 'linkReference' ? definitions.get(node.identifier.toUpperCase()) : undefined;
-    if (dictionaryReferenceKind(url) === 'symbol') {
-      const entry = symbols.find(symbol => symbol.id === dictionaryReferenceId(url));
+    const kind = dictionaryReferenceKind(url);
+    const symbolId = kind === 'symbol' ? dictionaryReferenceId(url) : kind === 'term' ? termReferenceSelection(url).symbolId : undefined;
+    if (symbolId) {
+      const entry = symbols.find(symbol => symbol.id === symbolId);
       if (entry) result.push(resolveSymbolEntry(entry, { ...aiSymbolNotation(entry).bindings, ...dictionaryReferenceBindings(url) }).tex);
       return;
     }

@@ -7,9 +7,10 @@ import { renderedFormulaTex, type ResearchNotebookBlock, type ResearchNotebookSt
 import { findResearchBlock } from './researchBlockTree.ts';
 import { orderedNoteEmbedIds, resolveNoteEmbed } from './researchNoteEmbed.ts';
 import { resolveSymbolEntry } from './researchDictionary.ts';
-import { formatTermReference, resolveDictionaryReference, termReferenceSelection } from './researchTerms.ts';
+import { formatTermReference, resolveDictionaryReference, resolveTermReferenceSymbol, termReferenceSelection } from './researchTerms.ts';
 import { parseResearchNoteLink } from './researchNoteLinks.ts';
 import { resolveResearchNoteAtom } from './researchNoteAtoms.ts';
+import { researchInlineMathMarkdown } from './researchMarkdownReferences.ts';
 import { defaultDatasetChart, type ResearchDatasetBlock } from './researchDataset.ts';
 import type { ResearchDiagramBlock } from './researchDiagram.ts';
 import { mediaAssetIdPattern, type ResearchMediaSource } from './researchMedia.ts';
@@ -55,7 +56,7 @@ export async function buildPublicationDocument(state: ResearchNotebookState, not
     collect(tree);
     const changes: { start: number; end: number; value: string }[] = [];
     const containsImage = (node: TextNode): boolean => node.type === 'image' || node.type === 'imageReference' || (!['code', 'inlineCode', 'math', 'inlineMath', 'html'].includes(node.type) && (node.children?.some(containsImage) ?? false));
-    const visit = (node: TextNode) => {
+    const visit = (node: TextNode, inTable = false) => {
       const start = node.position?.start.offset, end = node.position?.end.offset;
       if (start === undefined || end === undefined) return;
       if (node.type === 'html') { changes.push({ start, end, value: '' }); return; }
@@ -67,16 +68,21 @@ export async function buildPublicationDocument(state: ResearchNotebookState, not
           const first = node.children[0].position?.start.offset, last = node.children.at(-1)?.position?.end.offset;
           if (first !== undefined && last !== undefined) {
             changes.push({ start, end: first, value: '' }, { start: last, end, value: '' });
-            node.children.forEach(visit); return;
+            node.children.forEach(child => visit(child, inTable)); return;
           }
         }
         const reference = resolveDictionaryReference(url, state.symbols, state.terms ?? []);
         const link = parseResearchNoteLink(url);
-        if (reference.kind === 'term' && reference.entry && !('notation' in reference.entry)) changes.push({ start, end, value: literal(formatTermReference(reference.entry, termReferenceSelection(url))) });
+        if (reference.kind === 'term' && reference.entry && !('notation' in reference.entry)) {
+          const selection = termReferenceSelection(url);
+          const symbol = resolveTermReferenceSymbol(selection, state.symbols);
+          const text = literal(formatTermReference(reference.entry, selection));
+          changes.push({ start, end, value: symbol?.tex.trim() ? `${text} ${researchInlineMathMarkdown(symbol.tex, inTable)}` : text });
+        }
         else if (reference.kind === 'symbol' && reference.entry && 'notation' in reference.entry) {
           const entry = reference.entry;
           const bindings = { ...Object.fromEntries(entry.slots.map(slot => [slot.key, slot.defaultValue])), ...reference.bindings };
-          changes.push({ start, end, value: `$${resolveSymbolEntry(entry, bindings).tex}$` });
+          changes.push({ start, end, value: researchInlineMathMarkdown(resolveSymbolEntry(entry, bindings).tex, inTable) });
         } else if (reference.kind || link || url?.startsWith('webbench-asset:')) {
           const note = link && state.notes.find(item => item.id === link.noteId);
           const title = link?.atom ? note && resolveResearchNoteAtom(note.blocks, link.atom)?.title : note && note.title;
@@ -84,7 +90,7 @@ export async function buildPublicationDocument(state: ResearchNotebookState, not
         } else if (node.type === 'linkReference') changes.push({ start, end, value: literal(plain(node)) });
         return;
       }
-      node.children?.forEach(visit);
+      node.children?.forEach(child => visit(child, inTable || node.type === 'tableCell'));
     };
     visit(tree);
     const rewrite = (start: number, end: number, extra: typeof changes = []) => {

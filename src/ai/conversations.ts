@@ -1,4 +1,5 @@
 import { restoreAiSession, writeAiSession, type AiSession } from './session.ts';
+import { t } from '../i18n/locale.ts';
 
 export const legacyAiConversationsKey = (libraryId: string) => `mewiki:library:${encodeURIComponent(libraryId)}:ai-conversations:v1`;
 const maxHistory = 50;
@@ -8,7 +9,8 @@ const historyError = '对话历史未能读取，请保持窗口打开。';
 export type AiConversationSummary = Pick<AiSession, 'libraryId' | 'conversationId' | 'conversationTitle' | 'updatedAt'>;
 
 export function aiConversationTitle(session: AiConversationSummary & Partial<Pick<AiSession, 'history'>>): string {
-  return session.conversationTitle || session.history?.find(message => message.role === 'user')?.content.replace(/\s+/g, ' ').trim().slice(0, 300) || '';
+  const first = session.history?.find(message => message.role === 'user');
+  return session.conversationTitle || first?.content.replace(/\s+/g, ' ').trim().slice(0, 300) || (first?.images?.length ? t('截图') : '');
 }
 export function identifyAiConversation(session: AiSession, id?: string): AiSession {
   return { ...session, conversationId: session.conversationId || id || crypto.randomUUID(), conversationTitle: aiConversationTitle(session), updatedAt: session.updatedAt || new Date().toISOString() };
@@ -22,7 +24,7 @@ export function listAiConversations<T extends AiConversationSummary>(saved: T[],
   return [...entries.values()].sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
 }
 export function aiConversationHasContent(session: AiSession): boolean {
-  return !!(session.history.length || session.output || session.draft?.trim() || session.memoryInstructions?.trim() || session.references?.length || session.inlineReferences?.length || session.inlineReferencesInvalid || session.referenceMode === 'explicit' || session.libraryScope || session.skillIds?.length || session.selection || session.activeMaterialIds?.length || session.proposals.length || session.changes.length || session.tools.length || session.usageHistory?.length);
+  return !!(session.history.length || session.output || session.draft?.trim() || session.draftImages?.length || session.memoryInstructions?.trim() || session.references?.length || session.inlineReferences?.length || session.inlineReferencesInvalid || session.referenceMode === 'explicit' || session.libraryScope || session.skillIds?.length || session.selection || session.activeMaterialIds?.length || session.proposals.length || session.changes.length || session.tools.length || session.usageHistory?.length);
 }
 export function readAiConversations(libraryId: string, storage: Pick<Storage, 'getItem'>): AiSession[] {
   try {

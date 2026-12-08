@@ -33,7 +33,7 @@ const ResearchFlowBlockView = lazy(() => import('./ResearchFlowBlock.tsx'));
 
 function fieldLabel(field: string) {
   const labels: Record<string, string> = { title: t('标题'), name: t('名称'), meaning: t('定义'), englishName: t('英文名称'), englishAbbreviation: t('英文缩写'), chineseAbbreviation: t('中文缩写'),
-    aliases: t('别名'), aliasEntries: t('别名'), atoms: t('原子词汇'), tags: t('标签'), scope: t('适用范围'), unit: t('单位'), status: t('状态'),
+    aliases: t('别名'), aliasEntries: t('别名'), atoms: t('原子词汇'), tags: t('标签'), scope: t('适用范围'), unit: t('单位'), status: t('状态'), symbolId: t('关联符号'),
     notation: t('符号模板'), slots: t('索引槽位'), category: t('分类'), library: t('笔记分区'), researchType: t('研究类型'), basisNoteIds: t('依据笔记'), reviewStatus: t('核对状态'),
     createdAt: t('创建时间'), updatedAt: t('修改时间'), reviewedAt: t('核对时间'), frontmatter: t('自定义属性'), noteIds: t('笔记'), annotations: t('角色标记'), relations: t('理论关系'), view: t('地图布局'),
     id: t('标识'), key: t('位置'), text: t('内容'), label: t('名称'), domain: t('索引域'), defaultValue: t('默认值'), description: t('说明'), examples: t('示例'), optional: t('可选'), placement: t('位置'),
@@ -175,6 +175,10 @@ function DisplayValue({ value, state, field = '', symbol, onOpenNote }: DisplayP
   if (field === 'notation' && symbol) return <Formula tex={symbolTex(symbol)} block />;
   if (typeof value === 'string' || typeof value === 'number') {
     if (typeof value === 'number') return String(value);
+    if (field === 'symbolId') {
+      const linked = state.symbols.find(item => item.id === value);
+      return linked ? <>{linked.name}{' '}<Formula tex={symbolTex(linked)} /></> : <span>{value}</span>;
+    }
     if (['noteId', 'noteIds', 'basisNoteIds', 'expandedNoteIds'].includes(field)) return <Reference reference={{ noteId: value }} state={state} onOpenNote={onOpenNote} />;
     if (field === 'selectedNodeId') {
       const reference = referenceFromNodeId(state, value);
@@ -212,7 +216,7 @@ function Fields({ before, after, keys, state, originalState, source, onOpenNote,
     const location: AiReviewLocation = { kind: 'field', field: key, ...(blockId ? { blockId } : {}) };
     const compare = (a: ReactNode, b: ReactNode) => renderComparison ? renderComparison(location, a, b) : <AiReviewPair before={a} after={b} />;
     return <section key={key} className="mewiki-ai-review-term-field" data-review-field={key} data-review-changed="true">{!renderComparison && renderActions?.(location)}<h2>{fieldLabel(key)}</h2>
-      {!source && typeof left === 'string' && typeof right === 'string' && !(key === 'notation' && afterSymbol) && !['noteId', 'noteIds', 'basisNoteIds', 'expandedNoteIds', 'selectedNodeId'].includes(key)
+      {!source && typeof left === 'string' && typeof right === 'string' && !(key === 'notation' && afterSymbol) && !['noteId', 'noteIds', 'basisNoteIds', 'expandedNoteIds', 'selectedNodeId', 'symbolId'].includes(key)
         ? <RenderedTextDiff before={valueLabel(key, left)} after={valueLabel(key, right)} state={state} originalState={originalState} onOpenNote={onOpenNote} sourceNoteId={sourceNoteId} renderPair={renderComparison ? compare : undefined} />
         : !renderComparison && !source && (Array.isArray(left) || Array.isArray(right)) ? <ul className="mewiki-ai-native-values">{pairEntries(Array.isArray(left) ? left : [], Array.isArray(right) ? right : [], entryIdentity).map(pair => <li key={pair.key} data-review-entry-id={pair.id}>
         {nativeFingerprint(pair.before) === nativeFingerprint(pair.after) ? display(pair.after, key, state, afterSymbol) : <AiReviewPair

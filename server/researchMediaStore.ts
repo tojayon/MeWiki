@@ -1114,6 +1114,7 @@ export class ResearchMediaStore {
         note,
         request.notebook.symbols,
         request.notebook.notes,
+        request.notebook.terms,
       );
       for (const id of ids) {
         const asset = await this.assetAt(directory, id);

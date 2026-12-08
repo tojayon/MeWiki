@@ -85,6 +85,20 @@ describe('Agent native domain edits', () => {
     expect(() => prepareNativeEdit(state, { action: 'term-save', entryId: 'closed-loop', fields: { atoms: [{ text: '反馈', meaning: '不覆盖名称' }] } })).toThrow(/完整覆盖/);
   });
 
+  it('blocks removal of a bound symbol and keeps an old symbol in use after rebinding', () => {
+    const state = fixture();
+    const termId = 'closed-loop', firstSymbolId = 'example-vector', secondSymbolId = 'example-input';
+    expect(() => prepareNativeEdit(state, { action: 'term-save', entryId: termId, fields: { symbolId: 'missing-symbol' } })).toThrow(/符号.*不存在|不存在.*符号/);
+    const bound = runNativeEdit(state, prepareNativeEdit(state, { action: 'term-save', entryId: termId, fields: { symbolId: firstSymbolId } }));
+    expect(() => prepareNativeEdit(bound, { action: 'term-save', entryId: termId, fields: { symbolId: 'unsafe\nid' } })).toThrow(/符号/);
+    expect(() => prepareNativeEdit(bound, { action: 'symbol-delete', entryId: firstSymbolId })).toThrow(/引用|关联/);
+    bound.notes.find(note => note.id === 'fixture-summary')!.blocks.push(
+      { id: 'bound-ref', type: 'paragraph', text: '[闭环](mewiki-term:closed-loop?symbol=example-vector)' },
+    );
+    const rebound = runNativeEdit(bound, prepareNativeEdit(bound, { action: 'term-save', entryId: termId, fields: { symbolId: secondSymbolId } }));
+    expect(() => prepareNativeEdit(rebound, { action: 'symbol-delete', entryId: firstSymbolId })).toThrow(/引用/);
+  });
+
   it('uses native metadata validation and preserves custom attributes and block contents', () => {
     const state = fixture();
     state.notes.find(note => note.id === 'fixture-definition')!.frontmatter = { custom: '保留' };

@@ -10,6 +10,17 @@
 .mewiki-ai-task-form { position: relative; flex: 0 0 auto; min-width: 0; margin: 0; padding: 10px 4px 6px; background: var(--mewiki-ui-surface); }
 .mewiki-ai-task-form > .mewiki-ai-materials { margin-bottom: 0; }
 .mewiki-ai-composer { position: relative; min-width: 0; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; background: var(--mewiki-ui-surface); }
+.mewiki-ai-screenshots { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.mewiki-ai-composer-content > .mewiki-ai-screenshots { margin: 7px 8px 0; }
+.mewiki-ai-screenshot { position: relative; min-width: 0; }
+.mewiki-ai-screenshot img { display: block; box-sizing: border-box; width: 84px; height: 60px; object-fit: contain; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; background: var(--mewiki-ui-surface); }
+:root .mewiki-ai-screenshot > button[data-ui="icon-action"][aria-label] { position: absolute; inset: 2px 2px auto auto; --action-size: 24px; background: var(--mewiki-ui-surface); border: 1px solid var(--mewiki-ui-border); }
+.mewiki-ai-screenshot-status { margin: 6px 8px 0; font-size: 12px; color: var(--mewiki-ui-muted); }
+.mewiki-ai-screenshot-status[role="alert"] { color: var(--mewiki-ui-danger); }
+.mewiki-ai-edit-mode[aria-pressed="true"] { color: var(--mewiki-ui-accent); background: var(--mewiki-ui-selected); }
+.mewiki-ai-edit-task { margin: 6px 0; font-size: 12px; overflow-wrap: anywhere; }
+.mewiki-ai-edit-task summary { cursor: pointer; }
+.mewiki-ai-proposal-chapter { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--mewiki-ui-muted); }
 .mewiki-ai-task-form fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; min-width: 0; margin: 0; border: 0; padding: 0; }
 .mewiki-ai-task-form fieldset > label { display: grid; min-width: 0; gap: 6px; }
 .mewiki-ai-task-form label { color: var(--mewiki-ui-secondary); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }

@@ -1,7 +1,7 @@
 import { useLocale } from "../i18n/react.ts";
 import { localizeError, t } from "../i18n/locale.ts";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlignLeft, ArrowLeft, Atom, Check, Filter, FilterX, Languages, Pencil, Plus, ScanSearch, Search, Trash2 } from "lucide-react";
+import { AlignLeft, ArrowLeft, Atom, Check, Filter, FilterX, Languages, Pencil, Plus, ScanSearch, Search, Trash2, X } from "lucide-react";
 import { useDeleteConfirmation } from "./useDeleteConfirmation.ts";
 import type { ResearchNotebookState } from "../domain/researchNotebook.ts";
 import {
@@ -14,16 +14,19 @@ import {
   researchTermAtoms,
   researchTermAliases,
   formatTermReference,
+  resolveTermReferenceSymbol,
   type ResearchTermAlias,
   type ResearchTermAtom,
   type ResearchTermEntry,
 } from "../domain/researchTerms.ts";
 import { buildResearchTagTree, getResearchTagTree, matchesResearchTag } from "../domain/researchTags.ts";
-import { filterResearchChoices, researchTermChoice } from "./researchChoices.ts";
+import { filterResearchChoices, researchSymbolChoice, researchTermChoice } from "./researchChoices.ts";
 import ResearchClassifiedList from "./ResearchClassifiedList.tsx";
 import ResearchTagTreeToolbar from "./ResearchTagTreeToolbar.tsx";
 import ResearchDictionaryConsistencyPanel from "./ResearchDictionaryConsistencyPanel.tsx";
 import ResearchTermDiagram from "./ResearchTermDiagram.tsx";
+import ResearchSelectionField from "./ResearchSelectionField.tsx";
+import { ResearchTermSymbolLink } from "./ResearchTermReferenceSymbol.tsx";
 import UiInfo from './UiInfo.tsx';
 import "./ResearchDictionary.css";
 
@@ -74,6 +77,14 @@ export default function ResearchTermDictionary({ active, showSidebar, showDetail
   const tagTarget = draft ?? selected;
   const title = draft ? draft.name.trim() || t("新术语") : selected?.name || t("术语词典");
   const atoms = selected ? researchTermAtoms(selected) : [];
+  const linkedSymbol = resolveTermReferenceSymbol({ form: "name", symbolId: selected?.symbolId }, state.symbols);
+  const draftId = draft?.id, draftSymbolId = draft?.symbolId;
+  const draftSymbol = state.symbols.find(symbol => symbol.id === draftSymbolId);
+  const symbolChoices = useMemo(() => {
+    if (!draftId) return [];
+    const occupied = new Set(terms.filter(term => term.id !== draftId).map(term => term.symbolId));
+    return state.symbols.filter(symbol => symbol.id === draftSymbolId || !occupied.has(symbol.id)).map(researchSymbolChoice);
+  }, [draftId, draftSymbolId, state.symbols, terms]);
 
   const beginCreate = () => { onOpen(); onChange({ ...state, view: "dictionary" }); setDraft(initialDraft()); setError(""); };
   const cancelDraft = () => { setDraft(null); setError(""); };
@@ -100,7 +111,7 @@ export default function ResearchTermDictionary({ active, showSidebar, showDetail
   const saveDraft = () => {
     if (!draft) return;
     const current = terms.find(entry => entry.id === draft.id);
-    const issue = termEntryError(draft, terms);
+    const issue = termEntryError(draft, terms, state.symbols);
     if (issue) { setError(issue); return; }
     const entry = createTermEntry(draft, draft.id);
     const next = current ? updateTermEntry(state, entry) : addTermEntry(state, entry);
@@ -164,6 +175,15 @@ export default function ResearchTermDictionary({ active, showSidebar, showDetail
                 <label className="research-term-field">{t("中文缩写")}<input aria-label={t("术语中文缩写")} value={draft.chineseAbbreviation ?? ""} onChange={event => setDraft({ ...draft, chineseAbbreviation: event.target.value })} placeholder={t("可留空")} /></label>
               </div>
               <div className="research-term-reference-preview"><span>{t("规范引用预览")}</span><output aria-label={t("规范引用预览")}>{draft.name.trim() ? formatTermReference(draft, { form: "full" }) : t("填写名称后显示引用预览")}</output></div>
+              <div className="research-term-field">
+                <span>{t("关联符号")}</span>
+                <div className="research-term-symbol-field">
+                  <ResearchSelectionField label={t("关联符号")} choices={symbolChoices} value={draft.symbolId ?? ""}
+                    emptyLabel={draft.symbolId ? t("词典符号已移除") : t("无关联符号")} storageKey="mewiki:term-symbol-folds"
+                    onChange={symbolId => setDraft({ ...draft, symbolId })} />
+                  {draft.symbolId && <button type="button" data-ui="icon-action" aria-label={t("解除符号关联")} title={t("解除符号关联")} onClick={() => setDraft({ ...draft, symbolId: undefined })}><X size={14} /></button>}
+                </div>
+              </div>
               <section className="research-term-alias-editor" aria-label={t("术语别名")}>
                 <div className="research-term-alias-heading"><h4>{t("别名")}</h4><UiInfo label={t('别名说明')}><p>{t("每行保存一个别名，可填写中文别名或英文别称并单独引用；修改同一行后，已绑定的引用同步更新。")}</p></UiInfo><button type="button" className="research-small-button research-term-add-button" onClick={() => updateDraftAliases([...(draft.aliasEntries ?? []), { id: `${draft.id}:alias:${crypto.randomUUID()}`, name: "" }])}><Plus size={14} aria-hidden="true" />{t("新增别名")}</button></div>
                 {draft.aliasEntries?.length ? <div className="research-term-alias-fields">{draft.aliasEntries.map((alias, index) => <div className="research-term-alias-row" key={alias.id}>
@@ -175,6 +195,7 @@ export default function ResearchTermDictionary({ active, showSidebar, showDetail
             <section className="research-term-editor-section" aria-labelledby="research-term-meaning-heading">
               <div className="research-term-section-heading"><AlignLeft size={18} aria-hidden="true" /><h3 id="research-term-meaning-heading">{t("含义与使用")}</h3></div>
               <label className="research-term-field"><span className="research-term-field-label">{t("术语含义")}<span className="research-term-field-required">{t("必填")}</span></span><textarea className="research-term-meaning-input" aria-label={t("术语含义")} aria-required="true" rows={6} value={draft.meaning} onChange={event => setDraft({ ...draft, meaning: event.target.value })} placeholder={t("解释这个术语的概念、定义或计算含义")} /></label>
+              {draftSymbol?.meaning && draftSymbol.meaning !== draft.meaning && <details><summary>{t("符号原有含义")}</summary><p className="research-term-scope">{draftSymbol.meaning}</p></details>}
               <label className="research-term-field">{t("适用范围")}<textarea className="research-term-scope-input" aria-label={t("术语适用范围")} rows={3} value={draft.scope ?? ""} onChange={event => setDraft({ ...draft, scope: event.target.value })} placeholder={t("说明使用场景、约束或与相近概念的区别，可留空")} /></label>
               <label className="research-term-field">{t("术语标签")}<input aria-label={t("术语标签")} value={(draft.tags ?? []).join("、")} onChange={event => setDraft({ ...draft, tags: tagsFromInput(event.target.value) })} placeholder={t("例如：模型/定义、写作/规范")} /></label>
             </section>
@@ -200,6 +221,9 @@ export default function ResearchTermDictionary({ active, showSidebar, showDetail
         </div> : selected ? <div className="research-term-detail">
           <ResearchTermDiagram key={selected.id} active={active} entry={selected} atoms={atoms} />
           <div className="research-term-definition"><h4>{t("术语整体含义")}</h4><p>{selected.meaning}</p></div>
+          {selected.symbolId && <dl><dt>{t("关联符号")}</dt><dd>{linkedSymbol
+            ? <ResearchTermSymbolLink symbol={linkedSymbol} onOpen={() => window.dispatchEvent(new CustomEvent("research-dictionary-open", { detail: { kind: "symbol", id: linkedSymbol.entry.id } }))} />
+            : t("词典符号已移除")}</dd></dl>}
           <dl>{selected.englishName && <><dt>{t("英文名称")}</dt><dd>{selected.englishName}</dd></>}{selected.englishAbbreviation && <><dt>{t("英文缩写")}</dt><dd>{selected.englishAbbreviation}</dd></>}{selected.chineseAbbreviation && <><dt>{t("中文缩写")}</dt><dd>{selected.chineseAbbreviation}</dd></>}{selected.aliases.length > 0 && <><dt>{t("别名")}</dt><dd><ul className="research-term-alias-list">{researchTermAliases(selected).map(alias => <li key={alias.id}>{alias.name}</li>)}</ul></dd></>}{selected.scope && <><dt>{t("适用范围")}</dt><dd className="research-term-scope">{selected.scope}</dd></>}{selected.tags?.length ? <><dt>{t("标签")}</dt><dd>{selected.tags.join("、")}</dd></> : null}{selected.status === "deprecated" && <><dt>{t("状态")}</dt><dd>{t("已废弃")}</dd></>}</dl>
           <span className="research-term-use-count">{uses.length ? t`已在 ${uses.length} 篇笔记中引用，修改名称后会自动同步显示。` : t("尚未在笔记中引用。")}</span>
         </div> : <p className="research-dictionary-empty">{t("选择或创建术语词条。")}</p>}

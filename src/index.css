@@ -20,6 +20,18 @@ body {
   margin: 0;
   min-width: 360px;
 }
+@media screen {
+  /* The full-page workspace is a modal dialog in the top layer. */
+  :root[data-mewiki-desktop]:not(:has(.research-notebook-fullpage[open]))::after,
+  :root[data-mewiki-desktop] .research-notebook-fullpage[open]::after {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 2000;
+    border-top: 1px solid var(--mewiki-ui-border);
+    pointer-events: none;
+  }
+}
 #root[data-mewiki-font-loading] { opacity: 0; pointer-events: none; }
 .mewiki-font-loading { position: fixed; inset: 0; display: grid; place-content: center; color: var(--mewiki-ui-muted); background: var(--mewiki-ui-canvas); }
 button,

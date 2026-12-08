@@ -22,6 +22,20 @@ afterEach(async () => {
   }
 });
 describe('AI service configuration', () => {
+  it('round-trips the configured reasoning effort and clears it with the service default', async () => {
+    const { store } = await fixture();
+    const initial = await store.read();
+    const input = { defaultProviderId: provider.id, providers: [provider] };
+    const saved = await store.write({ ...input, revision: initial.revision, providers: [{ ...provider, reasoningEffort: 'high' }] });
+    expect(saved.providers[0]).toMatchObject({ reasoningEffort: 'high' });
+    expect((await store.read()).providers[0]).toMatchObject({ reasoningEffort: 'high' });
+    expect(await store.resolve(provider.id)).toMatchObject({ reasoningEffort: 'high' });
+    for (const change of [{ reasoningEffort: 'light' }, { protocol: 'anthropic', reasoningEffort: 'high' }]) {
+      await expect(store.write({ ...input, revision: saved.revision, providers: [{ ...provider, ...change } as typeof provider] })).rejects.toThrow(/推理强度/);
+    }
+    await store.write({ ...input, revision: saved.revision });
+    expect(await store.resolve(provider.id)).not.toHaveProperty('reasoningEffort');
+  });
   it('uses an injected atomic persistence adapter with the same secret and revision rules', async () => {
     let source = '';
     const persistence = { read: async () => source, update: async (change: (current: string) => Promise<string>) => { source = await change(source); return source; } };

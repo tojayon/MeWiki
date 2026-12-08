@@ -1500,7 +1500,7 @@ export default function ResearchNotebook({
 
   const exportNote = () => {
     const url = URL.createObjectURL(
-      new Blob([serializeResearchMarkdown(note, state.symbols, state.notes)], {
+      new Blob([serializeResearchMarkdown(note, state.symbols, state.notes, state.terms)], {
         type: "text/markdown;charset=utf-8",
       }),
     );

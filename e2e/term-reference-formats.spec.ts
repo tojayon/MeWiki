@@ -92,6 +92,83 @@ test("chooses full names, abbreviations and individual aliases from the term ins
   await expectEditorSource(editor, "\\#均误");
 });
 
+test("binds a term to a symbol and controls the symbol on each reference", async ({ page }) => {
+  const panel = await openTermWorkspace(page, true);
+  const block = panel.locator('[data-block-id="bilingual-body"]');
+  const editor = block.locator('[contenteditable="true"]');
+  const picker = page.getByRole("dialog", { name: "插入术语", exact: true });
+  const explanation = page.getByRole("dialog", { name: "术语解释", exact: true });
+  const openTermEdit = async () => {
+    await explanation.getByRole("button", { name: "打开词典词条", exact: true }).click();
+    await panel.getByRole("button", { name: "编辑术语", exact: true }).click();
+  };
+  const bind = async (name: string) => {
+    await panel.getByRole("button", { name: "关联符号", exact: true }).click();
+    const symbols = page.getByRole("dialog", { name: "关联符号", exact: true });
+    await symbols.getByRole("searchbox").fill(name);
+    await symbols.getByRole("option", { name, exact: true }).click();
+    await panel.getByRole("button", { name: "保存术语定义", exact: true }).click();
+  };
+  const returnToNote = async () => {
+    await panel.getByRole("tab", { name: "研究记录", exact: true }).click();
+    await panel.locator("#research-notebook-sidebar").getByRole("button", { name: "双语术语引用", exact: true }).click();
+  };
+  const refs = block.locator('.research-dictionary-term-reference');
+  await block.getByRole("textbox", { name: "笔记段落", exact: true }).click();
+  await editor.fill("#MSE");
+  await editor.press("Enter");
+  await editor.press("Escape");
+  await refs.first().click();
+  await openTermEdit();
+  await bind("状态向量");
+  await expect(panel.getByRole("button", { name: "状态向量", exact: true })).toBeVisible();
+  await returnToNote();
+  await block.getByRole("textbox", { name: "笔记段落", exact: true }).click();
+  await editor.fill("#MSE");
+  await expect(picker.getByRole("checkbox", { name: "附带关联符号", exact: true })).not.toBeChecked();
+  await picker.getByRole("checkbox", { name: "附带关联符号", exact: true }).check();
+  await picker.getByRole("option", { name: "均方误差", exact: true }).click();
+  await expectEditorSource(editor, "[均方误差](mewiki-term:term-mse?symbol=example-vector)");
+  await expect(editor.locator('.katex annotation')).toHaveText("\\boldsymbol{x}(t)");
+  await editor.press("Control+a");
+  const plainCopy = await editor.evaluate(element => {
+    const clipboardData = new DataTransfer();
+    element.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData }));
+    return clipboardData.getData("text/plain");
+  });
+  expect(plainCopy).toBe("均方误差 $\\boldsymbol{x}(t)$");
+  await editor.press("Escape");
+  await refs.first().click();
+  await openTermEdit();
+  await bind("输入向量");
+  await returnToNote();
+  await refs.first().click();
+  await expect(explanation.getByRole("button", { name: "状态向量", exact: true })).toBeVisible();
+  await explanation.getByRole("button", { name: "设置显示", exact: true }).click();
+  await expect(explanation.getByRole("checkbox", { name: "附带关联符号", exact: true })).toBeChecked();
+  await explanation.getByRole("combobox", { name: "术语引用形式", exact: true }).selectOption("english-abbreviation");
+  await explanation.getByRole("button", { name: "应用引用修改", exact: true }).click();
+  await expect(refs.first()).toHaveAttribute("data-reference-href", "mewiki-term:term-mse?display=english-abbreviation&symbol=example-vector");
+  await expect(block.locator('.katex annotation')).toHaveText("\\boldsymbol{x}(t)");
+  await refs.first().click();
+  await explanation.getByRole("button", { name: "设置显示", exact: true }).click();
+  await explanation.getByRole("checkbox", { name: "附带关联符号", exact: true }).uncheck();
+  await explanation.getByRole("button", { name: "应用引用修改", exact: true }).click();
+  await expect(refs.first()).toHaveAttribute("data-reference-href", "mewiki-term:term-mse?display=english-abbreviation");
+  await expect(block.locator('.katex')).toHaveCount(0);
+  await block.getByRole("textbox", { name: "笔记段落", exact: true }).click();
+  await editor.locator('[data-reference-kind="term"]').press("F2");
+  const referenceEditor = page.getByRole("dialog", { name: "编辑引用", exact: true });
+  await referenceEditor.getByRole("checkbox", { name: "附带关联符号", exact: true }).check();
+  await referenceEditor.getByRole("button", { name: "应用引用修改", exact: true }).click();
+  await expectEditorSource(editor, "[MSE](mewiki-term:term-mse?display=english-abbreviation&symbol=example-input)");
+  await expect(editor.locator('.katex annotation')).toHaveText("\\boldsymbol{u}(t)");
+  await page.keyboard.insertText("，￥输入向量");
+  await editor.press("Enter");
+  await editor.locator('[data-reference-kind="symbol"]').press("F2");
+  await expect(referenceEditor.locator('.research-reference-description')).toHaveText("误差平方的均值。");
+});
+
 test("inserts a searched alias directly and reveals aliases in folded categories", async ({ page }) => {
   const panel = await openTermWorkspace(page, true, { tags: ["统计"], aliases: ["平方误差均值", "Mean square error"],
     aliasEntries: [{ id: "alias-square", name: "平方误差均值" }, { id: "alias-english", name: "Mean square error" }] });

@@ -5,7 +5,7 @@ import { noteEmbedSelectionError, resolveNoteEmbed } from "./researchNoteEmbed.t
 import { serializeResearchFlowMarkdown } from "./researchFlow.ts";
 import { serializeResearchMediaMarkdown } from "./researchMedia.ts";
 import { renderedFormulaTex, type ResearchNotebookBlock, type ResearchNotebookState } from "./researchNotebook.ts";
-import { cleanResearchMarkdownReferences, escapeResearchMarkdownLabel } from "./researchReferenceEditor.ts";
+import { cleanResearchMarkdownReferences, escapeResearchMarkdownLabel } from "./researchMarkdownReferences.ts";
 import { serializeResearchRichMarkdown } from "./researchRichContent.ts";
 
 const paragraphs = (...parts: (string | undefined)[]) => parts.filter(part => part?.trim()).join("\n\n");

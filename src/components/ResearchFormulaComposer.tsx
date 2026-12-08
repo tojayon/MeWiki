@@ -45,7 +45,7 @@ function FormulaSettingsPopover({ block, state, owner, triggerRef, onCancel, onS
   useLocale();
   const ref = useRef<HTMLDivElement>(null);
   const [caption, setCaption] = useState(() => researchCaptionInputValue(block.caption));
-  const [conditions, setConditions] = useState(block.conditions ?? "");
+  const [conditionsDraft, setConditionsDraft] = useState<string>();
   const [showExplanation, setShowExplanation] = useState(block.showExplanation ?? false);
   const [outputs, setOutputs] = useState(() => (block.outputs ?? []).map((output) => ({ ...output, bindings: { ...output.bindings } })));
   const [error, setError] = useState("");
@@ -56,8 +56,8 @@ function FormulaSettingsPopover({ block, state, owner, triggerRef, onCancel, onS
       <label>{t("公式说明")}<textarea aria-label={t("公式说明")} rows={3} value={caption} placeholder={t("填写公式的含义或补充说明")}
         onChange={(event) => setCaption(event.target.value)} /></label>
       <p className="research-formula-settings-hint">{t("显示在公式左下方，留空则隐藏。")}</p>
-      <label>{t("解释说明")}<textarea rows={3} value={conditions} placeholder={t("解释公式、变量含义或适用范围")}
-        onChange={(event) => setConditions(event.target.value)} /></label>
+      <label>{t("解释说明")}<textarea rows={3} value={conditionsDraft ?? block.conditions ?? ""} placeholder={t("解释公式、变量含义或适用范围")}
+        onChange={(event) => setConditionsDraft(event.target.value)} /></label>
       <label className="research-formula-explanation-switch"><input type="checkbox" role="switch" checked={showExplanation} onChange={event => setShowExplanation(event.target.checked)} />{t("在正文中显示说明")}</label>
       <FormulaResultSettings state={state} owner={owner} block={block} outputs={outputs} onChange={(next) => { setOutputs(next); setError(""); }} onOpenFormula={onOpenFormula} />
       {error && <p className="research-formula-error" role="alert">{localizeError(error)}</p>}
@@ -66,7 +66,12 @@ function FormulaSettingsPopover({ block, state, owner, triggerRef, onCancel, onS
         <button data-ui="icon-action" className="research-symbol-save" onClick={() => {
           const issue = formulaMetadataError(state, owner, outputs);
           if (issue) { setError(issue); return; }
-          onSave({ caption: caption.trim(), conditions: conditions.trim(), showExplanation, outputs });
+          onSave({
+            caption: caption.trim(),
+            showExplanation,
+            outputs,
+            ...(conditionsDraft !== undefined && { conditions: conditionsDraft.trim() }),
+          });
         }} aria-label={t("保存设置")} title={t("保存设置")}><Check size={15} /></button>
       </div>
     </div>
@@ -408,7 +413,18 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
       {!readOnly && isEditing && transferStatus && <p className="research-formula-transfer-status" role="status">{transferStatus}</p>}
       {!readOnly && isEditing && <p className="research-formula-caret-hint" title={block.parts === undefined ? undefined : t("单击选择单项，拖动选择多项；拖动已选内容移动，双击编辑。Ctrl/Cmd+C/X/V 复制、剪切和粘贴；Ctrl/Cmd+V 也可导入 TeX，Ctrl/Cmd+Z 撤销。")}>{block.parts === undefined ? t("Ctrl/Cmd+Enter 保存并插入下一块 · Esc 取消") : t("回车插入 · Ctrl/Cmd+Enter 下一块 · 单击或拖动选择 · Ctrl/Cmd+V 粘贴 TeX")}</p>}
       {block.caption?.trim() && <p className="research-formula-caption">{block.caption}</p>}
-      {block.showExplanation && block.conditions?.trim() && <div className="research-formula-explanation"><ResearchTextBlock value={block.conditions} label={t("解释说明")} readOnly onChange={() => {}} /></div>}
+      {block.showExplanation && (!readOnly || block.conditions?.trim()) && (
+        <div className="research-formula-explanation">
+          <ResearchTextBlock
+            value={block.conditions?.trim() ? block.conditions : ""}
+            label={t("解释说明")}
+            placeholder={t("解释公式、变量含义或适用范围")}
+            readOnly={readOnly}
+            onChange={conditions => onPatch({ conditions })}
+            onComplete={onComplete}
+          />
+        </div>
+      )}
       {!readOnly && settingsOpen && <FormulaSettingsPopover block={block} state={state} owner={owner} triggerRef={settingsRef} onCancel={closeSettings} onOpenFormula={openFormula}
         onSave={(patch) => { onPatch(patch); closeSettings(true); }} />}
       {inspection && parts[inspection.index]?.type === "symbol" && <FormulaSymbolPopover key={inspection.index} state={state} owner={owner} part={parts[inspection.index] as Extract<FormulaPart, { type: "symbol" }>} target={inspection.target} onCancel={closeInspection} onOpenFormula={openFormula} onOpenRecipe={openRecipePanel ? () => {

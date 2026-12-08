@@ -1,5 +1,9 @@
+import type { AiImage } from './images.ts';
+
 /** Stable boundary between MeWiki's provider transport and its native Agent tools. */
 export type AiProtocol = 'openai-chat' | 'openai-responses' | 'anthropic';
+export const aiReasoningEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const;
+export type AiReasoningEffort = (typeof aiReasoningEfforts)[number];
 
 export interface AiProvider {
   id: string;
@@ -7,6 +11,7 @@ export interface AiProvider {
   baseUrl: string;
   protocol: AiProtocol;
   model: string;
+  reasoningEffort?: AiReasoningEffort;
   hasApiKey: boolean;
 }
 export type AiProviderInput = Omit<AiProvider, 'hasApiKey'> & { apiKey?: string };
@@ -53,6 +58,7 @@ export function checkedResponsesReasoning(value: unknown): AiResponsesReasoning[
 export interface AiMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
+  images?: AiImage[];
   toolCalls?: AiToolCall[];
   toolCallId?: string;
   responsesReasoning?: AiResponsesReasoning[];
@@ -62,9 +68,10 @@ export interface AiToolDefinition {
   description: string;
   parameters: Record<string, unknown>;
 }
+export interface AiTokenUsage { inputTokens: number; outputTokens: number; cachedInputTokens?: number }
 export interface AiCompletion {
   message: AiMessage;
-  usage: { inputTokens: number; outputTokens: number };
+  usage: AiTokenUsage;
 }
 export type AiStreamEvent =
   | { type: 'text'; text: string }

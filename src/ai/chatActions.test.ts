@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createNotebookFixture } from '../domain/testUtils/notebook.ts';
-import { createAiSession, readAiSession, writeAiSession, aiHistoryContextKey } from './session.ts';
+import { createAiSession, readAiSession, writeAiSession, aiHistoryContextKey, restoreAiSessionSnapshot } from './session.ts';
 import { beginAiChatTask, retryAiChatTask, copyAiConversationText, forkAiChatBeforeMessage } from './chatActions.ts';
 import { createAiTextSelection, aiTextSelectionError } from './textSelection.ts';
 import { ensureAiTheoryMaps } from './nativeEdits.ts';
@@ -9,6 +9,19 @@ const provider = { id: 'local', name: '服务', baseUrl: 'http://127.0.0.1:9999/
 const notebook = () => { const state = createNotebookFixture(); state.activeNoteId = 'fixture-definition'; return state; };
 
 describe('AI chat tasks and explicit text selection', () => {
+  it('keeps the sent screenshot with its message through restore, retry and edit-resend', () => {
+    const image = { mediaType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aVxkAAAAASUVORK5CYII=' } as const;
+    const state = notebook();
+    const previous = { ...createAiSession('a'), draftImages: [image] };
+    expect(restoreAiSessionSnapshot('a', previous)?.draftImages).toEqual([image]);
+    const first = beginAiChatTask(previous, provider, 'model', '', [], state);
+    expect(first.session.draftImages).toBeUndefined();
+    const recovered = restoreAiSessionSnapshot('a', first.session)!;
+    expect(recovered.history[0].images).toEqual([image]);
+    expect(retryAiChatTask(recovered, [provider], state).images).toEqual([image]);
+    expect(forkAiChatBeforeMessage(recovered, 0).draftImages).toEqual([image]);
+    expect(copyAiConversationText(recovered.history, '你')).toContain('[截图 1 张]');
+  });
   it('branches before an edited question and keeps only earlier replies and their suggestions', () => {
     const original = createAiSession('a');
     original.history = [{ role: 'user', content: '第一问' }, { role: 'assistant', content: '第一答', activity: { tools: [], proposalIds: ['early'] } }, { role: 'user', id: 'edit', content: '第二问' }, { role: 'assistant', content: '旧后续' }];

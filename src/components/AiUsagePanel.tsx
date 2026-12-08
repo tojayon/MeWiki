@@ -42,6 +42,7 @@ export default function AiUsagePanel({ session, open, onOpenChange }: { session:
           <small title={`${entry.providerName} · ${entry.model}`}>
             {running && index === 0 ? <span>{t('任务执行中…')}</span> : entry.completedAt ? <time dateTime={entry.completedAt} title={new Date(entry.completedAt).toLocaleString(locale)}>{time.format(new Date(entry.completedAt))}</time> : null}
             <span>{entry.model || entry.providerName}</span>
+            {entry.cachedInputTokens !== undefined && <span title={t`${entry.cachedInputTokens} 个缓存输入 Token`}>{t`${numbers.format(entry.cachedInputTokens)} 已缓存`}</span>}
           </small>
         </div>
         <span className="mewiki-ai-usage-input" title={`${t('输入')} ${entry.inputTokens} tokens`} aria-label={`${t('输入')} ${entry.inputTokens} tokens`}>{numbers.format(entry.inputTokens)}</span>

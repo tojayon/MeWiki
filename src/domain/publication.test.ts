@@ -1,11 +1,35 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildPublicationDocument } from './publication.ts';
-import type { ResearchNote, ResearchNotebookBlock, ResearchNotebookState } from './researchNotebook.ts';
+import { parseResearchMarkdown, serializeResearchMarkdown, type ResearchNote, type ResearchNotebookBlock, type ResearchNotebookState } from './researchNotebook.ts';
+import { cleanResearchMarkdownReferences } from './researchMarkdownReferences.ts';
+import { createSymbolEntry, deleteSymbolEntry } from './researchDictionary.ts';
 
 const note = (id: string, blocks: ResearchNotebookBlock[], title = id): ResearchNote => ({ id, blocks, title, createdAt: '2026-11-11', updatedAt: '2026-11-11' });
 const state = (...notes: ResearchNote[]): ResearchNotebookState => ({ version: 8, open: true, view: 'notes', activeNoteId: notes[0].id, activeSymbolId: '', symbols: [], notes });
 const options = () => ({ resolveImage: vi.fn(async () => 'data:image/png;base64,AA=='), renderVisual: vi.fn(async () => 'data:image/png;base64,AQ==') });
 describe('publication snapshots', () => {
+  it('copies and exports the pinned symbol even after the term points to a different symbol', async () => {
+    const text = '[状态变量](mewiki-term:state?symbol=old)';
+    const input = state(note('n', [{ id: 'a', type: 'paragraph', text }]));
+    input.terms = [{ id: 'state', name: '状态变量', aliases: [], meaning: '系统的状态', symbolId: 'new' }];
+    input.symbols = [
+      createSymbolEntry({ name: '旧记号', notation: 'x', meaning: '状态', category: 'state', slots: [] }, 'old'),
+      createSymbolEntry({ name: '新记号', notation: 'z', meaning: '状态', category: 'state', slots: [] }, 'new'),
+    ];
+    expect(cleanResearchMarkdownReferences(text, input)).toBe('状态变量 $x$');
+    const snapshot = await buildPublicationDocument(input, 'n', undefined, options());
+    expect(snapshot.blocks[0].content).toBe('状态变量 $x$');
+    const markdown = serializeResearchMarkdown(input.notes[0], input.symbols, input.notes, input.terms);
+    expect(markdown).toContain('\n\n状态变量 $x$');
+    expect(parseResearchMarkdown(markdown).blocks).toEqual(input.notes[0].blocks);
+    expect(deleteSymbolEntry(input, 'old')).toBe(input);
+    expect(deleteSymbolEntry(input, 'new')).toBe(input);
+    input.symbols[0].notation = input.symbols[0].notation.replace('x', '\\left|x\\right|');
+    input.notes[0].blocks[0] = { id: 'a', type: 'markdown', kind: 'table', text: `| 项 | 值 |\n| --- | --- |\n| ${text} | 2 |` };
+    const table = await buildPublicationDocument(input, 'n', undefined, options());
+    expect(table.blocks[0].content).toContain('| 状态变量 $\\left\\vert x\\right\\vert $ | 2 |');
+  });
+
   it('exports a formula explanation only when it is displayed in the note', async () => {
     const input = state(note('n', [
       { id: 'hidden', type: 'formula', tex: 'x = 1', conditions: '仅保存在设置中。' },

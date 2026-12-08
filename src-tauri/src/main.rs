@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{
-    webview::{NewWindowFeatures, NewWindowResponse},
+    webview::{NewWindowFeatures, NewWindowResponse, PageLoadEvent},
     AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry,
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
@@ -188,6 +188,15 @@ fn desktop_window(
         .min_inner_size(420.0, 360.0)
         .data_directory(options.data_dir.join("WebView2"))
         .browser_extensions_enabled(false)
+        .on_page_load(move |window, page| {
+            if page.event() == PageLoadEvent::Finished
+                && page.url().scheme() == "http"
+                && native_navigation(page.url(), port)
+            {
+                let _ = window
+                    .eval(r#"document.documentElement.setAttribute("data-mewiki-desktop", "");"#);
+            }
+        })
         .on_navigation(move |url| {
             if native_navigation(url, port) {
                 return true;

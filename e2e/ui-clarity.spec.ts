@@ -57,6 +57,25 @@ test('separates the note toolbar from the content in both themes', async ({ page
   await expect(toolbar).toHaveCSS('border-bottom-color', 'rgb(48, 53, 60)');
 });
 
+test('draws the native title bar divider across the desktop workspace only', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  const workspace = page.getByTestId('research-notebook');
+  await expect(workspace).toBeVisible();
+  const dividerStyle = () => workspace.evaluate(element => {
+    const style = getComputedStyle(element, '::after');
+    return [style.content, style.top, style.left, style.right, style.borderTopWidth, style.borderTopColor, style.pointerEvents];
+  });
+  expect((await dividerStyle())[0]).toBe('none');
+
+  await page.evaluate(() => document.documentElement.setAttribute('data-mewiki-desktop', ''));
+  await expect.poll(dividerStyle).toEqual(['""', '0px', '0px', '0px', '1px', 'rgb(217, 225, 235)', 'none']);
+  await openSettingsSection(page);
+  await expect.poll(dividerStyle).toEqual(['""', '0px', '0px', '0px', '1px', 'rgb(217, 225, 235)', 'none']);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect.poll(dividerStyle).toEqual(['""', '0px', '0px', '0px', '1px', 'rgb(48, 53, 60)', 'none']);
+});
+
 test('switches the workspace theme live, persists it and follows the system on request', async ({ page, context }, info) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');

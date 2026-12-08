@@ -55,7 +55,7 @@ export const aiBlockFields = {
     conditions: {
       ...aiString,
       description: '公式的解释说明，使用与笔记正文相同的 Markdown，支持段落、加粗、列表及 $...$ 行内公式。' +
-        '在正文中插入稳定引用时，符号用 read_dictionary_entry 返回的 entry.resolved.markdown，术语用该工具返回的 entry.referenceMarkdown，笔记用 read_note 返回的 referenceMarkdown。' +
+        '在正文中插入稳定引用时，符号用 read_dictionary_entry 返回的 entry.resolved.markdown，术语用该工具返回的 entry.referenceMarkdown，附带符号时用 entry.referenceWithSymbolMarkdown，笔记用 read_note 返回的 referenceMarkdown。' +
         '把这些 Markdown 链接直接写入 conditions。需要在公式下方显示时，设置 showExplanation: true。',
     },
     showExplanation: { ...boolean, description: '设为 true 时，非空的 conditions 会以笔记正文样式显示在公式下方。' },
@@ -112,6 +112,7 @@ export const aiSymbolFields = {
 export const aiSymbolSnapshotFields = { ...aiSymbolFields, slots: array(aiObject({ key: enumeration(['x1', 'x2', 'x3']), label: short, domain: enumeration(['packet', 'adoption', 'scheduler-event', 'loop', 'time', 'generic']), defaultValue: short, description: aiString, examples: strings, optional: boolean, placement: enumeration(['inline', 'parentheses', 'suffix-subscript']) }, ['key', 'label', 'domain', 'defaultValue']), 3) };
 export const aiTermFields = {
   name: short, meaning: aiString, englishName: short, englishAbbreviation: short, chineseAbbreviation: short, aliases: strings,
+  symbolId: { ...short, description: '关联符号的稳定 ID。先用 read_dictionary_entry 完整读取该符号。省略保留原关联，传空字符串解除关联。概念定义写在术语 meaning 中。' },
   aliasEntries: array(aiObject({ id: short, name: short }, ['name'])), atoms: array(aiObject({ id: short, text: short, meaning: aiString }, ['text', 'meaning'])),
   tags: strings, scope: aiString, status: enumeration(['active', 'deprecated']),
 };

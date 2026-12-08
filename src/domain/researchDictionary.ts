@@ -6,6 +6,7 @@ import { initialSymbolTags } from "./researchSymbolOrganization.ts";
 import { normalizeResearchTags } from "./researchTags.ts";
 import { additionalFormulaOperators, type AdditionalFormulaOperator } from "./formulaOperatorExtensions.ts";
 import { joinFormulaTex } from "./formulaLatex.ts";
+import { listTermSymbolUses, termForSymbol } from "./researchTerms.ts";
 
 export type SymbolCategory = "time" | "index" | "state" | "control" | "communication" | "scheduler" | "evaluation" | "custom";
 export type IndexDomain = "packet" | "adoption" | "scheduler-event" | "loop" | "time" | "generic";
@@ -225,11 +226,16 @@ export function updateSymbolEntry(state: ResearchNotebookState, entry: ResearchS
   const { tags: _oldTags, ...oldDefinition } = current;
   const { tags: _newTags, ...newDefinition } = nextEntry;
   return { ...state, symbols: state.symbols.map((value) => value.id === entry.id ? nextEntry : value),
-    notes: JSON.stringify(oldDefinition) === JSON.stringify(newDefinition) ? state.notes : invalidateResearchReviews(state.notes, listSymbolUses(state.notes, entry.id).map((use) => use.noteId)) };
+    notes: JSON.stringify(oldDefinition) === JSON.stringify(newDefinition) ? state.notes : invalidateResearchReviews(state.notes,
+      [...listSymbolUses(state.notes, entry.id), ...listTermSymbolUses(state.notes, entry.id)].map(use => use.noteId)) };
+}
+
+export function symbolEntryInUse(state: ResearchNotebookState, entryId: string) {
+  return !!termForSymbol(state.terms, entryId) || listSymbolUses(state.notes, entryId).length > 0 || listTermSymbolUses(state.notes, entryId).length > 0;
 }
 
 export function deleteSymbolEntry(state: ResearchNotebookState, entryId: string): ResearchNotebookState {
-  if (listSymbolUses(state.notes, entryId).length) return state;
+  if (symbolEntryInUse(state, entryId)) return state;
   return { ...state, symbols: state.symbols.filter((entry) => entry.id !== entryId) };
 }
 

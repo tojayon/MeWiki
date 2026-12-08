@@ -16,6 +16,8 @@ import { formulaPartsToTex, resolveSymbolEntry, type FormulaLayout, type Formula
 import { renderedFormulaTex, type ResearchNotebookState, type ResearchFormulaBlock } from "../domain/researchNotebook.ts";
 import { formulaSourceError, formulaSourceKey, listFormulaConsumers, listFormulaOutputs, researchFormulaTitle, resolveFormulaSource, sourceIndexMapping, type FormulaAddress, type SymbolPart } from "../domain/researchFormulaLinks.ts";
 import { listVariableRecipes } from "../domain/researchVariableRecipes.ts";
+import { termForSymbol } from "../domain/researchTerms.ts";
+import { ResearchLinkedTermButton } from "./ResearchLinkedTermButton.tsx";
 
 export function FormulaReadSurface({ parts, symbols, layout = "aligned", onInspect }: {
   parts: FormulaPart[];
@@ -122,6 +124,7 @@ export function FormulaSymbolPopover({ state, owner, part, target, instanceTex, 
   useFormulaPopover({ ref, getAnchor: () => target.getBoundingClientRect(), onCancel, triggerRef });
   useLayoutEffect(() => { if (!owner) ref.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true }); }, [owner]);
   const entry = state.symbols.find((item) => item.id === part.entryId);
+  const linkedTerm = termForSymbol(state.terms, part.entryId);
   const definitions = owner ? [] : listFormulaOutputs(state, part.entryId);
   return <InlineSymbolDetailsContext.Provider value={false}><div ref={ref} className="research-formula-inline-editor research-formula-symbol-popover" popover="manual" role="dialog" tabIndex={-1} aria-label={t("符号含义与推导来源")}>
     <header className="research-formula-symbol-heading">
@@ -129,7 +132,9 @@ export function FormulaSymbolPopover({ state, owner, part, target, instanceTex, 
       {entry && <button data-ui="icon-action" className="research-formula-dictionary-button" aria-label={t("打开词典词条")} title={t("打开词典词条")}
         onClick={() => { onCancel(); window.dispatchEvent(new CustomEvent("research-dictionary-open", { detail: entry.id })); }}><BookOpen size={14} /></button>}
     </header>
-    {entry && <><div className="research-formula-symbol-instance"><Formula tex={instanceTex ?? resolveSymbolEntry(entry, part.bindings).tex} block /></div><p className="research-formula-symbol-meaning"><ResearchMathText text={entry.meaning} /></p>
+    {entry && <><div className="research-formula-symbol-instance"><Formula tex={instanceTex ?? resolveSymbolEntry(entry, part.bindings).tex} block /></div>
+      {linkedTerm && <ResearchLinkedTermButton term={linkedTerm} onOpen={() => onCancel()} />}
+      <p className="research-formula-symbol-meaning"><ResearchMathText text={linkedTerm?.meaning ?? entry.meaning} /></p>
       {(entry.unit || entry.scope) && <p className="research-formula-relation-hint">{[entry.unit, entry.scope].filter(Boolean).join(" · ")}</p>}</>}
     {onEdit && <button type="button" className="research-reference-source-action" onClick={onEdit}>{t("编辑此处引用")}</button>}
     {onEditFormula && <button type="button" className="research-reference-source-action" onClick={onEditFormula}>{t("编辑行内公式")}</button>}

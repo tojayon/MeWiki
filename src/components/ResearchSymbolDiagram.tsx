@@ -5,6 +5,8 @@ import type { ResearchSymbolEntry } from "../domain/researchDictionary.ts";
 import { Formula } from "./Formula.tsx";
 import ResearchMathText from "./ResearchMathText.tsx";
 import { annotateSymbolDiagram, findSymbolPositionReference, markSymbolDiagram, type SymbolDiagramPart, type SymbolDiagramTargets } from "./researchSymbolDiagramModel.ts";
+import { ResearchLinkedTermButton } from "./ResearchLinkedTermButton.tsx";
+import type { ResearchTermEntry } from "../domain/researchTerms.ts";
 import "./ResearchSymbolDiagram.css";
 
 interface Point { x: number; y: number }
@@ -83,11 +85,12 @@ function measureDiagram(canvas: HTMLElement, targets: SymbolDiagramTargets): Geo
   return { width: round(origin.width), height: round(origin.height), connections };
 }
 
-export default function ResearchSymbolDiagram({ active, entry, entries, bindings, onBindingChange }: {
+export default function ResearchSymbolDiagram({ active, entry, entries, bindings, linkedTerm, onBindingChange }: {
   active: boolean;
   entry: ResearchSymbolEntry;
   entries: readonly ResearchSymbolEntry[];
   bindings: Record<string, string>;
+  linkedTerm?: ResearchTermEntry;
   onBindingChange: (key: string, value: string) => void;
 }) {
   useLocale();
@@ -165,7 +168,8 @@ export default function ResearchSymbolDiagram({ active, entry, entries, bindings
       <article className="symbol-diagram-callout symbol-diagram-body" data-symbol-callout="body" data-active={highlighted === "body"}
         onPointerEnter={() => setHovered("body")} onPointerLeave={() => setHovered(null)}>
         <h3>{t("主体含义")}</h3>
-        <p className="research-symbol-meaning"><ResearchMathText text={entry.meaning} /></p>
+        {linkedTerm && <ResearchLinkedTermButton term={linkedTerm} />}
+        <p className="research-symbol-meaning"><ResearchMathText text={linkedTerm?.meaning ?? entry.meaning} /></p>
         {entry.unit && <p className="research-symbol-meta"><strong>{t("单位")}</strong><span>{entry.unit}</span></p>}
         {entry.aliases?.length ? <p className="research-symbol-meta"><strong>{t("别名")}</strong><span>{entry.aliases.join("、")}</span></p> : null}
       </article>

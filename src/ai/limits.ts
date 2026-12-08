@@ -3,3 +3,4 @@ export const AI_MAX_TOOL_ROUNDS = 64;
 export const AI_MAX_TOOL_CALLS = 96;
 // Allow the replayed reads, tool rounds, and a fully paired final batch to fit.
 export const AI_MAX_CONTEXT_MESSAGES = 384;
+export const AI_SESSION_PROPOSAL_LIMIT = 120;

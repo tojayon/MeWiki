@@ -39,7 +39,7 @@ export function searchAiDictionary(ctx: AiToolContext, args: Record<string, unkn
   const nextOffset = (total: number) => offset + limit < total ? offset + limit : null;
   return budgetAiRead(ctx, {
     terms: terms.slice(offset, offset + limit).map(({ entry, aliases }) => ({ id: entry.id, name: entry.name,
-      englishName: entry.englishName, englishAbbreviation: entry.englishAbbreviation, chineseAbbreviation: entry.chineseAbbreviation,
+      englishName: entry.englishName, englishAbbreviation: entry.englishAbbreviation, chineseAbbreviation: entry.chineseAbbreviation, symbolId: entry.symbolId,
       aliases: aliases.slice(0, 50), meaning: entry.meaning.slice(0, 3000), url: `mewiki-term:${encodeURIComponent(entry.id)}` })),
     symbols: symbols.slice(offset, offset + limit).map(({ entry, resolved }) => ({ id: entry.id, name: entry.name, notation: entry.notation,
       meaning: entry.meaning.slice(0, 3000), url: `mewiki-symbol:${encodeURIComponent(entry.id)}`, resolved })),
