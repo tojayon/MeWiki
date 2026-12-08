@@ -6,7 +6,7 @@
 .mewiki-ai-reference-picker > header > label { display: flex; min-width: 0; align-items: center; gap: 5px; }
 .mewiki-ai-reference-picker > header > label > svg { flex: 0 0 auto; color: var(--mewiki-ui-muted); }
 .mewiki-ai-reference-picker input { box-sizing: border-box; width: 100%; min-width: 0; height: 29px; padding: 3px 6px; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; background: var(--mewiki-ui-surface); color: inherit; font: inherit; }
-.mewiki-ai-reference-picker .mewiki-ai-reference-list { box-sizing: border-box; max-height: min(320px, var(--ai-references-max-height, 320px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin: 0; padding: 4px; list-style: none; }
+.mewiki-ai-reference-picker .mewiki-ai-reference-list { box-sizing: border-box; max-height: min(320px, var(--ai-references-max-height, 320px)); overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 4px; list-style: none; }
 .mewiki-ai-reference-list > li > button { display: flex; box-sizing: border-box; width: 100%; min-width: 0; align-items: center; gap: 8px; padding: 5px 6px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .mewiki-ai-reference-list > li[aria-selected=true] > button, .mewiki-ai-reference-list > li > button:hover:not(:disabled) { background: var(--mewiki-ui-hover); color: var(--mewiki-ui-ink); }
 .mewiki-ai-reference-list > li > button:disabled { opacity: .5; cursor: default; }

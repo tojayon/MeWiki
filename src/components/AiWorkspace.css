@@ -4,7 +4,7 @@
 .mewiki-ai-clear-confirmation > div { display: flex; flex-wrap: wrap; gap: 7px; }
 .mewiki-ai-clear-confirmation button { min-height: 31px; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; padding: 5px 10px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-secondary); font: inherit; cursor: pointer; }
 .mewiki-ai-history-shell { position: relative; display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; }
-.mewiki-ai-history { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; overflow-anchor: none; }
+.mewiki-ai-history { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
 .mewiki-ai-history-content { display: flex; flex-direction: column; box-sizing: border-box; min-width: 0; min-height: 100%; gap: 18px; padding: 16px 12px; }
 .mewiki-ai-jump-latest { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 24px); border: 1px solid var(--mewiki-ui-accent); border-radius: 4px; padding: 7px 10px; background: var(--mewiki-ui-accent); color: var(--mewiki-ui-on-accent); font: inherit; font-size: calc(var(--mewiki-interface-unit, 1px) * 11); cursor: pointer; }
 .mewiki-ai-task-form { position: relative; flex: 0 0 auto; min-width: 0; margin: 0; padding: 10px 4px 6px; background: var(--mewiki-ui-surface); }
@@ -120,7 +120,7 @@
 .mewiki-ai-retry-wait { display: block; font-variant-numeric: tabular-nums; }
 .mewiki-ai-current-progress { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mewiki-ai-sources { flex: 0 0 auto; box-sizing: border-box; min-width: 0; padding: 6px 10px; }
-.mewiki-ai-sources > div { display: flex; min-width: 0; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.mewiki-ai-sources > div { display: flex; min-width: 0; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; }
 .mewiki-ai-sources button { display: inline-flex; flex: 0 0 auto; min-width: 0; max-width: min(220px, 85%); align-items: center; gap: 5px; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; padding: 4px 7px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-secondary); font: inherit; font-size: calc(var(--mewiki-interface-unit, 1px) * 11); line-height: 1.5; cursor: pointer; }
 .mewiki-ai-sources button:hover:not(:disabled) { background: var(--mewiki-ui-hover); }
 .mewiki-ai-sources button:disabled { opacity: .5; cursor: default; }

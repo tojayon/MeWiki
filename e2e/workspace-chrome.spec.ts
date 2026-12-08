@@ -3,6 +3,7 @@ import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
 import { createResearchNote } from '../src/domain/researchNotebook.ts';
 import { createSymbolEntry } from '../src/domain/researchDictionary.ts';
 import { openAiWorkspace } from './helpers/ai.ts';
+import { openSettingsSection } from './helpers/settings.ts';
 
 async function setup(page: Page, english = false, outlineCollapsed = false) {
   const state = createNotebookFixture(); state.open = true; state.view = 'notes'; state.activeNoteId = 'chrome-note';
@@ -28,6 +29,29 @@ async function setup(page: Page, english = false, outlineCollapsed = false) {
   await expect(panel.getByLabel(english ? 'Note title' : '笔记标题', { exact: true })).toHaveValue('界面检查笔记');
   return panel;
 }
+
+test('shares the sidebar scrollbar style across the workspace and both themes', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  const panel = await setup(page);
+  const sidebar = panel.locator('.research-notebook-sidebar .research-classified-list');
+  const body = panel.locator('.research-note-scroll');
+  const tabs = panel.locator('.research-notebook-mode-tabs');
+  await openAiWorkspace(page);
+  const history = page.locator('.mewiki-ai-history');
+  const textarea = page.locator('.mewiki-ai-task-form textarea');
+
+  for (const [colorScheme, thumb] of [['light', '179, 194, 216'], ['dark', '73, 85, 105']] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const scrollable of [sidebar, body, tabs, history, textarea]) {
+      await expect(scrollable).toHaveCSS('scrollbar-width', 'thin');
+      await expect(scrollable).toHaveCSS('scrollbar-color', `rgb(${thumb}) rgba(0, 0, 0, 0)`);
+    }
+  }
+  await expect(panel.locator('.research-note-header-leading')).toHaveCSS('scrollbar-width', 'none');
+  const settings = await openSettingsSection(page);
+  await expect(settings.locator('.mewiki-settings-content')).toHaveCSS('scrollbar-width', 'thin');
+  await expect(settings.locator('.mewiki-settings-content')).toHaveCSS('scrollbar-color', 'rgb(73, 85, 105) rgba(0, 0, 0, 0)');
+});
 
 test('scrolls fixed-size tabs in both sidebar headers', async ({ page }) => {
   const panel = await setup(page);

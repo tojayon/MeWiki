@@ -6,7 +6,7 @@
 .mewiki-ai-conversation-panel > header > button { min-height: 28px; padding: 3px 6px; }
 .mewiki-ai-conversation-panel button:hover:not(:disabled) { background: var(--mewiki-ui-hover); }
 .mewiki-ai-conversation-panel button:disabled { opacity: .5; cursor: default; }
-.mewiki-ai-conversation-panel .mewiki-ai-conversation-list { max-height: min(320px, var(--ai-conversations-max-height, 320px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; box-sizing: border-box; margin: 0; padding: 4px; list-style: none; }
+.mewiki-ai-conversation-panel .mewiki-ai-conversation-list { max-height: min(320px, var(--ai-conversations-max-height, 320px)); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; margin: 0; padding: 4px; list-style: none; }
 .mewiki-ai-conversation-list > li > button { width: 100%; min-height: 38px; padding: 6px; }
 .mewiki-ai-conversation-list > li > button[aria-current=true] { background: var(--mewiki-ui-surface-muted); color: var(--mewiki-ui-ink); }
 .mewiki-ai-conversation-list button > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

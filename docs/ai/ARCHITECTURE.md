@@ -107,6 +107,8 @@ AI 字段契约使用 `fieldValidation.ts` 将受信任的 schema 子集转换�
 
 `tools.ts` 的注册表同时生成 `aiTools`、系统提示和执行器；新增工具不得只改提示词。`AI_TOOLS_VERSION` 表示本地工具契约，与资料版本、插件 API、宿主 v1 分别管理。
 
+`propose_note` 的创建操作将笔记分区 `library` 保存到建议中。缺省时取生成任务所在的分区。已存旧建议沿用研究记录默认值。流式预览、会话恢复与实际批准使用同一分区；批准创建后通过 `openLibraryNote` 打开新笔记。
+
 工具契约 v3 增加 `get_edit_schema`、`read_block`、`read_dictionary_entry`、`read_theory_maps` 和 `propose_edit`。`nativeSchema.ts` 定义精确字段契约，`nativeTools.ts` 共用契约生成能力说明并检查读取及引用权限，`nativeEdits.ts` 复用领域函数执行纯转换，`nativeProposals.ts` 管理目标、基线和效果。覆盖笔记属性与删除、原生块增删改和移动、标签页管理、符号及术语完整可编辑字段、理论地图及关系。旧 `propose_note`、`propose_term` 和 v1 会话保持兼容；改写优先定位原块，补充才用 append。
 
 现有流程卡以 `flow-step-update` 写入，定位键为 `noteId`、`blockId`、`stepId`，字段为标题、编号、正文与外观。读取仍通过 `read_block`；流式草稿需要先返回完整的步骤 ID。工具收到可等价拆分的整组步骤更新时，为每张改动卡创建独立建议，组字段单独生成建议。所有建议一起校验、登记和计入当前任务预算。增删、重排和卡片几何变化仍使用整组更新。已保存的整组建议沿用原审阅方式。
@@ -254,5 +256,7 @@ Token 使用记录由 `usage.ts` 维护，会话 v1 增加可选 `usageHistory`�
 外部智能体通过 `externalReview.ts` 使用已有 Agent 工具与只读投影。同一个连接绑定一个资料库版本，暂存建议检查目标读取权限，提交在本地资料库锁内确认版本后归档为独立对话，使用现有审阅与撤回。stdio 启动入口为 `scripts/mewiki-mcp.mjs`。线上适配见[远程 MCP 开发交接](REMOTE_MCP_HANDOFF.md)。
 
 MCP 的 `get_capabilities` 返回绑定资料库、模块工具和 `contentCatalog.ts` 的内容类型。目录覆盖 `nativeSchema.ts` 的全部块类型及 Markdown 子类，字段仍由 `get_edit_schema` 提供。MCP 只发布已支持的编辑动作。词条完整读取、笔记分类查询和理论地图继续共用现有 Agent 工具；MCP 长连接按单次响应计读取上限。回执带库 ID 及可选名称。回归见 `server/mewikiMcp.test.ts` 和 `e2e/mewiki-mcp.spec.ts`。
+
+公式目录和编辑 schema 将 `conditions` 描述为正文 Markdown，`showExplanation` 控制在公式下方显示。`read_note` 在授权读取的结果中生成 `referenceMarkdown`，与 `read_dictionary_entry` 的符号和术语 Markdown 一起供正文及公式说明引用。
 
 已提交的插入建议按 `editDependencies.ts` 核对原有内容块的相对顺序、容器位置及显式锚点。新增同级块可与另一对话的待审插入共存，应用时从当前版本保存撤回基线。

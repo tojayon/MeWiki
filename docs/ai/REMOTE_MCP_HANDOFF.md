@@ -8,6 +8,8 @@
 
 同步使用 `externalAiInstructions` 初始化客户端。能力查询返回模块和原生内容类型；读取入口包含完整词条、基础理论分类查询和理论地图。可在已授权的适配器中传入 `libraryName`，供能力查询和提交回执显示库名。
 
+公式的 `fields.conditions` 使用笔记正文的 Markdown，`fields.showExplanation` 控制正文显示。直接使用共享编辑 schema 和读工具返回的引用字段。符号为 `entry.resolved.markdown`，术语为 `entry.referenceMarkdown`，笔记为 `referenceMarkdown`。
+
 ## 服务版实现
 
 1. 先检查现有线上认证、ACL、资料库版本和会话存储。提供标准的 MCP Streamable HTTP HTTPS 端点，按 MCP 客户端能力接入 OAuth 授权，使用短期、受众受限的访问凭据。账号只能明确授予一个库，分别控制读取和提交建议。退出授权或权限变化时立即终止访问。

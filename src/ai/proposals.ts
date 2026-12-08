@@ -5,12 +5,13 @@ import { addTermEntry, createTermEntry, deleteTermEntry, listTermUses, termEntry
 import { applyNativeProposal, type AiNativeProposal } from './nativeProposals.ts';
 import { nativeEditEffects, nativeEntity, nativeFingerprint, restoreNativeEffects, type AiNativeEffect, type AiNativeEntity, type AiNativeTarget } from './nativeEdits.ts';
 import { noteEditDependenciesUnchanged } from './editDependencies.ts';
+import { currentNoteLibrary, type ResearchNoteLibrary } from '../domain/researchNoteLibraries.ts';
 
 export const AI_MAX_CONTENT = 40000;
 const newId = () => crypto.randomUUID();
 export type AiProposal = {
   id: string; libraryId: string; kind: 'create' | 'append' | 'replace-text' | 'delete-text'; targetId: string;
-  title: string; content: string; blockId?: string; before: ResearchNote | null;
+  title: string; content: string; blockId?: string; before: ResearchNote | null; library?: ResearchNoteLibrary;
 } | {
   id: string; libraryId: string; kind: 'term'; targetId: string;
   title: string; content: string; term: ResearchTermEntry; before: ResearchTermEntry | null;
@@ -24,9 +25,11 @@ export function aiText(value: unknown, max = AI_MAX_CONTENT): string {
   return value.trim();
 }
 export function createNoteProposal(state: ResearchNotebookState, libraryId: string, input: {
-  operation: string; noteId?: string; blockId?: string; title?: string; content: string;
+  operation: string; noteId?: string; blockId?: string; title?: string; content: string; library?: unknown;
 }): AiProposal {
   if (!['create', 'append', 'replace-text', 'delete-text'].includes(input.operation)) throw new Error('AI 修改操作无效。');
+  if (input.library !== undefined && (input.operation !== 'create' || (input.library !== 'foundation' && input.library !== 'research')))
+    throw new Error('AI 建议目标无效。');
   const validated = input.operation === 'delete-text' && input.content === '' ? '' : aiText(input.content);
   const content = input.operation === 'replace-text' ? input.content : validated;
   if (input.operation === 'delete-text' && content !== '') throw new Error('删除文字块的建议内容必须为空。');
@@ -38,7 +41,8 @@ export function createNoteProposal(state: ResearchNotebookState, libraryId: stri
   }
   return { id: newId(), libraryId, kind: input.operation as 'create' | 'append' | 'replace-text' | 'delete-text',
     targetId: before?.id ?? newId(), title: aiText(input.operation === 'create' ? input.title : before!.title || '未命名笔记', 300),
-    content, ...(input.blockId ? { blockId: input.blockId } : {}), before: before ? structuredClone(before) : null };
+    content, ...(input.blockId ? { blockId: input.blockId } : {}), before: before ? structuredClone(before) : null,
+    ...(input.operation === 'create' ? { library: input.library ?? currentNoteLibrary(state) } : {}) };
 }
 export function createTermProposal(state: ResearchNotebookState, libraryId: string, input: {
   termId?: string; name: string; meaning: string; englishName?: string;
@@ -93,7 +97,8 @@ export function applyAiProposal(state: ResearchNotebookState, proposal: AiPropos
       const blocks = parseMarkdownBlocks(proposal.content, '', newId, normalizeResearchBlock, false);
       if (!blocks.length || blocks.length > 250) throw new Error('AI 建议的内容块数量无效。');
       if (proposal.kind === 'create') {
-        const note = { ...createResearchNote(aiText(proposal.title, 300)), id: proposal.targetId, blocks };
+        const note = { ...createResearchNote(aiText(proposal.title, 300)), id: proposal.targetId, blocks,
+          ...(proposal.library === undefined ? {} : { library: proposal.library }) };
         next = { ...state, notes: [...state.notes, note] };
       } else next = updateResearchNote(state, proposal.targetId, { blocks: [...current!.blocks, ...blocks] });
     }

@@ -2,7 +2,7 @@
 .mewiki-ai-skills-panel { position: absolute; z-index: 5; right: 10px; bottom: calc(100% + 8px); left: 10px; min-width: 0; overflow: hidden; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-secondary); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
 .mewiki-ai-skills-panel > header { display: flex; min-height: 34px; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--mewiki-ui-border); padding: 3px 8px; }
 .mewiki-ai-skills-panel > header > strong { font: inherit; }
-.mewiki-ai-skills-content { display: grid; gap: 14px; max-height: min(470px, var(--ai-skills-height, 470px)); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 10px; }
+.mewiki-ai-skills-content { display: grid; gap: 14px; max-height: min(470px, var(--ai-skills-height, 470px)); overflow: auto; overscroll-behavior: contain; padding: 10px; }
 .mewiki-ai-skills-content > section { display: grid; min-width: 0; gap: 7px; }
 .mewiki-ai-skills-content p { margin: 0; color: var(--mewiki-ui-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 11); line-height: 1.6; }
 .mewiki-ai-skills-section-title { display: flex; min-width: 0; min-height: 26px; align-items: center; justify-content: space-between; gap: 7px; }

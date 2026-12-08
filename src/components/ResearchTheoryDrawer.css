@@ -25,11 +25,16 @@
 .research-note-page:has(> .research-note-content-frame[data-drawers-enabled="true"]) { overflow: auto; }
 .research-note-content-frame[data-drawers-resizing="true"] { transition: none; cursor: row-resize; user-select: none; }
 .research-note-content-frame[data-drawers-enabled="true"] .research-note-scroll { padding-inline: var(--theory-edge-inset); }
-.research-note-content-frame[data-drawers-enabled="true"] > .research-note-main::after {
+.research-notebook-editor[data-note-library="foundation"] :is(
+  .research-note-content-frame:not([data-derivation-hidden="true"]) > .research-note-main,
+  .research-note-content-frame[data-derivation-hidden="true"],
+  .theory-map-workspace
+)::after,
+.research-reading-pane[data-note-library="foundation"] > .research-note-page::after {
   position: absolute;
   z-index: 1;
   inset: 0;
-  /* Keep the recessed rim fixed to the viewport while the derivation scrolls underneath. */
+  /* Keep the rim attached to the view while its content scrolls underneath. */
   background:
     radial-gradient(ellipse at top left, var(--mewiki-ui-hover), transparent 72%) top left / 48px 36px no-repeat,
     radial-gradient(ellipse at top right, var(--mewiki-ui-hover), transparent 72%) top right / 48px 36px no-repeat,

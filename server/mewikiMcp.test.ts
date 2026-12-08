@@ -24,6 +24,7 @@ it('submits proposals over MCP without changing the notebook or replacing active
   });
   try {
     await client.connect(transport);
+    expect(client.getInstructions()).toContain('公式解释说明');
     expect((await client.listTools()).tools.map(tool => tool.name)).toContain('submit_review');
     const noteId = 'fixture-definition', blockId = noteId + ':text';
     const call = (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args });
@@ -38,6 +39,7 @@ it('submits proposals over MCP without changing the notebook or replacing active
       expect.objectContaining({ type: 'flow', actions: expect.arrayContaining(['flow-step-update']) }),
       expect.objectContaining({ type: 'markdown', kinds: expect.arrayContaining([expect.objectContaining({ kind: 'table' })]) }),
       expect.objectContaining({ type: 'external', actions: ['block-update'] }),
+      expect.objectContaining({ type: 'formula', description: expect.stringContaining('与笔记正文相同的 Markdown') }),
     ]));
     expect(capabilities.modules.map((module: { id: string }) => module.id)).toEqual(expect.arrayContaining(['symbols', 'terms', 'foundations', 'maps']));
     expect((await read('list_notes', { library: 'foundation' })).items).toEqual([
@@ -51,7 +53,8 @@ it('submits proposals over MCP without changing the notebook or replacing active
     expect((await read('read_theory_maps', { mapId: global.id })).noteIds).toContain('mewiki-example-foundation');
     const termResult = await read('search_dictionary', { kind: 'term', query: '验证信号' });
     expect(termResult.terms[0].id).toBe('mcp-term');
-    expect((await read('read_dictionary_entry', { kind: 'term', entryId: termResult.terms[0].id })).entry).toMatchObject({
+    const term = (await read('read_dictionary_entry', { kind: 'term', entryId: termResult.terms[0].id })).entry;
+    expect(term).toMatchObject({
       meaning: '用于验证工具链。', referenceMarkdown: expect.stringContaining('mewiki-term:mcp-term'),
     });
     expect((await call('get_edit_schema', { action: 'term-save' })).isError).toBe(true);
@@ -62,9 +65,21 @@ it('submits proposals over MCP without changing the notebook or replacing active
     const formula = { action: 'block-insert', noteId, blockType: 'formula',
       fields: { tex: '\\boldsymbol{K}', parts: [{ type: 'symbol', entryId: symbolId, bindings: {} }] } };
     expect((await call('propose_edit', formula)).isError).toBe(true);
-    expect((await read('read_dictionary_entry', { kind: 'symbol', entryId: symbolId })).entry.resolved.tex).toBeTruthy();
-    expect((await read('get_edit_schema', { action: 'block-insert', blockType: 'formula' })).parameters.properties.fields.properties.parts).toBeDefined();
-    await read('propose_edit', formula);
+    const symbol = (await read('read_dictionary_entry', { kind: 'symbol', entryId: symbolId })).entry.resolved;
+    expect(symbol.markdown).toContain('mewiki-symbol:example-matrix');
+    const source = await read('read_note', { noteId: 'fixture-conditions' });
+    expect(source.referenceMarkdown).toBe('[适用条件](#research-note/fixture-conditions)');
+    for (const action of ['block-insert', 'block-update']) {
+      const schema = await read('get_edit_schema', { action, blockType: 'formula' });
+      const fields = schema.parameters.properties.fields.properties;
+      expect(fields.parts).toBeDefined();
+      for (const hint of ['与笔记正文相同的 Markdown', 'entry.resolved.markdown', 'entry.referenceMarkdown', 'read_note', 'showExplanation']) {
+        expect(fields.conditions.description).toContain(hint);
+      }
+      expect(fields.showExplanation.type).toBe('boolean');
+    }
+    const conditions = `**适用范围**\n\n- 用 ${symbol.markdown} 计算 $x^2$。\n- 按 ${term.referenceMarkdown} 判断，详见 ${source.referenceMarkdown}。`;
+    await read('propose_edit', { ...formula, fields: { ...formula.fields, conditions, showExplanation: true } });
     const edit = { action: 'block-update', noteId, blockId, fields: { text: '待审文字' } };
     expect((await call('propose_edit', edit)).isError).toBe(true);
     expect((await call('read_block', { noteId, blockId })).isError).toBeFalsy();
@@ -80,7 +95,7 @@ it('submits proposals over MCP without changing the notebook or replacing active
     const saved = (await store.read(libraryId)).file!.notebook;
     expect(saved.notes.find(note => note.id === noteId)!.blocks).not.toContainEqual(expect.objectContaining({ text: '待审文字' }));
     const proposedFormula = applyAiProposal(saved, queued.session.proposals[0], libraryId).state.notes.find(note => note.id === noteId)!.blocks.at(-1);
-    expect(proposedFormula).toMatchObject({ type: 'formula', parts: [{ type: 'symbol', entryId: symbolId }] });
+    expect(proposedFormula).toMatchObject({ type: 'formula', parts: [{ type: 'symbol', entryId: symbolId }], conditions, showExplanation: true });
     expect(applyAiProposal(saved, queued.session.proposals[1], libraryId).state.notes.find(note => note.id === noteId)!.blocks)
       .toContainEqual(expect.objectContaining({ text: '待审文字' }));
   } finally {

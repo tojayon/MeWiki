@@ -1,6 +1,7 @@
 :root,
 [data-mewiki-paper] {
   color-scheme: light;
+  scrollbar-color: var(--mewiki-ui-scrollbar) transparent;
   --mewiki-ui-ink: #24282e;
   --mewiki-ui-secondary: #495569;
   --mewiki-ui-muted: #616d7e;
@@ -134,4 +135,9 @@
   --mewiki-reading-table-header: #24282e;
   --mewiki-reading-table-ink: #d7dce5;
   --mewiki-reading-table-link: #80d4f9;
+}
+
+/* Scrollbar color inherits, but width must be set on each scroll container. */
+:where(*) {
+  scrollbar-width: thin;
 }

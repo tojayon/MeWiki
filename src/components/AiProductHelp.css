@@ -6,7 +6,7 @@
 .mewiki-ai-product-help-panel > header > label { display: flex; min-width: 0; align-items: center; gap: 5px; }
 .mewiki-ai-product-help-panel > header > label > svg { flex: 0 0 auto; color: var(--mewiki-ui-muted); }
 .mewiki-ai-task-form .mewiki-ai-product-help-panel input { box-sizing: border-box; width: 100%; min-width: 0; height: 29px; min-height: 29px; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 3px 6px; background: var(--mewiki-ui-surface); color: inherit; font: inherit; }
-.mewiki-ai-product-help-content { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.mewiki-ai-product-help-content { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .mewiki-ai-product-help-content > .mewiki-ai-product-help-list { display: grid; min-width: 0; margin: 0; padding: 0 8px; list-style: none; }
 .mewiki-ai-product-help-list > li { min-width: 0; border-bottom: 1px solid var(--mewiki-ui-border); padding: 6px 0 9px; }
 .mewiki-ai-product-help-list > li:last-child { border-bottom: 0; }

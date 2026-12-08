@@ -17,7 +17,7 @@ const descriptions = {
   heading: ['标题', '用 text 与 level 表达章节层级。'],
   markdown: ['Markdown 内容块', '根据内容选择 kind，text 使用对应的 Markdown 源码。'],
   list: ['列表', '用 items 字符串数组列出并列要点。'],
-  formula: ['公式', '用于独立公式。使用符号词典时，把完整读取的 entryId 写入 parts。caption 是短说明，conditions 是解释说明，showExplanation 控制解释说明是否显示在公式下方。'],
+  formula: ['公式', '用于独立公式。使用符号词典时，把完整读取的 entryId 写入 parts。caption 是短说明。解释说明 conditions 使用与笔记正文相同的 Markdown，支持行内公式和符号、术语、笔记引用。设置 showExplanation: true 可在公式下方显示。'],
   callout: ['Callout 提示框', '用 title 和 text 标出假设、注意事项、结论或提醒。'],
   examples: ['标签页', '用于并列案例或方案。已有标签页可通过 container 定位，页内内容块单独插入或编辑。'],
   media: ['媒体与附件', 'kind 区分 image、audio、video、pdf、file，使用授权范围内的已有附件引用或支持的 URL。'],

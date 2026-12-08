@@ -841,11 +841,11 @@ test('closes the enlarged diagram with Escape before leaving the AI review', asy
   await expect(reviewTrigger).toBeFocused();
 });
 
-test('places appended text at the real end, navigates proposals and fits the mobile review', async ({ page }, info) => {
+test('previews appended text and opens the new foundation note after approval', async ({ page }, info) => {
   await setup(page);
   const ai = await suggestEdits(page, [
     { operation: 'append', noteId: 'fixture-definition', content: '页尾补充的新条件。' },
-    { operation: 'create', title: '新建审阅草稿', content: '新笔记中的文字。' },
+    { operation: 'create', library: 'foundation', title: '新建审阅草稿', content: '新笔记中的文字。' },
   ]);
   await expect(ai.locator('.mewiki-ai-proposals')).toHaveCount(1);
   await expect(ai.locator('.mewiki-ai-proposals')).toContainText('2 项修改');
@@ -860,6 +860,7 @@ test('places appended text at the real end, navigates proposals and fits the mob
   await expect(review.locator('del')).toHaveCount(0);
   await review.getByRole('button', { name: '下一个目标', exact: true }).click();
   await expect(review.getByRole('heading', { name: '新建审阅草稿', exact: true })).toBeVisible();
+  await expect(review.getByText('笔记分区 · 基础理论', { exact: true })).toBeVisible();
   await expect(review.locator('.mewiki-ai-review-after ins')).toContainText('新笔记中的文字。');
   await useNarrowReview(page);
   await expect(review.getByRole('button', { name: '应用建议', exact: true })).toBeInViewport();
@@ -869,10 +870,15 @@ test('places appended text at the real end, navigates proposals and fits the mob
   expect(box.x + box.width).toBeLessThanOrEqual(390 - 44);
   expect(await review.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath('ai-review-mobile.png') });
-  await review.getByRole('button', { name: '返回编辑', exact: true }).click();
-  await expect(ai).toBeVisible();
-  await expect(review).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('mewiki:research-notebook'))).not.toContain('新笔记中的文字');
+  await review.getByRole('button', { name: '应用建议', exact: true }).click();
+  await expect(review).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: '基础理论', exact: true }).first()).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => page.evaluate(() => {
+    const state = JSON.parse(localStorage.getItem('mewiki:research-notebook')!);
+    const note = state.notes.find((item: { title: string }) => item.title === '新建审阅草稿');
+    return { library: note?.library, selected: !!note && state.activeNoteId === note.id };
+  })).toEqual({ library: 'foundation', selected: true });
 });
 
 test('disables outdated previews and clears them when the AI session is cleared', async ({ page }) => {

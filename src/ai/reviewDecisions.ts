@@ -68,7 +68,7 @@ export function reviseAiProposal(state: ResearchNotebookState, proposal: AiPropo
     adjusted = { ...proposal, term: { ...next.term, id: proposal.targetId }, title: next.title, content: next.content };
   } else {
     const next = createNoteProposal(base, libraryId, { operation: proposal.kind, noteId: proposal.targetId, blockId: proposal.blockId,
-      title: adjustment.title ?? proposal.title, content: adjustment.content ?? proposal.content });
+      title: adjustment.title ?? proposal.title, content: adjustment.content ?? proposal.content, library: proposal.library });
     adjusted = { ...proposal, content: next.content, title: next.title };
   }
   applyAiProposal(state, adjusted, libraryId, changes);

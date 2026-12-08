@@ -2,8 +2,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { createResearchNote } from '../src/domain/researchNotebook.ts';
 import { researchNoteLinkUrl } from '../src/domain/researchNoteLinks.ts';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
+import { openNotebookMoreMenu, runNotebookAction } from './helpers/researchNotebook.ts';
 
-async function setup(page: Page, narrow = false) {
+async function setup(page: Page, narrow = false, includeFoundation = false) {
   const state = createNotebookFixture();
   state.view = 'notes';
   state.activeNoteId = 'tabs-first';
@@ -15,6 +16,14 @@ async function setup(page: Page, narrow = false) {
       { id: 'tabs-formula', type: 'formula', tex: '', caption: '矩阵示例公式', parts: [{ type: 'symbol', entryId: 'example-matrix', bindings: {} }] },
     ] },
   ];
+  if (includeFoundation) {
+    state.notes[0].blocks.push({ id: 'tabs-foundation-link', type: 'paragraph', text: `[对照理论](${researchNoteLinkUrl('tabs-foundation')})` });
+    state.notes.push({ ...createResearchNote('对照理论'), id: 'tabs-foundation', library: 'foundation', blocks: [
+      { id: 'tabs-given', type: 'paragraph', section: 'given', text: '已知条件。' },
+      { id: 'tabs-derivation', type: 'paragraph', text: '完整的推导过程。' },
+      { id: 'tabs-conclusion', type: 'paragraph', section: 'conclusion', text: '理论结论。' },
+    ] });
+  }
   if (narrow) {
     await page.setViewportSize({ width: 390, height: 680 });
     await page.emulateMedia({ colorScheme: 'dark' });
@@ -33,6 +42,45 @@ async function setup(page: Page, narrow = false) {
   await expect(workspace.getByLabel(narrow ? 'Note title' : '笔记标题', { exact: true })).toHaveValue('导航笔记甲');
   return workspace;
 }
+
+test('keeps the foundation rim in every note view and distinguishes research notes', async ({ page }) => {
+  const workspace = await setup(page, false, true);
+  const primary = workspace.locator('[data-reading-pane-id="primary"]');
+  const rim = (surface: ReturnType<typeof workspace.locator>) => surface.evaluate(element => {
+    const style = getComputedStyle(element, '::after');
+    return { corners: style.backgroundImage.match(/radial-gradient/g)?.length ?? 0, pointerEvents: style.pointerEvents };
+  });
+  const main = primary.locator('.research-note-main');
+  const frame = primary.locator('.research-note-content-frame');
+  const expectRim = (surface: ReturnType<typeof workspace.locator>) =>
+    expect.poll(() => rim(surface)).toEqual({ corners: 4, pointerEvents: 'none' });
+
+  expect((await rim(main)).corners).toBe(0);
+  await workspace.getByRole('link', { name: '对照理论', exact: true }).click();
+  const split = workspace.locator('.research-reading-pane[data-reading-note-id="tabs-foundation"]');
+  await expectRim(split.locator('.research-note-page'));
+  expect((await rim(main)).corners).toBe(0);
+  await split.getByRole('button', { name: '关闭阅读笔记 对照理论', exact: true }).click();
+
+  await workspace.getByRole('tab', { name: '基础理论', exact: true }).click();
+  await workspace.locator('#research-notebook-sidebar').getByRole('button', { name: '对照理论', exact: true }).click();
+  for (const mode of ['切换为编辑模式', '切换为只读模式']) {
+    await expect(frame).toHaveAttribute('data-drawers-enabled', 'false');
+    await expectRim(main);
+    await runNotebookAction(workspace, '展开条件与结论');
+    await expect(frame).toHaveAttribute('data-drawers-enabled', 'true');
+    await expectRim(main);
+    await runNotebookAction(workspace, '返回完整正文');
+    await runNotebookAction(workspace, mode);
+  }
+  await runNotebookAction(workspace, '平分并铺满条件与结论');
+  await expect(frame).toHaveAttribute('data-derivation-hidden', 'true');
+  await expectRim(frame);
+
+  const menu = await openNotebookMoreMenu(workspace);
+  await menu.getByRole('menuitem', { name: '本篇推导图', exact: true }).click();
+  await expectRim(primary.locator('.theory-map-workspace'));
+});
 
 test('switches and closes primary notes and formula destinations from the right panel', async ({ page }, info) => {
   const workspace = await setup(page);

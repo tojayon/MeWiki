@@ -249,7 +249,8 @@ function storedProposal(value: unknown, libraryId: string): value is AiProposal 
   if (value.kind === 'native') return storedNativeProposal(value);
   if (value.kind === 'term') return termSnapshot(value.term, value.targetId) && (value.before === null || termSnapshot(value.before, value.targetId));
   if (!['create', 'append', 'replace-text', 'delete-text'].includes(value.kind as string)) return false;
-  if (value.kind === 'create') return value.before === null;
+  if (value.kind === 'create') return value.before === null &&
+    (value.library === undefined || value.library === 'foundation' || value.library === 'research');
   return noteSnapshot(value.before, value.targetId) && (!['replace-text', 'delete-text'].includes(value.kind as string) || text(value.blockId, 1000));
 }
 function storedChange(value: unknown, libraryId: string): value is AiChange {

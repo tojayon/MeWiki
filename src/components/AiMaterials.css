@@ -1,6 +1,6 @@
 .mewiki-ai-materials { min-width: 0; margin-bottom: 8px; border-radius: 4px; }
 .mewiki-ai-materials[data-dragging=true] { background: var(--mewiki-ui-selected); }
-.mewiki-ai-material-list { display: flex; align-items: center; flex-wrap: wrap; min-width: 0; max-height: 100px; overflow: auto; gap: 5px; scrollbar-width: thin; }
+.mewiki-ai-material-list { display: flex; align-items: center; flex-wrap: wrap; min-width: 0; max-height: 100px; overflow: auto; gap: 5px; }
 .mewiki-ai-material-list button { display: inline-flex; min-width: 0; align-items: center; gap: 5px; min-height: 28px; border: 0; border-radius: 4px; padding: 3px 6px; background: transparent; color: inherit; font: inherit; font-size: calc(var(--mewiki-interface-unit, 1px) * 11); cursor: pointer; }
 .mewiki-ai-material-list button:hover:not(:disabled) { background: var(--mewiki-ui-hover); }
 .mewiki-ai-material-list button:disabled { opacity: .55; cursor: default; }
@@ -28,7 +28,7 @@
 .mewiki-ai-material-notice { --ai-material-notice-top: 36px; position: fixed; z-index: 8; inset: var(--ai-material-notice-top) 8px auto; display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: start; gap: 9px; box-sizing: border-box; max-height: min(280px, calc(100% - var(--ai-material-notice-top) - 8px)); margin: 0; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; padding: 12px 40px 12px 12px; overflow: hidden; background: var(--mewiki-ui-warning-soft); color: var(--mewiki-ui-warning); box-shadow: 0 4px 16px var(--mewiki-ui-shadow); font: 500 calc(var(--mewiki-interface-unit, 1px) * 13)/1.7 var(--mewiki-interface-font-family, "Noto Sans SC Variable", sans-serif); }
 .mewiki-ai-floating-panel[data-placement=right] .mewiki-ai-material-notice { --ai-material-notice-top: 52px; }
 .mewiki-ai-material-notice > svg { margin-top: 1px; color: var(--mewiki-ui-warning); }
-.mewiki-ai-material-notice-content { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.mewiki-ai-material-notice-content { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .mewiki-ai-material-notice .mewiki-ai-material-notice-content > p { margin: 0; color: inherit; font: inherit; overflow-wrap: anywhere; }
 .mewiki-ai-material-notice .mewiki-ai-material-notice-content > p + p { margin-top: 8px; }
 :root .mewiki-ai-material-notice [data-ui="icon-action"][aria-label] { --action-size: 24px; --action-ink: var(--mewiki-ui-warning); --action-hover: var(--mewiki-ui-warning-soft); position: absolute; top: 6px; right: 6px; }

@@ -158,8 +158,6 @@
   .research-outline-recipe-panel :is(.recipe-panel-body, .recipe-tree-viewport),
   .mewiki-ai-floating-panel[data-placement=right] :is(.mewiki-ai-history, .mewiki-ai-task-form, .mewiki-ai-task-form textarea, .mewiki-ai-composer-content, .mewiki-ai-object-context, .mewiki-ai-material-list)
 ) {
-  scrollbar-width: thin;
-  scrollbar-color: var(--mewiki-ui-scrollbar) transparent;
   scrollbar-gutter: stable;
 }
 
@@ -174,16 +172,6 @@
 }
 
 .mewiki-ai-floating-panel[data-placement=right] .mewiki-ai-history { padding-inline-end: 6px; }
-
-:is(
-  .research-dictionary-sidebar .research-symbol-entry-formula,
-  .research-symbol-backlink-result,
-  .research-outline-recipe-panel :is(.recipe-variable-math, .recipe-equation > div),
-  .mewiki-ai-floating-panel[data-placement=right] .mewiki-ai-sources > div
-) {
-  scrollbar-width: thin;
-  scrollbar-color: var(--mewiki-ui-scrollbar) transparent;
-}
 
 .research-symbol-backlink-result { overflow-y: hidden; }
 :is(.research-dictionary-sidebar .research-symbol-entry-formula, .research-symbol-backlink-result) { padding-block-end: 5px; }

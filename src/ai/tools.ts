@@ -2,7 +2,7 @@ import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { readableAiNote } from './readable.ts';
 import { budgetAiRead, nativeAiTools, nativeBlockPage, nativeNoteMetadata, nativeNoteTheory } from './nativeTools.ts';
 import { validateAiFields } from './nativeSchema.ts';
-import { researchNoteLinkUrl } from '../domain/researchNoteLinks.ts';
+import { researchNoteLinkMarkdown, researchNoteLinkUrl } from '../domain/researchNoteLinks.ts';
 import { createNoteProposal, createTermProposal, aiText, type AiProposal } from './proposals.ts';
 import type { AiToolDefinition } from './types.ts';
 import { aiTextSelectionError, assertAiReferencedBlockEdit, assertAiSelectionEdit, type AiTextSelection } from './textSelection.ts';
@@ -15,7 +15,7 @@ import { aiProductModules, findAiProductModules, aiProductModuleUrl } from './pr
 import { searchAiDictionary } from './dictionarySearch.ts';
 import { freezeAiTaskSupport, type AiTaskSupport } from './taskSupport.ts';
 
-export const AI_TOOLS_VERSION = 7;
+export const AI_TOOLS_VERSION = 8;
 export interface AiToolContext {
   libraryId: string; state: ResearchNotebookState; noteIds: Set<string>;
   sourceIds: Set<string>; readNoteIds: Set<string>; proposals: AiProposal[]; readCharacters: number;
@@ -62,7 +62,7 @@ const registry: Tool[] = [
   { name: 'get_product_help', description: '按模块名称、别称或问题查找觅维产品帮助。返回标准称呼、功能入口和已接入的 Agent 操作；不会读取笔记或改变授权。用户点击 mewiki-module: 链接后打开入口。', parameters: schema({ query: string }), execute: (ctx, args) => budgetAiRead(ctx, { modules: findAiProductModules(typeof args.query === 'string' ? args.query : '').map(item => ({ ...item, url: aiProductModuleUrl(item.id) })) }) },
   { name: 'list_notes', description: '分页列出授权笔记的 ID、标题、分类和标签。library 可限定 foundation（基础理论）或 research（研究记录）；query 筛选标题／标签。offset 默认 0，limit 默认／最多 50；沿 nextOffset 翻页。', parameters: schema({ query: string, library: aiNoteLibraryField, ...aiSearchPageFields(50) }), execute: listAiNotes },
   { name: 'search_notes', description: '分页检索授权笔记，按标题、标签、正文相关性排序，空格分隔多个关键词。library 可限定 foundation（基础理论）或 research（研究记录）。limit 默认／最多 20；返回分类、nextOffset、命中块 blockId、标签页 path 与片段。修改前仍需 read_note／read_block。', parameters: schema({ query: string, library: aiNoteLibraryField, ...aiSearchPageFields(20) }, ['query']), execute: searchAiNotes },
-  { name: 'read_note', description: '读取授权笔记的原文、属性、笔记关系和带标签页路径的内容块清单。原文用 offset、块清单用 blockOffset、大属性文档用 metadataOffset 分页；metadataJson 是 {metadata,theory} 的 JSON 片段。沿三个 next*Offset 读完才可原生修改属性或删除整篇。具体块另用 read_block。', parameters: schema({ noteId: string, offset: { type: 'integer', minimum: 0 }, blockOffset: { type: 'integer', minimum: 0 }, metadataOffset: { type: 'integer', minimum: 0 } }, ['noteId']), execute: (ctx, args) => {
+  { name: 'read_note', description: '读取授权笔记的原文、属性、笔记关系和带标签页路径的内容块清单。referenceMarkdown 可直接作为笔记引用插入正文或公式解释说明。原文用 offset、块清单用 blockOffset、大属性文档用 metadataOffset 分页；metadataJson 是 {metadata,theory} 的 JSON 片段。沿三个 next*Offset 读完才可原生修改属性或删除整篇。具体块另用 read_block。', parameters: schema({ noteId: string, offset: { type: 'integer', minimum: 0 }, blockOffset: { type: 'integer', minimum: 0 }, metadataOffset: { type: 'integer', minimum: 0 } }, ['noteId']), execute: (ctx, args) => {
     const note = allowedNote(ctx, args.noteId), markdown = noteMarkdown(ctx, note.id);
     const offset = typeof args.offset === 'number' && Number.isSafeInteger(args.offset) && args.offset >= 0 ? args.offset : 0;
     const metadata = nativeNoteMetadata(note), theory = nativeNoteTheory(note), metadataJson = JSON.stringify({ metadata, theory });
@@ -72,7 +72,9 @@ const registry: Tool[] = [
     const blocks = nativeBlockPage(note, typeof args.blockOffset === 'number' ? args.blockOffset : 0);
     const nextOffset = offset + text.length < markdown.length ? offset + text.length : null;
     const nextMetadataOffset = metadataOffset + metadataText.length < metadataJson.length ? metadataOffset + metadataText.length : null;
-    const result = budgetAiRead(ctx, { id: note.id, title: note.title.slice(0, 1000), url: researchNoteLinkUrl(note.id), markdown: text, offset, nextOffset,
+    const title = note.title.slice(0, 1000);
+    const result = budgetAiRead(ctx, { id: note.id, title, url: researchNoteLinkUrl(note.id),
+      referenceMarkdown: researchNoteLinkMarkdown({ id: note.id, title }), markdown: text, offset, nextOffset,
       metadata: metadataOffset === 0 && nextMetadataOffset === null ? metadata : null,
       theory: metadataOffset === 0 && nextMetadataOffset === null ? theory : null,
       ...(metadataOffset !== 0 || nextMetadataOffset !== null ? { metadataJson: metadataText } : {}), metadataOffset, nextMetadataOffset, metadataCharacters: metadataJson.length, ...blocks,
@@ -87,17 +89,17 @@ const registry: Tool[] = [
     return result;
   } },
   { name: 'search_dictionary', description: '分页查询术语和符号，名称、别名和完整写法精确匹配优先。kind 默认 all，可选 symbol／term；offset 默认 0，limit 默认／最多 20。返回 terms、symbols、各 total 和 nextOffset，非 null 时继续读取。符号 resolved.tex 为默认实例完整写法，resolved.markdown 可直接引用，notation 是模板。搜索不授予修改权限。', parameters: schema({ query: string, kind: { type: 'string', enum: ['all', 'symbol', 'term'] }, ...aiSearchPageFields(20) }), execute: searchAiDictionary },
-  { name: 'propose_note', description: '生成待用户审阅的笔记建议，不会保存。operation=create 创建笔记草稿；append 在页尾新增补充；replace-text 以 content 替换指定文字块的完整文字，保留稳定 ID；delete-text 删除指定文字块，content 必须为空字符串。已有笔记须先 read_note，只可替换或删除 paragraph、heading、markdown 块。', parameters: schema({ operation: { type: 'string', enum: ['create', 'append', 'replace-text', 'delete-text'] }, noteId: string, blockId: string, title: string, content: string }, ['operation', 'content']), execute: (ctx, args) => {
+  { name: 'propose_note', description: '生成待用户审阅的笔记建议。operation=create 创建笔记时使用 library 指定分区，foundation 为基础理论，research 为研究记录。省略时跟随发起任务所在分区。append 在页尾补充；replace-text 替换指定文字块；delete-text 删除指定文字块，content 须为空。已有笔记须先 read_note，只可替换或删除 paragraph、heading、markdown 块。', parameters: schema({ operation: { type: 'string', enum: ['create', 'append', 'replace-text', 'delete-text'] }, noteId: string, blockId: string, title: string, library: aiNoteLibraryField, content: string }, ['operation', 'content']), execute: (ctx, args) => {
     const operation = aiText(args.operation, 30);
     if (operation !== 'create') {
       allowedNote(ctx, args.noteId);
       if (!ctx.readNoteIds.has(args.noteId as string)) throw new Error('请先读取目标笔记再提出修改。');
     }
     if (ctx.proposals.length >= 20) throw new Error('本次建议数量已达到上限。');
-    const proposal = createNoteProposal(ctx.state, ctx.libraryId, { operation, noteId: args.noteId as string | undefined, blockId: args.blockId as string | undefined, title: args.title as string | undefined, content: args.content as string });
+    const proposal = createNoteProposal(ctx.state, ctx.libraryId, { operation, noteId: args.noteId as string | undefined, blockId: args.blockId as string | undefined, title: args.title as string | undefined, content: args.content as string, library: args.library });
     assertAiProposalSymbolNotation(ctx.state, proposal);
     ctx.proposals.push(proposal);
-    return { proposalId: proposal.id, status: '等待用户审阅', title: proposal.title };
+    return { proposalId: proposal.id, status: '等待用户审阅', title: proposal.title, ...(proposal.kind === 'create' ? { library: proposal.library } : {}) };
   } },
   { name: 'propose_term', description: '提出创建术语或修改现有术语定义的建议，现有别名及其他字段保留，用户审阅后才保存。', parameters: schema({ termId: string, name: string, meaning: string, englishName: string }, ['name', 'meaning']), execute: (ctx, args) => {
     if (ctx.proposals.length >= 20) throw new Error('本次建议数量已达到上限。');
@@ -134,6 +136,6 @@ export function buildAiSystemPrompt(ctx: AiToolContext): string {
     '改写、纠错或精简现有文字时优先使用 replace-text，在原文字块内修改；完整移除一段文字时使用 delete-text。只有用户需要新增补充时才用 append，不要把改写后的全文追加到页尾。每项建议只处理对应文字块，用户会在中间笔记区审阅增删差异。\n' +
     '笔记属性、公式、列表、提示、数据、图表、媒体说明、标签页、流程、符号、完整术语及理论地图使用 propose_edit；先 get_edit_schema 和对应 read 工具，再以稳定 ID 提议。examples 表示标签页容器，其子块可单独编辑，不能把 editableText=false 理解成子内容只读。修改已有流程卡的标题、编号、正文或外观时，先 read_block，再按 stepId 为每张卡各提出一条 flow-step-update。增删步骤、布局和连线通过 block-update。插件私有字段和附件原件不开放。\n' +
     '读取工具始终返回原文，已提出的修改只存在于待审阅建议中；读回原文不代表建议失败。工具返回 proposalId 即表示建议已登记，不要再用另一种工具重复提出相同改写；reused=true 表示复用已有结果。一个文字块选择 replace-text 或原生 block-update 其中一种即可。互不依赖的块可在同一轮并行读取，已读取的字段和契约无需反复读取；建议足够完成任务后直接总结并等待用户审阅。\n' +
-    '提出笔记建议时，先输出 operation、noteId、blockId、title 等适用的目标字段，最后输出 content；术语建议先给出 termId、name 等目标信息，再写 meaning。propose_edit 先完整输出 action、noteId、blockId、stepId、entryId 等适用的目标字段，最后输出 fields，以便用户实时查看正在生成的渲染预览。草稿不代表已保存。\n' +
+    '使用 propose_note 创建笔记时，按用户指定的目标分区设置 library。基础理论或理论库用 foundation，研究记录用 research，即使当前打开的是另一个分区。提出笔记建议时先输出 operation、noteId、blockId、title、library 等适用字段，最后输出 content。术语建议先给出 termId、name 等目标信息，再写 meaning。propose_edit 先完整输出 action、noteId、blockId、stepId、entryId 等适用的目标字段，最后输出 fields，以便用户实时查看正在生成的渲染预览。草稿不代表已保存。\n' +
     `可用工具：\n${aiTools.map(tool => `${tool.name}: ${tool.description}`).join('\n')}`;
 }

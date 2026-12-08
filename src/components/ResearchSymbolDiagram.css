@@ -71,7 +71,6 @@
   overflow-y: hidden;
   background: transparent;
   color: var(--mewiki-ui-ink);
-  scrollbar-width: thin;
 }
 .research-symbol-diagram .research-symbol-hero .symbol-diagram-formula { display: inline-block; width: max-content; max-width: none; white-space: nowrap; font-size: 132px; line-height: 1.2; }
 .research-symbol-diagram .research-symbol-hero .katex-display { margin: 0; }

@@ -3,8 +3,9 @@ import { createNotebookFixture } from '../domain/testUtils/notebook.ts';
 import { defaultCalloutAppearance } from '../domain/researchCallout.ts';
 import { createAiTextSelection } from './textSelection.ts';
 import { buildAiSystemPrompt, createAiToolContext, executeAiTool } from './tools.ts';
-import { applyAiProposal, undoAiChange } from './proposals.ts';
+import { applyAiProposal, previewAiProposal, undoAiChange } from './proposals.ts';
 import { createAiDraft } from './drafts.ts';
+import { createAiSession, restoreAiSessionSnapshot } from './session.ts';
 
 function fixture(library: 'foundation' | 'research') {
   const state = createNotebookFixture(), note = state.notes.find(note => note.id === 'fixture-definition')!;
@@ -15,6 +16,24 @@ function fixture(library: 'foundation' | 'research') {
   ];
   return { state, note };
 }
+
+it.each([
+  ['research', 'foundation', 'foundation'],
+  ['foundation', undefined, 'foundation'],
+  ['foundation', 'research', 'research'],
+] as const)('keeps the chosen notebook destination through draft, history and approval (%s / %s)', (view, library, expected) => {
+  const { state } = fixture(view);
+  const ctx = createAiToolContext(state, 'a', []);
+  const args = { operation: 'create', title: '新增笔记', library, content: '用于校验分类。' };
+  expect(createAiDraft(ctx, { name: 'propose_note', arguments: JSON.stringify(args) }, 'live')).toMatchObject({ library: expected });
+  executeAiTool(ctx, 'propose_note', JSON.parse(JSON.stringify(args)));
+  const saved = restoreAiSessionSnapshot('a', { ...createAiSession('a'), proposals: ctx.proposals })!;
+  const proposal = saved.proposals[0];
+  expect(previewAiProposal(state, proposal, 'a').after).toMatchObject({ library: expected });
+  const { state: applied, change } = applyAiProposal(state, proposal, 'a');
+  expect(applied.notes.find(note => note.id === proposal.targetId)).toMatchObject({ library: expected });
+  expect(undoAiChange(applied, change, 'a').notes).toEqual(state.notes);
+});
 
 describe.each(['foundation', 'research'] as const)('%s AI selection parity', library => {
   it('reads selected condition lists and proposes only their items, preserving the section, IDs and library', () => {

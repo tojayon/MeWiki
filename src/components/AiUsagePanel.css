@@ -4,7 +4,7 @@
 .mewiki-ai-usage-panel > header { min-height: 34px; border-bottom: 1px solid var(--mewiki-ui-border); background: var(--mewiki-ui-sidebar); }
 .mewiki-ai-usage-panel > header > strong { min-width: 0; font-weight: 500; }
 .mewiki-ai-usage-panel > header > span { color: var(--mewiki-ui-muted); text-align: right; }
-.mewiki-ai-usage-panel .mewiki-ai-usage-list { max-height: min(calc(var(--ai-usage-row-height) * 5), var(--ai-usage-max-height, 300px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin: 0; padding: 0; list-style: none; }
+.mewiki-ai-usage-panel .mewiki-ai-usage-list { max-height: min(calc(var(--ai-usage-row-height) * 5), var(--ai-usage-max-height, 300px)); overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 0; list-style: none; }
 .mewiki-ai-usage-list > li { height: var(--ai-usage-row-height); border-bottom: 1px solid var(--mewiki-ui-border); }
 .mewiki-ai-usage-list > li:last-child { border-bottom: 0; }
 .mewiki-ai-usage-task { display: grid; min-width: 0; gap: 4px; }

@@ -2537,6 +2537,7 @@ export default function ResearchNotebook({
                             aria-label={t("研究笔记编辑器")}
                             data-reading-pane-id="primary"
                             data-reading-note-id={note.id}
+                            data-note-library={getNoteLibrary(note)}
                             data-reading-active={
                               activeReadingPane?.id === "primary"
                             }

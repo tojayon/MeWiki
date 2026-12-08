@@ -734,6 +734,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
       const current = sessionRef.current;
       let nextState;
       let nextSession: AiSession;
+      let createdNoteId: string | undefined;
       if (undo) {
         const change = current.changes.find(item => item.proposalId === proposal.id);
         if (!change || !latestChange(current.changes, change)) throw new Error('请先撤回此目标的最后一项修改。');
@@ -748,7 +749,8 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
         if (appliedIds.length > 40) throw new Error('本会话建议已达到上限，请新建会话后继续。');
         if (pending.some(item => !current.proposals.includes(item))) throw new Error('AI 建议目标无效。');
         const result = applyAiProposalGroup(snapshot.notebook, pending, libraryId, current.changes);
-        nextState = result.state;
+        createdNoteId = pending.find(item => item.kind === 'create')?.targetId;
+        nextState = createdNoteId ? openLibraryNote(result.state, createdNoteId) : result.state;
         nextSession = { ...current, changes: [...current.changes, ...result.changes], appliedIds,
           mergedIds: [...(current.mergedIds ?? []), ...result.mergedIds] };
       }
@@ -764,7 +766,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
         return;
       }
       publish(nextSession, 'none'); controller.setState(nextState);
-      if (keepReview || undo && previewSelection) continueReview(nextSession, proposal);
+      if (!createdNoteId && (keepReview || undo && previewSelection)) continueReview(nextSession, proposal);
       else if (!undo) closeReview();
       await controller.flush();
       const saved = controller.getSnapshot();

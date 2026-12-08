@@ -882,8 +882,6 @@
 :is(.research-notebook-mode-tabs, .research-outline-tabs):not(.research-sidebar-ribbon) {
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: var(--mewiki-ui-scrollbar) transparent;
 }
 :is(.research-notebook-mode-tabs, .research-outline-tabs, .research-sidebar-ribbon) > button[role=tab] {
   display: inline-flex;

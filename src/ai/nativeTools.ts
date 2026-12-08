@@ -299,7 +299,7 @@ export const nativeAiTools: AiExecutableTool[] = [
     ctx.readBlockIds.add(blockKey(note.id, block.id)); ctx.sourceIds.add(note.id);
     return result;
   } },
-  { name: 'read_dictionary_entry', description: '读取完整符号或术语字段及稳定 ID。修改/删除已有词条前必须调用；搜索片段不能代替完整读取。', parameters: aiObject({ kind: { type: 'string', enum: ['symbol', 'term'] }, entryId: aiString }, ['kind', 'entryId']), execute: (ctx, args) => {
+  { name: 'read_dictionary_entry', description: '读取完整符号或术语字段及稳定 ID。符号的 entry.resolved.markdown 和术语的 entry.referenceMarkdown 可直接插入正文或公式解释说明。修改/删除已有词条前必须调用；搜索片段不能代替完整读取。', parameters: aiObject({ kind: { type: 'string', enum: ['symbol', 'term'] }, entryId: aiString }, ['kind', 'entryId']), execute: (ctx, args) => {
     if (args.kind !== 'symbol' && args.kind !== 'term') fail('词条类型无效。');
     const entryId = id(args.entryId);
     const symbol = args.kind === 'symbol' ? ctx.state.symbols.find(item => item.id === entryId) : undefined;

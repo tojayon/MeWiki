@@ -9,13 +9,14 @@ test('approves native insertions submitted in two conversations from the same re
   const settings = process.env.MEWIKI_RESEARCH_SETTINGS;
   test.skip(!settings || !!process.env.MEWIKI_BASE_URL, 'Run with isolated MEWIKI_RESEARCH_SETTINGS and local preview');
   const notebook = createNotebookFixture(), noteId = 'fixture-definition';
+  notebook.terms = [...(notebook.terms ?? []), { id: 'mcp-term', name: '校验信号', meaning: '用于验证公式说明。', aliases: [] }];
   notebook.activeNoteId = noteId;
   notebook.view = 'notes';
   const headers = { 'X-WebBench-Request': 'research-library' };
   const registered = await request.post('/api/research-library/catalog', { headers, data: {
     name: '外部审阅验收', directory: info.outputPath('library'), mode: 'create', notebook,
   } });
-  expect(registered.ok()).toBeTruthy();
+  expect(registered.ok(), await registered.text()).toBeTruthy();
   const { id } = await registered.json();
   const client = new Client({ name: 'edge-fixture', version: '1' });
   try {
@@ -30,16 +31,26 @@ test('approves native insertions submitted in two conversations from the same re
     expect((await call('read_block', { noteId, blockId: beforeBlockId })).isError).toBeFalsy();
     expect((await call('get_edit_schema', { action: 'block-insert', blockType: 'markdown' })).isError).toBeFalsy();
     const table = { type: 'markdown', kind: 'table', text: '| 参数 | 数值 |\n| --- | --- |\n| 测试参数 | 20 |' };
-    const submit = async (block: typeof table) => {
-      const { type: blockType, ...fields } = block;
+    const submit = async (blockType: string, fields: Record<string, unknown>) => {
       expect((await call('propose_edit', { action: 'block-insert', noteId, beforeBlockId, blockType, fields })).isError).toBeFalsy();
       const receipt = await call('submit_review');
       expect(receipt.isError).toBeFalsy();
       const location = JSON.parse((receipt.content as { text: string }[])[0].text).location as string;
       return location.split(' → ').at(-1)!;
     };
-    const secondTable = { ...table, text: table.text.replace('20', '35') };
-    const first = await submit(table), second = await submit(secondTable);
+    const read = async (name: string, args: Record<string, unknown>) => {
+      const result = await call(name, args);
+      expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
+      return JSON.parse((result.content as { text: string }[])[0].text);
+    };
+    const { entry: symbol } = await read('read_dictionary_entry', { kind: 'symbol', entryId: 'example-matrix' });
+    const { entry: term } = await read('read_dictionary_entry', { kind: 'term', entryId: 'mcp-term' });
+    const { referenceMarkdown } = await read('read_note', { noteId: 'fixture-conditions' });
+    const conditions = `**解释说明**\n\n用 ${symbol.resolved.markdown} 校验 ${term.referenceMarkdown}，详见 ${referenceMarkdown}。`;
+    const { type: tableType, ...tableFields } = table;
+    const formulaFields = { tex: 'x=1', conditions, showExplanation: true };
+    const formula = { type: 'formula', ...formulaFields };
+    const first = await submit(tableType, tableFields), second = await submit(formula.type, formulaFields);
     const saved = async () => (await (await request.get('/api/research-library?library=' + id)).json())
       .file.notebook.notes.find((note: { id: string }) => note.id === noteId).blocks;
     expect(await saved()).not.toContainEqual(expect.objectContaining(table));
@@ -58,11 +69,16 @@ test('approves native insertions submitted in two conversations from the same re
     };
     await approve(first);
     await expect.poll(saved).toContainEqual(expect.objectContaining(table));
-    expect(await saved()).not.toContainEqual(expect.objectContaining(secondTable));
+    expect(await saved()).not.toContainEqual(expect.objectContaining(formula));
     await approve(second);
     await expect.poll(saved).toEqual([
-      expect.objectContaining(table), expect.objectContaining(secondTable), expect.objectContaining({ id: beforeBlockId }),
+      expect.objectContaining(table), expect.objectContaining(formula), expect.objectContaining({ id: beforeBlockId }),
     ]);
+    const explanation = page.locator('.research-formula-explanation');
+    await expect(explanation.locator('strong')).toHaveText('解释说明');
+    await expect(explanation.locator('.research-dictionary-symbol-reference .katex')).toBeVisible();
+    await expect(explanation.getByRole('button', { name: '术语：校验信号' })).toBeVisible();
+    await expect(explanation.getByRole('link', { name: '适用条件' })).toHaveAttribute('href', '#research-note/fixture-conditions');
   } finally {
     await client.close();
   }

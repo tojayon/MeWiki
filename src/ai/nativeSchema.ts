@@ -50,7 +50,17 @@ export const aiBlockFields = {
   heading: { text: aiString, level: { type: 'integer', minimum: 1, maximum: 6 }, section },
   markdown: { text: aiString, kind: enumeration(researchMarkdownKinds), section },
   list: { items: array(aiString), section },
-  formula: { tex: aiString, caption: aiString, conditions: { ...aiString, description: '公式的解释说明，可含 Markdown。' }, showExplanation: { ...boolean, description: '是否在正文公式下方显示解释说明。' }, parts: array(formulaPart), outputs: array(aiObject({ id: short, entryId: short, bindings }, ['entryId', 'bindings'])), layout: enumeration(['centered', 'aligned']), section },
+  formula: {
+    tex: aiString, caption: aiString,
+    conditions: {
+      ...aiString,
+      description: '公式的解释说明，使用与笔记正文相同的 Markdown，支持段落、加粗、列表及 $...$ 行内公式。' +
+        '在正文中插入稳定引用时，符号用 read_dictionary_entry 返回的 entry.resolved.markdown，术语用该工具返回的 entry.referenceMarkdown，笔记用 read_note 返回的 referenceMarkdown。' +
+        '把这些 Markdown 链接直接写入 conditions。需要在公式下方显示时，设置 showExplanation: true。',
+    },
+    showExplanation: { ...boolean, description: '设为 true 时，非空的 conditions 会以笔记正文样式显示在公式下方。' },
+    parts: array(formulaPart), outputs: array(aiObject({ id: short, entryId: short, bindings }, ['entryId', 'bindings'])), layout: enumeration(['centered', 'aligned']), section,
+  },
   callout: { title: short, text: aiString, appearance: aiObject({
     ...colors(['labelBackground', 'labelColor', 'borderColor']), borderStyle: frameAppearance.borderStyle, borderWidth: frameAppearance.borderWidth,
   }), section },

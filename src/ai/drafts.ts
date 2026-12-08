@@ -117,14 +117,15 @@ export function createAiDraft(context: AiToolContext, call: { name: string; argu
       return { ...createNativeProposal(context.state, context.libraryId, args), id };
     }
     if (call.name === 'propose_note') {
-      if (Object.keys(values).some(key => !['operation', 'noteId', 'blockId', 'title', 'content'].includes(key)) || !closed.has('operation')) return null;
+      if (Object.keys(values).some(key => !['operation', 'noteId', 'blockId', 'title', 'content', 'library'].includes(key)) ||
+        !closed.has('operation') || ('library' in values && !closed.has('library'))) return null;
       if (values.operation === 'create') { if (!closed.has('title')) return null; }
       else {
         if (!closed.has('noteId') || !context.noteIds.has(values.noteId) || !context.readNoteIds.has(values.noteId)) return null;
         if (['replace-text', 'delete-text'].includes(values.operation) && !closed.has('blockId')) return null;
       }
       const proposal = createNoteProposal(context.state, context.libraryId, {
-        operation: values.operation, noteId: values.noteId, blockId: values.blockId, title: values.title, content: values.content,
+        operation: values.operation, noteId: values.noteId, blockId: values.blockId, title: values.title, content: values.content, library: values.library,
       });
       return { ...proposal, id, ...(proposal.kind === 'create' ? { targetId: `${id}:note` } : {}) };
     }

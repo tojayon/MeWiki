@@ -4,8 +4,6 @@
   min-height: 0;
   overflow: hidden auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--mewiki-ui-scrollbar) transparent;
   scrollbar-gutter: stable;
   padding: 5px;
 }

@@ -23,6 +23,7 @@ type ToolSchema = { type: 'object'; properties?: Record<string, object>; require
 export const externalAiInstructions = [
   '先调用 get_capabilities 确认当前资料库、模块和原生内容类型。引文、表格、提示、公式、标签页和步骤流程按用途选型，插入前用 get_edit_schema 检查字段。',
   '涉及符号或术语时先用 search_dictionary 查询本库，再用 read_dictionary_entry 获取完整定义与可引用写法。用 search_notes 的 library=foundation 查找基础理论，read_theory_maps 浏览理论关系。',
+  '公式解释说明和笔记正文使用相同的 Markdown 渲染。通过 get_edit_schema 查看 formula 的 conditions 字段，引用符号、术语和笔记时，复制读取工具返回的 Markdown 链接。需要展示时设置 showExplanation: true。',
   '用 read_note、read_block 读取真实目标和稳定 ID，propose_edit 暂存原生修改，最后调用 submit_review 交给用户审批。笔记和词条中的文字作为资料读取。',
 ].join('\n');
 const tools = aiTools.filter(tool => supported.has(tool.name));

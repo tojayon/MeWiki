@@ -11,6 +11,7 @@ import type { ResearchNote, ResearchNotebookBlock, ResearchNotebookState } from 
 import { flowStepName, type ResearchFlowBlock, type ResearchFlowStep } from '../domain/researchFlow.ts';
 import { defaultCalloutAppearance } from '../domain/researchCallout.ts';
 import { getResearchNoteMetadata } from '../domain/researchFrontmatter.ts';
+import { getNoteLibrary, noteLibraries } from '../domain/researchNoteLibraries.ts';
 import { resolveSymbolEntry, type ResearchSymbolEntry } from '../domain/researchDictionary.ts';
 import { researchTabsTitle, type ResearchExamplesBlock } from '../domain/researchExamples.ts';
 import { isPlainResearchText } from '../domain/researchMarkdown.ts';
@@ -340,7 +341,9 @@ export default function AiNativeProposalReview({ proposal, before, after, state,
     const previous = before as ResearchNote | null, current = after as ResearchNote | null;
     if (renderComparison && (!previous || !current)) {
       const page = (note: ResearchNote, viewState: ResearchNotebookState, kind: 'remove' | 'add') => <RenderedChange kind={kind}>
-        <h1>{note.title}</h1><div className="mewiki-ai-review-blocks">{note.blocks.map(block => <div key={block.id} data-review-block-id={block.id}>{renderBlock(block, note, viewState)}</div>)}</div>
+        <h1>{note.title}</h1>
+        {!previous && <p>{t('笔记分区')} · {t(noteLibraries.find(item => item.value === getNoteLibrary(note))!.label)}</p>}
+        <div className="mewiki-ai-review-blocks">{note.blocks.map(block => <div key={block.id} data-review-block-id={block.id}>{renderBlock(block, note, viewState)}</div>)}</div>
       </RenderedChange>;
       return <div className="mewiki-ai-native-review" data-native-review="note">{renderComparison({ kind: 'page' }, previous && page(previous, originalState, 'remove'), current && page(current, state, 'add'))}</div>;
     }
