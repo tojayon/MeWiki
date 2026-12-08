@@ -13,6 +13,7 @@ it('submits proposals over MCP without changing the notebook or replacing active
   const settingsFile = path.join(root, 'settings.json');
   const store = new ResearchLibraryStore({ settingsFile });
   const notebook = createNotebookFixture();
+  notebook.terms = [...(notebook.terms ?? []), { id: 'mcp-term', name: '校验信号', meaning: '用于验证工具链。', aliases: ['验证信号'] }];
   const profile = await store.registerLibrary({ name: 'MCP fixture', directory: path.join(root, 'notes'), mode: 'create', notebook });
   const libraryId = profile.id;
   const active = await store.aiConversations(libraryId, 'open', {}) as { session: { conversationId: string } };
@@ -26,6 +27,44 @@ it('submits proposals over MCP without changing the notebook or replacing active
     expect((await client.listTools()).tools.map(tool => tool.name)).toContain('submit_review');
     const noteId = 'fixture-definition', blockId = noteId + ':text';
     const call = (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args });
+    const read = async (name: string, args?: Record<string, unknown>) => {
+      const result = await call(name, args);
+      expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
+      return JSON.parse((result.content as { text: string }[])[0].text);
+    };
+    const capabilities = await read('get_capabilities');
+    expect(capabilities.library).toEqual({ id: libraryId, name: 'MCP fixture' });
+    expect(capabilities.contentTypes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'flow', actions: expect.arrayContaining(['flow-step-update']) }),
+      expect.objectContaining({ type: 'markdown', kinds: expect.arrayContaining([expect.objectContaining({ kind: 'table' })]) }),
+      expect.objectContaining({ type: 'external', actions: ['block-update'] }),
+    ]));
+    expect(capabilities.modules.map((module: { id: string }) => module.id)).toEqual(expect.arrayContaining(['symbols', 'terms', 'foundations', 'maps']));
+    expect((await read('list_notes', { library: 'foundation' })).items).toEqual([
+      expect.objectContaining({ id: 'mewiki-example-foundation', library: 'foundation' }),
+    ]);
+    expect((await read('search_notes', { query: '线性关系', library: 'foundation' })).items).toEqual([
+      expect.objectContaining({ id: 'mewiki-example-foundation', library: 'foundation' }),
+    ]);
+    const maps = await read('read_theory_maps');
+    const global = maps.maps.find((map: { kind: string }) => map.kind === 'global');
+    expect((await read('read_theory_maps', { mapId: global.id })).noteIds).toContain('mewiki-example-foundation');
+    const termResult = await read('search_dictionary', { kind: 'term', query: '验证信号' });
+    expect(termResult.terms[0].id).toBe('mcp-term');
+    expect((await read('read_dictionary_entry', { kind: 'term', entryId: termResult.terms[0].id })).entry).toMatchObject({
+      meaning: '用于验证工具链。', referenceMarkdown: expect.stringContaining('mewiki-term:mcp-term'),
+    });
+    expect((await call('get_edit_schema', { action: 'term-save' })).isError).toBe(true);
+    const symbolId = 'example-matrix';
+    const symbolResult = await read('search_dictionary', { kind: 'symbol', query: '线性映射矩阵' });
+    expect(symbolResult.symbols[0].id).toBe(symbolId);
+    await read('read_note', { noteId });
+    const formula = { action: 'block-insert', noteId, blockType: 'formula',
+      fields: { tex: '\\boldsymbol{K}', parts: [{ type: 'symbol', entryId: symbolId, bindings: {} }] } };
+    expect((await call('propose_edit', formula)).isError).toBe(true);
+    expect((await read('read_dictionary_entry', { kind: 'symbol', entryId: symbolId })).entry.resolved.tex).toBeTruthy();
+    expect((await read('get_edit_schema', { action: 'block-insert', blockType: 'formula' })).parameters.properties.fields.properties.parts).toBeDefined();
+    await read('propose_edit', formula);
     const edit = { action: 'block-update', noteId, blockId, fields: { text: '待审文字' } };
     expect((await call('propose_edit', edit)).isError).toBe(true);
     expect((await call('read_block', { noteId, blockId })).isError).toBeFalsy();
@@ -40,7 +79,9 @@ it('submits proposals over MCP without changing the notebook or replacing active
       target: history[0].conversationId }) as { session: import('../src/ai/session.ts').AiSession };
     const saved = (await store.read(libraryId)).file!.notebook;
     expect(saved.notes.find(note => note.id === noteId)!.blocks).not.toContainEqual(expect.objectContaining({ text: '待审文字' }));
-    expect(applyAiProposal(saved, queued.session.proposals[0], libraryId).state.notes.find(note => note.id === noteId)!.blocks)
+    const proposedFormula = applyAiProposal(saved, queued.session.proposals[0], libraryId).state.notes.find(note => note.id === noteId)!.blocks.at(-1);
+    expect(proposedFormula).toMatchObject({ type: 'formula', parts: [{ type: 'symbol', entryId: symbolId }] });
+    expect(applyAiProposal(saved, queued.session.proposals[1], libraryId).state.notes.find(note => note.id === noteId)!.blocks)
       .toContainEqual(expect.objectContaining({ text: '待审文字' }));
   } finally {
     await client.close();

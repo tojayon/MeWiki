@@ -13,7 +13,7 @@ export const documentTableHeaderCss = `
 .research-dataset-table-scroll { --mewiki-table-border: var(--mewiki-reading-table-border, ${documentTableTheme.border}); }
 .research-markdown th, .research-dataset-table-scroll thead th, table.document-table thead th { background: var(--mewiki-reading-table-header, ${documentTableTheme.header}); color: var(--mewiki-reading-table-ink, ${documentTableTheme.text}); border-color: var(--mewiki-reading-table-border, ${documentTableTheme.border}); font-weight: 700; --mewiki-document-accent: var(--mewiki-reading-table-link, ${documentTableTheme.link}); --research-tabs-link: var(--mewiki-reading-table-link, ${documentTableTheme.link}); }
 .research-markdown th :is(strong, b), table.document-table thead th :is(strong, b) { color: inherit; }
-.research-markdown th a:is(:hover, :focus-visible) { color: var(--mewiki-reading-table-link, ${documentTableTheme.link}); }
+.research-markdown th :is(a, .research-note-link, .research-file-link):is(:hover, :focus-visible) { color: var(--mewiki-reading-table-link, ${documentTableTheme.link}); }
 table.document-table thead th .document-link { color: ${documentTableTheme.link}; }
 `;
 
@@ -46,7 +46,10 @@ export const documentContentCss = `
 .research-markdown :is(strong, b) { color: var(--mewiki-reading-ink, #172033); font-weight: 750; }
 .research-markdown em { font-style: italic; }
 .research-markdown del { color: var(--mewiki-reading-secondary, #607088); text-decoration-thickness: 1px; }
-.research-markdown :is(a, .document-link) { color: var(--mewiki-document-accent, var(--mewiki-reading-link, ${documentTheme.accentColor})); text-decoration: underline; text-underline-offset: ${unit(3)}; }
+.research-markdown :is(a, .document-link, .research-note-link, .research-file-link) { color: var(--mewiki-document-accent, var(--mewiki-reading-link, ${documentTheme.accentColor})); }
+.research-markdown :is(.research-note-link, .research-file-link) { font-weight: 700; }
+.research-markdown :is(.research-note-link, .research-file-link) :is(strong, b) { color: inherit; font-weight: inherit; }
+.research-markdown :is(a, .document-link, .research-file-link):where(:not(.research-note-link)) { text-decoration: underline; text-underline-offset: ${unit(3)}; }
 .research-markdown blockquote { margin: ${unit(8)} 0; border-left: ${unit(3)} solid var(--mewiki-reading-border, #9aaec8); padding: ${unit(3)} ${unit(12)}; background: var(--mewiki-reading-raised, #f8fafc); color: var(--mewiki-reading-secondary, #45566e); --mewiki-document-accent: var(--mewiki-reading-link, ${documentTheme.accentColor}); }
 .research-markdown blockquote > :first-child { margin-top: 0; }
 .research-markdown blockquote > :last-child { margin-bottom: 0; }

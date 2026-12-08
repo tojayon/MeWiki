@@ -6,6 +6,17 @@ const note = (id: string, blocks: ResearchNotebookBlock[], title = id): Research
 const state = (...notes: ResearchNote[]): ResearchNotebookState => ({ version: 8, open: true, view: 'notes', activeNoteId: notes[0].id, activeSymbolId: '', symbols: [], notes });
 const options = () => ({ resolveImage: vi.fn(async () => 'data:image/png;base64,AA=='), renderVisual: vi.fn(async () => 'data:image/png;base64,AQ==') });
 describe('publication snapshots', () => {
+  it('exports a formula explanation only when it is displayed in the note', async () => {
+    const input = state(note('n', [
+      { id: 'hidden', type: 'formula', tex: 'x = 1', conditions: '仅保存在设置中。' },
+      { id: 'shown', type: 'formula', tex: 'y = 2', conditions: '**变量说明**：$y$ 为实数。', showExplanation: true },
+    ]));
+    const output = await buildPublicationDocument(input, 'n', ['hidden', 'shown'], options());
+    expect(output.text).not.toContain('仅保存在设置中');
+    expect(output.blocks.map(block => [block.kind, block.content])).toEqual([
+      ['formula', 'x = 1'], ['formula', 'y = 2'], ['markdown', '**变量说明**：$y$ 为实数。'],
+    ]);
+  });
   it('exports only the chosen content and never copies private external data', async () => {
     const input = state(note('n', [{ id: 'a', type: 'paragraph', text: '公开正文' }, { id: 'x', type: 'external', provider: 'private', contentType: 'trace', schemaVersion: 1, title: '卡片', summary: '摘要', note: '备注', data: { secret: 'TOKEN' } }, { id: 'b', type: 'paragraph', text: '未选择' }]));
     const snapshot = await buildPublicationDocument(input, 'n', ['a', 'x'], options());

@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createNotebookFixture } from "../src/domain/testUtils/notebook.ts";
 import { createResearchNote } from "../src/domain/researchNotebook.ts";
 import { createSymbolEntry } from "../src/domain/researchDictionary.ts";
+import assets from '../docs/wiki/assets/manifest.json' with { type: 'json' };
 
 const text = "**数据采样与发送（A）**：传感节点 $v_T$ 中的传感器 $S$ 按固定周期 $T_s$ 对对象 $P$ 进行测量，获得样本生成时刻 $s_g$ 的采样状态 $x(s_g)$，并将其与原始时间戳 $s_g$、环境标识 $p_g$ 等元数据封装为状态数据包。经阶段 A 发送至中继节点，随后选择满足 $U_k \\subseteq Q_k$ 和 $|U_k| \\leq c_k$ 的数据包。";
 
@@ -15,6 +16,10 @@ async function openNote(page: Page, documentSize: number) {
     { id: "spacing-ordered", type: "markdown", kind: "orderedList", text: `1. ${text}\n2. **计算与转发（B）**：接收 $r_g$ 后，以 $u_h$ 表示输出，按 $h$ 次序记录。` },
     { id: "spacing-reference-paragraph", type: "paragraph", text: references },
     { id: "spacing-reference-ordered", type: "markdown", kind: "orderedList", text: `1. ${references}\n2. **计算与转发（B）**：保持其他文字排版。` },
+    { id: 'spacing-files', type: 'paragraph', text: `核对附件 [**第 2 页的完整试验报告**](webbench-asset:${assets['showcase-document.pdf'].id}#page=2) 和 [历史报告附件](webbench-asset:${'a'.repeat(64)}) 后继续记录。` },
+    { id: 'spacing-note-links', type: 'paragraph', text: '参见 [来源](#research-note/spacing-target) 的 [流程步骤](#research-note/spacing-target?atom=heading&block=spacing-heading)，再填写结论。' },
+  ] }, { ...createResearchNote('试验记录与分析'), id: 'spacing-target', blocks: [
+    { id: 'spacing-heading', type: 'heading', level: 2, text: '原始记录与分析方法' },
   ] }];
   state.activeNoteId = "spacing-note"; state.open = true; state.view = "notes";
   await page.addInitScript(({ state, documentSize }) => {
@@ -30,6 +35,62 @@ async function openNote(page: Page, documentSize: number) {
   await page.goto("/");
   await page.evaluate(() => document.fonts.ready);
 }
+
+async function referenceAppearance(block: Locator, selector: string) {
+  return block.locator(selector).evaluateAll(links => links.map(link => {
+    const { color, fontFamily, fontSize, fontWeight, textDecorationLine } = getComputedStyle(link);
+    const origin = link.closest('.research-editable-text')!.getBoundingClientRect();
+    const bounds = (element: Element) => [...element.getClientRects()].map(rect => [rect.x - origin.x, rect.y - origin.y, rect.width, rect.height]);
+    return { color, fontFamily, fontSize, fontWeight, textDecorationLine, bounds: bounds(link), icons: [...link.querySelectorAll('svg')].map(icon => ({ bounds: bounds(icon), color: getComputedStyle(icon).color, path: icon.querySelector('path')?.getAttribute('d') })) };
+  }));
+}
+
+for (const [width, documentSize] of [[1440, 15], [390, 20]]) test(`keeps file and note links unchanged when a line enters editing at ${width}px`, async ({ page }, info) => {
+  await page.setViewportSize({ width, height: 960 });
+  await openNote(page, documentSize);
+  for (const id of ['spacing-files', 'spacing-note-links']) {
+    const block = page.locator(`[data-block-id="${id}"] .research-editable-text`);
+    await block.scrollIntoViewIfNeeded();
+    if (id === 'spacing-files') await expect(block.getByTitle('阅读 PDF 第 2 页', { exact: true })).toBeVisible();
+    const rowBounds = await block.boundingBox();
+    const before = await geometry(block);
+    const staticLinks = await referenceAppearance(block, '[data-reference-href]');
+    const accent = await block.evaluate(element => getComputedStyle(element).getPropertyValue('--mewiki-ui-accent').trim());
+    const expectedColor = await page.evaluate(value => {
+      const probe = document.createElement('span'); probe.style.color = value; document.body.append(probe);
+      const color = getComputedStyle(probe).color; probe.remove(); return color;
+    }, accent);
+    for (const link of await block.locator('[data-reference-href]').all()) {
+      await expect(link).toHaveCSS('font-weight', '700');
+      await expect(link).toHaveCSS('color', expectedColor);
+      await link.hover();
+      await expect(link).toHaveCSS('color', expectedColor);
+      await expect(link).toHaveCSS('font-weight', '700');
+    }
+    await block.click({ position: { x: 5, y: 9 } });
+    const editor = block.locator('[contenteditable="true"]');
+    await expect(editor).toBeFocused();
+    const liveLinks = await referenceAppearance(block, '[data-reference-kind]');
+    await info.attach(`${id}-links.json`, { body: JSON.stringify({ staticLinks, liveLinks }, null, 2), contentType: 'application/json' });
+    expect(await block.boundingBox()).toEqual(rowBounds);
+    expect(await geometry(block)).toEqual(before);
+    expect(liveLinks).toEqual(staticLinks);
+    for (const link of await editor.locator('[data-reference-kind]').all()) {
+      await link.hover();
+      await expect(link).toHaveCSS('color', expectedColor);
+      await expect(link).toHaveCSS('font-weight', '700');
+      await link.focus();
+      await expect(link).toHaveCSS('color', expectedColor);
+      await expect(await geometry(block)).toEqual(before);
+    }
+    await editor.focus();
+    await editor.press('Escape');
+    await expect(editor).toHaveCount(0);
+    if (id === 'spacing-files') await expect(block.getByTitle('阅读 PDF 第 2 页', { exact: true })).toBeVisible();
+    expect(await block.boundingBox()).toEqual(rowBounds);
+    expect(await geometry(block)).toEqual(before);
+  }
+});
 
 async function geometry(block: Locator) {
   return block.evaluate(element => {

@@ -9,7 +9,7 @@ import { aiTextSelectionError, assertAiReferencedBlockEdit, assertAiSelectionEdi
 import { aiBlockReferenceAddress } from './references.ts';
 import { restoreAiMaterials, type AiMaterial } from './materials.ts';
 import { aiMaterialTools } from './materialTools.ts';
-import { aiSearchPageFields, listAiNotes, searchAiNotes } from './search.ts';
+import { aiNoteLibraryField, aiSearchPageFields, listAiNotes, searchAiNotes } from './search.ts';
 import { aiSymbolConventions, assertAiProposalSymbolNotation } from './symbolNotation.ts';
 import { aiProductModules, findAiProductModules, aiProductModuleUrl } from './productCatalog.ts';
 import { searchAiDictionary } from './dictionarySearch.ts';
@@ -60,8 +60,8 @@ type Tool = AiToolDefinition & { execute: (ctx: AiToolContext, args: Record<stri
 const registry: Tool[] = [
   { name: 'get_capabilities', description: '读取当前 MeWiki Agent 的工具版本、授权范围、产品模块标准称呼与可执行能力。', parameters: schema({}), execute: ctx => ({ version: AI_TOOLS_VERSION, noteCount: ctx.noteIds.size, modules: aiProductModules.map(item => ({ id: item.id, name: item.name, aliases: item.aliases })), tools: aiTools, writes: '仅提出建议，用户审阅并应用后才保存。' }) },
   { name: 'get_product_help', description: '按模块名称、别称或问题查找觅维产品帮助。返回标准称呼、功能入口和已接入的 Agent 操作；不会读取笔记或改变授权。用户点击 mewiki-module: 链接后打开入口。', parameters: schema({ query: string }), execute: (ctx, args) => budgetAiRead(ctx, { modules: findAiProductModules(typeof args.query === 'string' ? args.query : '').map(item => ({ ...item, url: aiProductModuleUrl(item.id) })) }) },
-  { name: 'list_notes', description: '分页列出授权笔记的 ID、标题和标签。query 筛选标题／标签；offset 默认 0，limit 默认／最多 50。返回 items、total、nextOffset；nextOffset 非 null 时可继续查询。', parameters: schema({ query: string, ...aiSearchPageFields(50) }), execute: listAiNotes },
-  { name: 'search_notes', description: '分页检索授权笔记，按标题、标签、正文相关性排序，空格分隔多个关键词。offset 默认 0，limit 默认／最多 20；返回 items、total、nextOffset 以及命中块 blockId、标签页 path 和片段。命中不授予修改权限，仍需 read_note／read_block。', parameters: schema({ query: string, ...aiSearchPageFields(20) }, ['query']), execute: searchAiNotes },
+  { name: 'list_notes', description: '分页列出授权笔记的 ID、标题、分类和标签。library 可限定 foundation（基础理论）或 research（研究记录）；query 筛选标题／标签。offset 默认 0，limit 默认／最多 50；沿 nextOffset 翻页。', parameters: schema({ query: string, library: aiNoteLibraryField, ...aiSearchPageFields(50) }), execute: listAiNotes },
+  { name: 'search_notes', description: '分页检索授权笔记，按标题、标签、正文相关性排序，空格分隔多个关键词。library 可限定 foundation（基础理论）或 research（研究记录）。limit 默认／最多 20；返回分类、nextOffset、命中块 blockId、标签页 path 与片段。修改前仍需 read_note／read_block。', parameters: schema({ query: string, library: aiNoteLibraryField, ...aiSearchPageFields(20) }, ['query']), execute: searchAiNotes },
   { name: 'read_note', description: '读取授权笔记的原文、属性、笔记关系和带标签页路径的内容块清单。原文用 offset、块清单用 blockOffset、大属性文档用 metadataOffset 分页；metadataJson 是 {metadata,theory} 的 JSON 片段。沿三个 next*Offset 读完才可原生修改属性或删除整篇。具体块另用 read_block。', parameters: schema({ noteId: string, offset: { type: 'integer', minimum: 0 }, blockOffset: { type: 'integer', minimum: 0 }, metadataOffset: { type: 'integer', minimum: 0 } }, ['noteId']), execute: (ctx, args) => {
     const note = allowedNote(ctx, args.noteId), markdown = noteMarkdown(ctx, note.id);
     const offset = typeof args.offset === 'number' && Number.isSafeInteger(args.offset) && args.offset >= 0 ? args.offset : 0;

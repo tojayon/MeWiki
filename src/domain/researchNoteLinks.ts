@@ -122,6 +122,7 @@ function blockText(block: ResearchNotebookBlock): string {
     case "paragraph": case "heading": case "markdown": case "callout": return block.text;
     case "list": return block.items.join("\n");
     case "flow": return block.steps.map(step => step.text).join("\n\n");
+    case "formula": return block.showExplanation ? block.conditions ?? "" : "";
     case "evidence": return block.note ?? "";
     case 'noteEmbed': return `引用笔记内容 · ${block.sourceTitle || '来源笔记'}`;
     default: return "";

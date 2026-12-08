@@ -145,7 +145,7 @@ export async function buildPublicationDocument(state: ResearchNotebookState, not
         case 'list': await prose(root, block.items.map(item => `- ${item}`).join('\n')); break;
         case 'formula':
           append(root, 'formula', renderedFormulaTex(block, state.symbols).tex, block.caption);
-          if (block.conditions) await prose(root, block.conditions);
+          if (block.showExplanation && block.conditions?.trim()) await prose(root, block.conditions);
           break;
         case 'callout': await prose(root, [`> **${literal(block.title)}**`, ...block.text.split(/\r?\n/).map(line => `> ${line}`)].join('\n')); break;
         case 'external': await prose(root, [literal(block.title), block.summary, block.note].filter(Boolean).join('\n\n')); break;

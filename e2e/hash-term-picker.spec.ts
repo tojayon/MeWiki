@@ -87,7 +87,26 @@ test('links to a whole note, a nested flow step and a specific tab with stable t
   await expectEditorSource(editor, `${text}${tabLink}，以及 [样本 · 结果](#research-note/hash-target?atom=table&block=pasted-table)`);
   await runNotebookAction(page.getByTestId('research-notebook'), '切换为只读模式');
   const body = page.locator('[data-block-id="hash-body"]');
-  await body.getByRole('link', { name: '核对结果', exact: true }).click();
+  const stepReference = body.getByRole('link', { name: '核对结果', exact: true });
+  for (const name of ['核对结果', '均方误差笔记']) {
+    const link = body.getByRole('link', { name, exact: true });
+    await expect(link).toHaveCSS('text-decoration-line', 'none');
+    await link.hover();
+    await expect(link).toHaveCSS('text-decoration-line', 'none');
+    const centers = await link.evaluate(element => {
+      const center = (rect: DOMRect) => rect.top + rect.height / 2;
+      const textCenter = (node: Node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return center(range.getClientRects()[0]);
+      };
+      return [center(element.querySelector('svg')!.getBoundingClientRect()), textCenter(element.lastChild!), textCenter(element.previousSibling!)];
+    });
+    expect(Math.abs(centers[0] - centers[1])).toBeLessThanOrEqual(1.5);
+    expect(Math.abs(centers[1] - centers[2])).toBeLessThanOrEqual(1);
+  }
+  await body.screenshot({ path: info.outputPath('reading-note-references.png') });
+  await stepReference.click();
   const pane = page.locator('.research-reading-pane[data-reading-note-id="hash-target"]');
   await expect(pane.getByRole('tab', { name: '第二组', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(pane.locator('[data-flow-step="verify"]')).toBeFocused();

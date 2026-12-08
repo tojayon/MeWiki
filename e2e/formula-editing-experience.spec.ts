@@ -2,7 +2,7 @@ import { createNotebookFixture as createResearchNotebook } from "../src/domain/t
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createResearchNote, type ResearchNotebookBlock } from "../src/domain/researchNotebook.ts";
 import { type FormulaPart } from "../src/domain/researchDictionary.ts";
-import { enableNotebookEditing } from "./helpers/researchNotebook.ts";
+import { enableNotebookEditing, runNotebookAction } from "./helpers/researchNotebook.ts";
 import { confirmDeletion } from "./helpers/deleteConfirmation.ts";
 import { FORMULA_OPERATOR_USAGE_STORAGE_KEY } from "../src/state/formulaOperatorUsage.ts";
 
@@ -10,16 +10,17 @@ const symbol = (entryId: string, x2 = "", x3 = ""): FormulaPart => ({ type: "sym
 const op = (operator: Extract<FormulaPart, { type: "operator" }>["operator"]): FormulaPart => ({ type: "operator", operator });
 const source = { noteId: "formula-input-note", formulaId: "definition", outputId: "state-output" };
 
-async function openInputNote(page: Page, tags: Record<string, string[]> = {}) {
+async function openInputNote(page: Page, tags: Record<string, string[]> = {}, explanation?: string) {
   const state = createResearchNotebook();
   state.symbols = state.symbols.map(entry => tags[entry.id] ? { ...entry, tags: tags[entry.id] } : entry);
   const first = symbol("example-vector", "j", "(t)");
   const blocks: ResearchNotebookBlock[] = [
-    { id: "main", type: "formula", tex: "", caption: "可编辑公式", parts: [{ ...first, source } as FormulaPart, op("plus"), symbol("example-input", "k", "(s)")] },
+    { id: "main", type: "formula", tex: "", caption: "可编辑公式", conditions: explanation, parts: [{ ...first, source } as FormulaPart, op("plus"), symbol("example-input", "k", "(s)")] },
     { id: "target", type: "formula", tex: "", caption: "粘贴目标", parts: [symbol("example-index")] },
     { id: "fraction", type: "formula", tex: "", caption: "完整结构", parts: [symbol("example-index"), op("equals"), op("fractionStart"), symbol("example-count"), op("plus"), op("one"), op("fractionDivide"), symbol("example-step"), op("groupClose"), op("plus"), op("two")] },
     { id: "definition", type: "formula", tex: "", caption: "状态定义", parts: [symbol("example-vector", "j", "(t)")], outputs: [{ id: "state-output", entryId: "example-vector", bindings: { x1: "(p)", x2: "j", x3: "(t)" } }] },
   ];
+  if (explanation) blocks.push({ id: "prose", type: "paragraph", text: "用相同字号核对正文。" });
   const note = { ...createResearchNote("公式输入检查"), id: "formula-input-note", blocks, library: "research" as const };
   const other = { ...createResearchNote("跨笔记粘贴目标"), id: "formula-other-note", library: "research" as const, blocks: [{ id: "other-target", type: "formula", tex: "", parts: [symbol("example-count")] }] as ResearchNotebookBlock[] };
   const snapshot = { ...state, open: true, view: "notes" as const, activeNoteId: note.id, notes: [note, other] };
@@ -36,6 +37,51 @@ async function openInputNote(page: Page, tags: Record<string, string[]> = {}) {
 }
 
 const formula = (panel: Locator, id = "main") => panel.locator(`[data-formula-id="${id}"]`);
+
+test('shows the saved formula explanation below the formula in body typography when enabled', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('mewiki:library:default:font-sizes', JSON.stringify({ interface: 14, document: 20 })));
+  const legacyExplanation = '**旧说明**，其中 $x$ 为实数。';
+  const panel = await openInputNote(page, {}, legacyExplanation);
+  const block = formula(panel);
+  const settings = panel.getByRole('dialog', { name: '公式设置', exact: true });
+  const toggle = settings.getByRole('switch', { name: '在正文中显示说明', exact: true });
+  const openSettings = async () => {
+    await block.hover();
+    await block.getByRole('button', { name: '公式设置', exact: true }).click();
+  };
+  const save = () => settings.getByRole('button', { name: '保存设置', exact: true }).click();
+  const explanation = block.locator('.research-formula-explanation');
+  await expect(explanation).toHaveCount(0);
+  await openSettings();
+  await expect(settings.getByRole('textbox', { name: '解释说明', exact: true })).toHaveValue(legacyExplanation);
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await save();
+  await expect(explanation.locator('strong')).toHaveText('旧说明');
+  await expect(explanation.locator('.katex')).toBeVisible();
+  const preview = block.getByLabel('公式预览', { exact: true });
+  const bounds = (await preview.boundingBox())!;
+  expect((await explanation.boundingBox())!.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
+  const body = panel.locator('[data-block-id="prose"] .research-markdown > p');
+  const typography = (locator: Locator) => locator.evaluate(element => {
+    const { fontFamily, fontSize, lineHeight, fontWeight, color } = getComputedStyle(element);
+    return { fontFamily, fontSize, lineHeight, fontWeight, color };
+  });
+  await expect(body).toHaveCSS('font-size', '20px');
+  expect(await typography(explanation.locator('.research-markdown > p'))).toEqual(await typography(body));
+  await runNotebookAction(panel, '切换为只读模式');
+  await expect(explanation).toBeVisible();
+  await page.reload();
+  await expect(explanation).toBeVisible();
+  await openSettings();
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await save();
+  await expect(explanation).toHaveCount(0);
+  await openSettings();
+  await expect(settings.getByRole('textbox', { name: '解释说明', exact: true })).toHaveValue(legacyExplanation);
+});
+
 const surface = (block: Locator) => block.getByRole("textbox", { name: "公式光标编辑器", exact: true });
 async function edit(block: Locator) { await block.hover(); await block.getByRole("button", { name: "编辑公式", exact: true }).click(); }
 async function savedParts(page: Page, id = "main", noteId = "formula-input-note"): Promise<FormulaPart[]> {

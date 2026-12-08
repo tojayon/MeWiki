@@ -23,7 +23,7 @@ export default function ResearchStaticFlow({ block, renderText }: {
       {step.title.trim() ? text(name, { kind: "step", id: step.id, field: "title" }) : name}</>;
     const body = renderText?.(step.text, { kind: "step", id: step.id, field: "text" });
     return <section key={step.id}><ResearchCalloutFrame appearance={step.appearance ?? defaultCalloutAppearance} label={label}>
-      {body ?? <ResearchTextBlock value={step.text} kind="callout" markdownParagraphs label={t("步骤正文")} readOnly onChange={() => {}} />}
+      {body ?? <ResearchTextBlock value={step.text} kind="callout" label={t("步骤正文")} readOnly onChange={() => {}} />}
     </ResearchCalloutFrame></section>;
   };
   const appearance = block.appearance ?? defaultFlowAppearance;

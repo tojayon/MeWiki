@@ -1618,6 +1618,20 @@
   line-height: 1.6;
   resize: vertical;
 }
+.research-formula-settings-popover .research-formula-explanation-switch {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: var(--mewiki-ui-ink);
+  font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
+}
+.research-formula-settings-popover .research-formula-explanation-switch input {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--mewiki-ui-accent);
+}
 .research-formula-settings-hint {
   margin: 0;
   color: var(--mewiki-ui-muted);

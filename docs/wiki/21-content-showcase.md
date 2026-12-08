@@ -125,7 +125,7 @@ console.table(observations);
 
 ## 行间公式
 
-独立公式块可以显示说明和适用条件。下面的线性关系也会在后面的“内容同步引用”中原样呈现。
+独立公式块可以显示「解释说明」。下面的线性关系开启了「在正文中显示说明」，也会在后面的“内容同步引用”中原样呈现。
 
 ```mewiki-block
 {
@@ -134,7 +134,8 @@ console.table(observations);
   "tex": "y = 2x + 1",
   "parts": [{ "type": "latex", "tex": "y = 2x + 1" }],
   "caption": "线性关系演示",
-  "conditions": "仅用于展示排版，x 为实数。"
+  "conditions": "这里的 $x$ 是输入，$y$ 是输出。示例中 $x$ 为实数。",
+  "showExplanation": true
 }
 ```
 

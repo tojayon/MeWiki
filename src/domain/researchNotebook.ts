@@ -95,6 +95,7 @@ export interface ResearchFormulaBlock {
   tex: string;
   caption?: string;
   conditions?: string;
+  showExplanation?: boolean;
   outputs?: FormulaOutput[];
   parts?: FormulaPart[];
   layout?: FormulaLayout;
@@ -768,6 +769,7 @@ function validBlockContent(value: unknown): ResearchNotebookBlock | null {
       ...(typeof block.conditions === "string"
         ? { conditions: block.conditions }
         : {}),
+      ...(typeof block.showExplanation === "boolean" ? { showExplanation: block.showExplanation } : {}),
       ...(block.layout === "centered" || block.layout === "aligned"
         ? { layout: block.layout }
         : {}),
@@ -1040,14 +1042,15 @@ export function parseResearchMarkdown(
               if (block.type === 'list') return { ...block, items: block.items.map(remap) };
               if (block.type === 'flow') return { ...block, steps: block.steps.map(step => ({ ...step, text: remap(step.text) })) };
               if (block.type === 'noteEmbed' && block.sourceNoteId === originalNoteId) return { ...block, sourceNoteId: note.id };
-              if (block.type !== "formula" || !block.parts) return block;
-              const parts = block.parts.map((part): FormulaPart =>
+              if (block.type !== "formula") return block;
+              const conditions = block.conditions === undefined ? undefined : remap(block.conditions);
+              const parts = block.parts?.map((part): FormulaPart =>
                 part.type === "symbol" && part.source?.noteId === originalNoteId
                   ? { ...part, source: { ...part.source, noteId: note.id } }
                   : part,
               );
-              return parts.some((part, index) => part !== block.parts![index])
-                ? { ...block, parts }
+              return conditions !== block.conditions || parts?.some((part, index) => part !== block.parts![index])
+                ? { ...block, ...(conditions !== undefined ? { conditions } : {}), ...(parts ? { parts } : {}) }
                 : block;
             });
             return note;
@@ -1104,7 +1107,7 @@ export function serializeResearchMarkdown(
         : block.tex;
       const metadata: string[] = [];
       if (block.conditions?.trim())
-        metadata.push("适用条件：" + block.conditions);
+        metadata.push(block.showExplanation ? block.conditions : "解释说明：" + block.conditions);
       if (block.outputs?.length)
         metadata.push(
           "结果符号：" +
@@ -1168,7 +1171,8 @@ export function serializeResearchMarkdown(
   const metadata = serializeMetadataYaml(getResearchNoteMetadata(note));
   const readable = [`# ${note.title}`, ...sectionedBody].join("\n\n");
   const snapshot = readable.includes(`${researchNoteLinkUrl(note.id)}?atom=`) || flattenResearchBlocks(note.blocks).some(
-    (block) => block.type === "noteEmbed" || block.type === "external" || block.type === "examples" || block.type === "media" || block.type === "bookmark" || isResearchRichBlock(block),
+    (block) => block.type === "noteEmbed" || block.type === "external" || block.type === "examples" || block.type === "media" || block.type === "bookmark" || isResearchRichBlock(block)
+      || block.type === "formula" && (typeof block.showExplanation === "boolean" || !!block.conditions?.trim()),
   )
     ? `<!-- webbench-blocks: ${JSON.stringify({
         version: 1,

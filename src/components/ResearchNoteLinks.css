@@ -1,7 +1,10 @@
-a.research-note-link { display: inline-block; max-width: 100%; vertical-align: bottom; color: var(--research-tabs-link, var(--mewiki-ui-accent)); font-weight: 700; text-decoration: none; border-radius: 4px; cursor: pointer; }
-.research-note-link > svg { display: inline-block; width: 14px; height: 14px; margin-right: 3px; vertical-align: -2px; }
-a.research-note-link:hover { text-decoration: underline; text-underline-offset: 3px; }
-a.research-note-link[aria-disabled="true"] { color: var(--mewiki-ui-muted); text-decoration: line-through; cursor: default; }
+:is(.research-note-link, .research-file-link) { color: var(--research-tabs-link, var(--mewiki-ui-accent)); font-weight: 700; }
+.research-note-link { display: inline-flex; max-width: 100%; align-items: baseline; gap: 3px; text-decoration: none; border-radius: 4px; cursor: pointer; }
+.research-note-link > svg { flex: none; align-self: start; width: 14px; height: 14px; margin-block-start: max(0px, calc((1lh - 14px) / 2)); }
+.research-note-link > span { min-width: 0; overflow-wrap: anywhere; }
+.research-note-link:is([aria-disabled="true"], .is-missing) { color: var(--mewiki-ui-muted); }
+a.research-note-link[aria-disabled="true"] { cursor: default; }
+.research-note-link:is([aria-disabled="true"], .is-missing) > span { text-decoration: line-through; }
 .research-note-mention-picker { position: fixed; inset: auto; display: flex; flex-direction: column; box-sizing: border-box; width: min(390px, calc(100vw - 16px)); max-height: min(400px, calc(100dvh - 24px)); overflow: hidden; margin: 0; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 5px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); box-shadow: 0 6px 24px var(--mewiki-ui-shadow); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
 .research-note-mention-picker > header { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 5px 7px; font-weight: 700; }
 .research-note-mention-picker > header > button { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 0; border-radius: 4px; padding: 0; background: transparent; color: var(--mewiki-ui-secondary); cursor: pointer; }

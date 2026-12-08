@@ -50,7 +50,7 @@ export const aiBlockFields = {
   heading: { text: aiString, level: { type: 'integer', minimum: 1, maximum: 6 }, section },
   markdown: { text: aiString, kind: enumeration(researchMarkdownKinds), section },
   list: { items: array(aiString), section },
-  formula: { tex: aiString, caption: aiString, conditions: aiString, parts: array(formulaPart), outputs: array(aiObject({ id: short, entryId: short, bindings }, ['entryId', 'bindings'])), layout: enumeration(['centered', 'aligned']), section },
+  formula: { tex: aiString, caption: aiString, conditions: { ...aiString, description: '公式的解释说明，可含 Markdown。' }, showExplanation: { ...boolean, description: '是否在正文公式下方显示解释说明。' }, parts: array(formulaPart), outputs: array(aiObject({ id: short, entryId: short, bindings }, ['entryId', 'bindings'])), layout: enumeration(['centered', 'aligned']), section },
   callout: { title: short, text: aiString, appearance: aiObject({
     ...colors(['labelBackground', 'labelColor', 'borderColor']), borderStyle: frameAppearance.borderStyle, borderWidth: frameAppearance.borderWidth,
   }), section },

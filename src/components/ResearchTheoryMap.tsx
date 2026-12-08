@@ -508,7 +508,7 @@ function TheoryNodeDetail({
             )}
             {block.conditions && (
               <div className="theory-detail-conditions">
-                <strong>{t("公式适用条件")}</strong>
+                <strong>{t("解释说明")}</strong>
                 <ResearchMathText text={block.conditions} />
               </div>
             )}

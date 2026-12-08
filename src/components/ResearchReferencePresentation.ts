@@ -30,11 +30,16 @@ export function paintReference(element: HTMLElement, node: EditorNode, context: 
   element.dataset.mewikiReference = node.attrs.source;
   element.dataset.mewikiReferenceLabel = node.attrs.label;
   const dictionaryClass = !presentation.missing && ["term", "symbol"].includes(node.attrs.kind) ? ` research-dictionary-${node.attrs.kind}-reference` : "";
-  element.className = `research-reference-atom${dictionaryClass}${presentation.missing ? " is-missing" : ""}`;
+  const linkClass = node.attrs.kind === 'note' ? ' research-note-link' : node.attrs.kind === 'file' ? ' research-file-link' : '';
+  element.className = `research-reference-atom${dictionaryClass}${linkClass}${presentation.missing ? " is-missing" : ""}`;
   element.title = presentation.title;
   element.setAttribute("aria-label", dictionaryClass ? node.attrs.kind === "term" ? t`术语：${presentation.text}` : t`符号：${context?.symbols.find(entry => entry.id === dictionaryReferenceId(node.attrs.href))?.name ?? presentation.title}` : t`编辑引用：${presentation.tex ? presentation.title : presentation.text}`);
   element.replaceChildren();
-  if (node.attrs.kind === 'note' || node.attrs.kind === 'file') element.append(createNoteReferenceIcon(presentation.atomKind));
+  if (node.attrs.kind === 'file') {
+    element.textContent = presentation.text;
+    return;
+  }
+  if (node.attrs.kind === 'note') element.append(createNoteReferenceIcon(presentation.atomKind));
   const label = document.createElement("span");
   if (presentation.tex) label.innerHTML = katex.renderToString(presentation.tex, { throwOnError: false, strict: "ignore", trust: false });
   else label.textContent = presentation.text;

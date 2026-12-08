@@ -20,6 +20,8 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\MeWiki_0.1.0_x64-setup.exe'
 
 在 Windows x64 上运行 `MeWiki_…_x64-setup.exe`，安装后从开始菜单打开 **MeWiki**。运行环境随软件安装。窗口使用 Microsoft Edge WebView2，缺少 WebView2 时安装器会联网安装。社交图文导出还需要本机的 Microsoft Edge 浏览器。
 
+已有源码和 Windows 构建工具时，也可运行 `scripts/build-local.ps1` 生成安装包。使用 MeGit 时，在「本地构建」里选择 PowerShell 脚本，工作目录填 `.`，入口填 `scripts/build-local.ps1`。构建完成后，可从日志查看安装包位置。
+
 Windows 任务栏和开始菜单中的觅维应用图标是深蓝底的圆角矩形，内有亮青与白色 M。
 
 桌面版在 `http://127.0.0.1:5280` 提供本地服务。若源码版正在运行，先确认页面已保存，再关闭它并打开桌面版。使用 WebBench 等嵌入入口时保持桌面版运行。关闭最后一个觅维窗口会停止本地服务，关闭前请确认保存状态。

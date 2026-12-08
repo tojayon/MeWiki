@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createNotebookFixture } from '../domain/testUtils/notebook.ts';
+import { getResearchBlockContainer } from '../domain/researchBlockTree.ts';
 import { createNoteProposal, applyAiProposal, undoAiChange } from './proposals.ts';
 import { createNativeProposal } from './nativeProposals.ts';
 import { reviseAiProposal, rebaseAiReviewProposals, aiReviewLocation } from './reviewDecisions.ts';
@@ -18,15 +19,29 @@ describe('inline AI review decisions', () => {
     expect(final.state.notes.find(note => note.id === id)!.blocks[0]).toMatchObject({ text: '甲类设备负责记录，乙类设备负责归档。' });
   });
 
-  it('keeps separately approved insertions at a surviving anchor reviewable', () => {
+  it.each([false, true])('checks independently stored insertion batches against a surviving anchor (nested: %s)', nested => {
     const state = createNotebookFixture(), id = 'fixture-definition';
+    const note = state.notes.find(item => item.id === id)!;
+    const anchor = { id: 'anchor', type: 'paragraph' as const, text: '原位置' };
+    const sibling = { id: 'sibling', type: 'paragraph' as const, text: '原段落' };
+    const container = nested ? { exampleBlockId: 'tabs', tabId: 'a' } : undefined;
+    note.blocks = nested ? [{ id: 'tabs', type: 'examples', tabs: [{ id: 'a', title: '示例', blocks: [anchor, sibling] }] }] : [anchor, sibling];
     const insert = (text: string) => createNativeProposal(state, 'a', { action: 'block-insert', noteId: id,
-      beforeBlockId: `${id}:text`, blockType: 'paragraph', fields: { text } });
+      beforeBlockId: anchor.id, container, blockType: 'paragraph', fields: { text } });
     const first = insert('第一条'), second = insert('第二条');
     const accepted = applyAiProposalGroup(state, [first], 'a');
-    const [pending] = rebaseAiReviewProposals(state, accepted.state, [second], 'a');
-    const final = applyAiProposal(accepted.state, pending, 'a');
-    expect(final.state.notes.find(note => note.id === id)!.blocks.slice(0, 2).map(block => block.id)).toEqual([first.edit.generatedId, second.edit.generatedId]);
+    // A different conversation has only its own immutable proposal, without previous approval records.
+    const final = applyAiProposalGroup(accepted.state, [structuredClone(second)], 'a');
+    const current = final.state.notes.find(item => item.id === id)!.blocks;
+    expect(getResearchBlockContainer(current, container)?.map(block => block.id))
+      .toEqual([first.edit.generatedId, second.edit.generatedId, anchor.id, sibling.id]);
+    expect(undoAiChange(final.state, final.changes[0], 'a').notes).toEqual(accepted.state.notes);
+    const getSiblings = (snapshot: typeof state) => getResearchBlockContainer(snapshot.notes.find(item => item.id === id)!.blocks, container)!;
+    for (const change of [(blocks: typeof current) => blocks.splice(0, 1), (blocks: typeof current) => blocks.reverse()]) {
+      const changed = structuredClone(state);
+      change(getSiblings(changed));
+      expect(() => applyAiProposalGroup(changed, [second], 'a')).toThrow(/变化/);
+    }
   });
   it('adjusts pending text while retaining identity and the captured original, then safely applies and undoes it', () => {
     const state = createNotebookFixture(), id = 'fixture-definition';

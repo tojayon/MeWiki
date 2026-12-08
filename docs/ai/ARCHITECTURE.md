@@ -52,6 +52,8 @@ AI 字段契约使用 `fieldValidation.ts` 将受信任的 schema 子集转换�
 
 正文原子引用扩展 `#research-note/` 的片段，笔记 ID 随链接参与反向链接和删除依赖检查，块和子项 ID 用于同库导航。AI 答复复用 `ResearchMarkdown` 渲染，打开时沿用工作区的只读分屏导航。工具仍按现有笔记范围读取原文，地址中的目标不会授予工具读写权限。
 
+公式的解释说明沿用 `conditions`，`showExplanation` 控制是否在正文渲染，旧块缺少该字段时默认关闭。`read_block` 暴露这两个字段，`read_note` 仍可读取授权公式的解释说明。修改通过原生块建议、审阅与撤回流程处理。
+
 `aiReferencedNoteIds` 将行引用的所属笔记纳入本次读取范围。任务上下文保留每行的稳定地址，Agent 使用 `read_block` 读取实际内容，句内范围区分同名行和目标。`assertAiReferencedBlockEdit` 共享于正常工具调用和流式草稿，已有块更新限定于显式引用的行及其子块，保留原生字段校验、先读后改和建议审阅。回归见 `blockSelection.test.ts`、`e2e/ai-block-menu.spec.ts` 和使用手册第 4／22 章。
 
 本轮实现见[计划](../plans/2026-11-12-ai-workspace.md)，用户操作见[AI 手册](../wiki/22-ai-workspace.md)。Agent 与 MeWiki 核心一起维护，使用现有领域函数和保存控制器，不另建笔记实现。
@@ -250,3 +252,7 @@ Token 使用记录由 `usage.ts` 维护，会话 v1 增加可选 `usageHistory`�
 最终检查包括 `npm test`、`npm run lint`、`npm run build`、`npm run i18n:check` 以及相关设置和多库回归。假服务回归只证明本地契约与行为，真实服务兼容性由用户配置后的实际测试确认。没有用凭据测试过的供应商不得标记为已验证。
 
 外部智能体通过 `externalReview.ts` 使用已有 Agent 工具与只读投影。同一个连接绑定一个资料库版本，暂存建议检查目标读取权限，提交在本地资料库锁内确认版本后归档为独立对话，使用现有审阅与撤回。stdio 启动入口为 `scripts/mewiki-mcp.mjs`。线上适配见[远程 MCP 开发交接](REMOTE_MCP_HANDOFF.md)。
+
+MCP 的 `get_capabilities` 返回绑定资料库、模块工具和 `contentCatalog.ts` 的内容类型。目录覆盖 `nativeSchema.ts` 的全部块类型及 Markdown 子类，字段仍由 `get_edit_schema` 提供。MCP 只发布已支持的编辑动作。词条完整读取、笔记分类查询和理论地图继续共用现有 Agent 工具；MCP 长连接按单次响应计读取上限。回执带库 ID 及可选名称。回归见 `server/mewikiMcp.test.ts` 和 `e2e/mewiki-mcp.spec.ts`。
+
+已提交的插入建议按 `editDependencies.ts` 核对原有内容块的相对顺序、容器位置及显式锚点。新增同级块可与另一对话的待审插入共存，应用时从当前版本保存撤回基线。

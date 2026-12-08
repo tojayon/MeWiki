@@ -4,7 +4,7 @@ import { applyAiProposal, createNoteProposal, createTermProposal, type AiChange,
 import { nativeEntity, nativeFingerprint, prepareNativeEdit, runNativeEdit } from './nativeEdits.ts';
 import { aiProposalTarget } from './proposalGroup.ts';
 import { noteEditDependenciesUnchanged } from './editDependencies.ts';
-import { findResearchBlock, getResearchBlockContainer } from '../domain/researchBlockTree.ts';
+import { findResearchBlock } from '../domain/researchBlockTree.ts';
 import { mergeIndependentAiText } from './diff.ts';
 
 export interface AiReviewLocation { kind: 'page' | 'block' | 'tab' | 'field' | 'flow-step'; blockId?: string; tabId?: string; stepId?: string; field?: string }
@@ -99,19 +99,6 @@ function rebaseReviewText(proposal: AiProposal, before: ResearchNote, after: Res
     : { ...proposal, content: merged };
 }
 
-function insertionSurvives(before: ResearchNote, after: ResearchNote, edit: Extract<AiProposal, { kind: 'native' }>['edit']) {
-  const left = getResearchBlockContainer(before.blocks, edit.container), right = getResearchBlockContainer(after.blocks, edit.container);
-  if (!left || !right || right.length <= left.length) return false;
-  const ids = new Set(left.map(block => block.id));
-  if (!equal(left.map(block => block.id), right.filter(block => ids.has(block.id)).map(block => block.id))) return false;
-  // Check the same container and original order after removing only newly approved siblings.
-  const projected = { ...after, blocks: structuredClone(after.blocks) };
-  const blocks = getResearchBlockContainer(projected.blocks, edit.container);
-  if (!blocks) return false;
-  blocks.splice(0, blocks.length, ...blocks.filter(block => ids.has(block.id)));
-  return noteEditDependenciesUnchanged(before, projected, edit);
-}
-
 /** Called only around a controller-approved transition; unrelated manual changes are never rebased. */
 export function rebaseAiReviewProposals(before: ResearchNotebookState, after: ResearchNotebookState, proposals: AiProposal[], libraryId: string, changes: AiChange[] = []): AiProposal[] {
   return proposals.map(proposal => {
@@ -135,8 +122,6 @@ export function rebaseAiReviewProposals(before: ResearchNotebookState, after: Re
           action: proposal.kind === 'delete-text' ? 'block-delete' : 'block-update', blockId: proposal.blockId, fields: proposal.kind === 'delete-text' ? {} : { text: proposal.content },
         });
       }
-      if (!independent && proposal.kind === 'native' && proposal.edit.action === 'block-insert')
-        independent = insertionSurvives(left as ResearchNote, right as ResearchNote, proposal.edit);
       const updated = independent ? proposal : target === 'note' ? rebaseReviewText(proposal, left as ResearchNote, right as ResearchNote) : undefined;
       if (!updated) return proposal;
       const rebased = { ...updated, before: structuredClone(right) } as AiProposal;

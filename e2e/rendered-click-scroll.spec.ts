@@ -1,15 +1,18 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
-import { createResearchNote } from '../src/domain/researchNotebook.ts';
+import { createResearchNote, type ResearchNotebookBlock } from '../src/domain/researchNotebook.ts';
 
 async function openLongNote(page: Page, kind: 'paragraphs' | 'list' | 'formulas' | 'formula paragraphs') {
-  const state = createNotebookFixture();
   const sentence = '在原有位置继续编辑这一段记录，页面中的其他文字也应该保持原来的位置。';
   const rows = Array.from({ length: 50 }, (_, index) => `**记录 ${index + 1}**：${kind.includes('formula') ? `${sentence}采样 $x_i$ 与 $y_j$，周期 $T_s$。`.repeat(4) : sentence}`);
-  state.notes = [{ ...createResearchNote('正文点击位置检查'), id: 'click-note', blocks: kind.includes('paragraphs')
+  await openNote(page, kind.includes('paragraphs')
     ? rows.map((text, index) => ({ id: `click-row-${index}`, type: 'paragraph' as const, text }))
-    : [{ id: 'click-list', type: 'markdown' as const, kind: 'orderedList' as const, text: rows.map((row, index) => `${index + 1}. ${row}`).join('\n') }],
-  }];
+    : [{ id: 'click-list', type: 'markdown', kind: 'orderedList', text: rows.map((row, index) => `${index + 1}. ${row}`).join('\n') }]);
+}
+
+async function openNote(page: Page, blocks: ResearchNotebookBlock[]) {
+  const state = createNotebookFixture();
+  state.notes = [{ ...createResearchNote('正文点击位置检查'), id: 'click-note', blocks }];
   state.activeNoteId = 'click-note'; state.open = true; state.view = 'notes';
   await page.addInitScript(value => {
     localStorage.setItem('mewiki:research-notebook', JSON.stringify(value));
@@ -22,6 +25,50 @@ async function openLongNote(page: Page, kind: 'paragraphs' | 'list' | 'formulas'
   await page.route(/\/api\/research-library(?:\?|$)/, route => route.fulfill({ json: { directory: null, file: null } }));
   await page.goto('/'); await page.evaluate(() => document.fonts.ready);
 }
+
+for (const width of [1440, 390]) test(`keeps the next formula block stationary when focusing text at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 960 });
+  const prose = '根据记录整理公式。';
+  const blocks: ResearchNotebookBlock[] = [
+    { id: 'plain', type: 'paragraph', text: prose },
+    { id: 'paragraphs', type: 'paragraph', text: `${prose}\n\n继续记录下一项。` },
+    { id: 'heading', type: 'heading', level: 2, text: '试验记录' },
+    { id: 'formatted', type: 'paragraph', text: `**来源**：${prose}含 $x_i$。` },
+    { id: 'list', type: 'list', items: [prose, '继续记录下一项。'] },
+    { id: 'ordered', type: 'markdown', kind: 'orderedList', text: `1. ${prose}\n2. 继续记录下一项。` },
+    { id: 'tasks', type: 'markdown', kind: 'taskList', text: `- [x] ${prose}\n- [ ] 继续记录下一项。` },
+    { id: 'markdown', type: 'markdown', kind: 'markdown', text: `${prose}\n\n继续记录下一项。` },
+    { id: 'callout', type: 'callout', title: '提示', text: `**来源**：${prose}\n\n继续记录下一项。` },
+    { id: 'quote', type: 'markdown', kind: 'quote', text: `> ${prose}\n>\n> 继续记录下一项。` },
+  ];
+  await openNote(page, blocks.flatMap(block => [block, { id: `${block.id}-next`, type: 'formula', tex: 'x_i = 1', caption: '试验公式' }]));
+  for (const { id } of blocks) await test.step(id, async () => {
+    const block = page.locator(`[data-block-id="${id}"]`);
+    const formula = page.locator(`[data-block-id="${id}-next"]`);
+    const body = block.locator('.research-editable-text');
+    await body.evaluate(element => element.scrollIntoView({ block: 'center' }));
+    await expect(formula.locator('.katex').first()).toBeVisible();
+    const before = { block: await block.boundingBox(), formula: await formula.boundingBox() };
+    const point = await body.evaluate(element => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
+        acceptNode: node => node.parentElement?.closest('button') || !node.textContent?.trim() ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+      });
+      const node = walker.nextNode()!;
+      const range = document.createRange();
+      range.setStart(node, 0); range.setEnd(node, 1);
+      const rect = range.getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    });
+    await page.mouse.click(point.x, point.y);
+    const editor = body.locator('[contenteditable="true"]');
+    await expect(editor).toBeFocused();
+    await settle(page);
+    expect.soft({ block: await block.boundingBox(), formula: await formula.boundingBox() }, id).toEqual(before);
+    await editor.press('Escape');
+    await expect(editor).toHaveCount(0);
+    expect.soft({ block: await block.boundingBox(), formula: await formula.boundingBox() }).toEqual(before);
+  });
+});
 
 async function geometry(target: Locator) {
   return target.evaluate(element => {

@@ -127,7 +127,7 @@ function readBlock(block: ResearchNotebookBlock, symbols?: ResearchSymbolEntry[]
   if (isResearchRichBlock(block)) return <ResearchRichBlock block={block} readOnly onPatch={() => {}} />;
   if (block.type === "examples") return <ResearchExamples block={block} readOnly symbols={symbols} />;
   if (block.type === "callout") return <ResearchCallout block={block} readOnly onPatch={() => {}} />;
-  if (block.type === "formula") return <><Formula tex={symbols ? renderedFormulaTex(block, symbols).tex : block.tex} block />{block.caption && <ResearchMarkdown text={block.caption} />}{block.conditions && <ResearchMarkdown text={block.conditions} />}</>;
+  if (block.type === "formula") return <><Formula tex={symbols ? renderedFormulaTex(block, symbols).tex : block.tex} block />{block.caption && <ResearchMarkdown text={block.caption} />}{block.showExplanation && block.conditions?.trim() && <div className="research-markdown"><ResearchMarkdown text={block.conditions} /></div>}</>;
   if (block.type === "media") return <ResearchMediaBlock block={block} readOnly onPatch={() => {}} />;
   if (block.type === "bookmark") return <ResearchBookmarkBlock block={block} readOnly onPatch={() => {}} />;
   if (block.type === "evidence") return <div className="research-evidence-block"><strong>{block.runTitle}</strong><span>t = {block.time.toFixed(6)} s</span>{block.note && <ResearchMarkdown text={block.note} />}</div>;

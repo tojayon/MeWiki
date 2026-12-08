@@ -91,7 +91,7 @@ function RecipeSource({ state, result, part, onOpenFormula }: {
   const changed = mapping.some(item => item.from !== item.to);
   return <section className="recipe-source" aria-label={t("配方来源")}>
     <div className="recipe-source-heading"><strong>{result.note.title} · {researchFormulaTitle(result.formula, result.note)}</strong><button type="button" onClick={() => onOpenFormula(result.reference)} aria-label={t("打开来源原文")} title={t("打开来源原文")}><ArrowUpRight size={15} /></button></div>
-    {result.formula.conditions?.trim() && <div className="recipe-conditions"><strong>{t("适用条件")}</strong><ResearchMathText text={result.formula.conditions} /></div>}
+    {result.formula.conditions?.trim() && <div className="recipe-conditions"><strong>{t("解释说明")}</strong><ResearchMathText text={result.formula.conditions} /></div>}
     {changed && <div className="recipe-mapping"><strong title={t("输入沿用来源公式的角标，不自动代入。")}>{t("角标对应：来源 → 此处")}</strong><dl>{mapping.map(item => <div key={item.key}><dt>{t(item.label)}</dt><dd><Formula tex={item.from} /> → <Formula tex={item.to} /></dd></div>)}</dl></div>}
     <details className="recipe-equation"><summary>{t("查看来源公式")}</summary><div><Formula tex={renderedFormulaTex(result.formula, state.symbols).tex} block /></div></details>
   </section>;

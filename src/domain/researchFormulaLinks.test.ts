@@ -1,6 +1,6 @@
 import { createNotebookFixture as createResearchNotebook } from "./testUtils/notebook.ts";
 import { describe, expect, it } from "vitest";
-import { normalizeResearchNotebook, removeResearchBlock, serializeResearchMarkdown, type ResearchNotebookState, type ResearchFormulaBlock } from "./researchNotebook.ts";
+import { normalizeResearchNotebook, parseResearchMarkdown, removeResearchBlock, serializeResearchMarkdown, type ResearchNotebookState, type ResearchFormulaBlock } from "./researchNotebook.ts";
 import { deleteSymbolEntry, type FormulaPart } from "./researchDictionary.ts";
 import { formulaSourceError, formulaMetadataError, listFormulaConsumers, listFormulaOutputs, resolveFormulaSource, sourceIndexMapping } from "./researchFormulaLinks.ts";
 
@@ -96,11 +96,24 @@ describe("formula result and derivation links", () => {
   it("exports readable results and provenance and identifies a missing result in Markdown", () => {
     const state = fixture();
     const markdown = serializeResearchMarkdown(state.notes[0], state.symbols, state.notes);
-    expect(markdown).toContain("适用条件：离散 LQR");
+    expect(markdown).toContain("解释说明：离散 LQR");
     expect(markdown).toContain("结果符号：$\\boldsymbol{K}^{(p)}$");
     expect(serializeResearchMarkdown(state.notes[1], state.symbols, state.notes)).toContain("$\\boldsymbol{K}^{(q)}$ 的推导来源：模型 · 增益计算");
     formula(state, 0).outputs = [];
     expect(serializeResearchMarkdown(state.notes[1], state.symbols, state.notes)).toContain("推导来源：来源失效");
+  });
+
+  it("preserves formula explanations and their visibility through Markdown export and import", () => {
+    const state = fixture();
+    const gain = formula(state, 0);
+    const note = { ...state.notes[0], createdAt: "2026-12-08T00:00:00.000Z", updatedAt: "2026-12-08T00:00:00.000Z" };
+    for (const showExplanation of [undefined, false, true]) {
+      gain.showExplanation = showExplanation;
+      const markdown = serializeResearchMarkdown(note, state.symbols, state.notes);
+      const restored = parseResearchMarkdown(markdown).blocks.find(block => block.type === 'formula');
+      expect(restored?.conditions).toBe(gain.conditions);
+      expect(restored?.showExplanation).toBe(showExplanation);
+    }
   });
 
   it("distinguishes multiple indexed results while rejecting duplicate declarations", () => {

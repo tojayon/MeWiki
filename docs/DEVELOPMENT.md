@@ -134,7 +134,15 @@ AI 原位置逐项审阅：`AiInlineSuggestion` 在块／标签／属性附近�
 
 ### 构建 Windows 桌面安装包
 
-在 Windows x64 上准备 Node.js、Rust 的 `x86_64-pc-windows-msvc` 工具链，以及带 Windows SDK 的 Visual Studio C++ 构建工具。执行 `npm ci` 和 `npm run desktop:build`。Tauri 生成按当前用户安装的 NSIS `.exe`，默认位于 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`。可通过 `CARGO_TARGET_DIR` 指定产物目录。
+在 Windows x64 上准备 Node.js、Rust 的 `x86_64-pc-windows-msvc` 工具链，以及带 Windows SDK 的 Visual Studio C++ 构建工具。首次先在仓库根目录执行 `npm ci`，再运行本地构建脚本：
+
+```powershell
+powershell.exe -NoProfile -NonInteractive -File scripts/build-local.ps1
+```
+
+在 MeGit 的 **仓库详情 → 本地构建 → 配置构建** 中，选择 **PowerShell 脚本**，工作目录填 `.`，入口填 `scripts/build-local.ps1`。保存后点击 HEAD 卡片上的锤子。构建是一次性任务，无需配置端口。
+
+脚本复用 `npm run desktop:build`，成功后在日志中输出安装包的完整路径。默认生成 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/MeWiki_<版本>_x64-setup.exe`，可通过 `CARGO_TARGET_DIR` 指定产物目录，相对路径从仓库根目录解析。运行安装包后按当前用户安装。
 
 `scripts/prepare-desktop.mjs` 构建前端和独立启动入口，从锁文件准备运行依赖，并核验随包 Node.js 的完整性。`server/localServicePlugins.ts` 是源码版与桌面服务的共同 API 入口。桌面窗口待服务确认监听后才打开，弹出的同源觅维窗口共享 WebView2 环境和独立会话。没有向网页开放 Tauri 命令，外部网页交给系统浏览器。图文导出仍由本机 Edge 执行。
 

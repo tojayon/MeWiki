@@ -9,7 +9,7 @@ import type { TheoryMapDocument } from '../domain/researchTheoryMap.ts';
 import { readableAiNote } from './readable.ts';
 import { isMeWikiManualNote } from '../domain/meWikiManual.ts';
 import type { ResearchNote, ResearchNotebookBlock } from '../domain/researchNotebook.ts';
-import type { ResearchSymbolEntry } from '../domain/researchDictionary.ts';
+import { termReferenceMarkdown } from '../domain/researchTerms.ts';
 import { aiSymbolConventions, aiSymbolNotation, assertAiProposalSymbolNotation } from './symbolNotation.ts';
 
 export type AiExecutableTool = AiToolDefinition & { execute: (ctx: AiToolContext, args: Record<string, unknown>) => unknown };
@@ -301,8 +301,16 @@ export const nativeAiTools: AiExecutableTool[] = [
   } },
   { name: 'read_dictionary_entry', description: '读取完整符号或术语字段及稳定 ID。修改/删除已有词条前必须调用；搜索片段不能代替完整读取。', parameters: aiObject({ kind: { type: 'string', enum: ['symbol', 'term'] }, entryId: aiString }, ['kind', 'entryId']), execute: (ctx, args) => {
     if (args.kind !== 'symbol' && args.kind !== 'term') fail('词条类型无效。');
-    const entry = (args.kind === 'symbol' ? ctx.state.symbols : ctx.state.terms)?.find(item => item.id === id(args.entryId)) ?? fail('目标词条已不存在。');
-    const result = budgetAiRead(ctx, { kind: args.kind, entry: { id: entry.id, ...projectAiFields(entry, args.kind === 'symbol' ? aiSymbolSnapshotFields : aiTermFields), ...(args.kind === 'symbol' ? { resolved: aiSymbolNotation(entry as ResearchSymbolEntry) } : {}) } }); ctx.readDictionaryIds.add(`${args.kind}:${entry.id}`); return result;
+    const entryId = id(args.entryId);
+    const symbol = args.kind === 'symbol' ? ctx.state.symbols.find(item => item.id === entryId) : undefined;
+    const term = args.kind === 'term' ? ctx.state.terms?.find(item => item.id === entryId) : undefined;
+    const fields = symbol
+      ? { ...projectAiFields(symbol, aiSymbolSnapshotFields), resolved: aiSymbolNotation(symbol) }
+      : term ? { ...projectAiFields(term, aiTermFields), referenceMarkdown: termReferenceMarkdown(term) }
+        : fail('目标词条已不存在。');
+    const result = budgetAiRead(ctx, { kind: args.kind, entry: { id: entryId, ...fields } });
+    ctx.readDictionaryIds.add(`${args.kind}:${entryId}`);
+    return result;
   } },
   { name: 'read_theory_maps', description: '浏览理论地图，或传 mapId 读取一张地图。列表用 offset 分页。仅返回本次授权笔记相关的成员与关系；只有完整范围均获授权并读取原文后才能修改地图，全局地图要求全库范围。', parameters: aiObject({ mapId: aiString, offset: { type: 'integer', minimum: 0 } }), execute: (ctx, args) => {
     const documents = ensureAiTheoryMaps(ctx.state).theoryMaps!.documents;

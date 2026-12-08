@@ -45,8 +45,8 @@
 .research-example-read-block > .research-markdown :is(p, h1, h2, h3, h4, h5, h6, strong, b, blockquote, del) { color: inherit; }
 .research-example-body > .research-note-blocks > .research-note-block > .research-markdown blockquote,
 .research-example-read-block > .research-markdown blockquote { background: var(--research-tabs-background); }
-.research-example-body > .research-note-blocks > .research-note-block > .research-markdown a,
-.research-example-read-block > .research-markdown a { color: var(--research-tabs-link); }
+.research-example-body > .research-note-blocks > .research-note-block > .research-markdown :is(a, .research-note-link, .research-file-link),
+.research-example-read-block > .research-markdown :is(a, .research-note-link, .research-file-link) { color: var(--research-tabs-link); }
 .research-example-body > .research-note-blocks > .research-note-block > .research-list-edit-wrap textarea { background: transparent; color: var(--research-tabs-text); }
 :root .research-example-body > .research-note-blocks > :is(.research-note-block, .research-note-insert-tail) > .research-block-insert > button[data-ui="icon-action"][aria-label] { --action-ink: var(--research-tabs-text); --action-accent: var(--research-tabs-active-ink); --action-hover: color-mix(in srgb, var(--research-tabs-background) 90%, var(--research-tabs-text) 10%); }
 :root .research-example-body > .research-note-blocks > .research-note-block > .research-formula-composer > button[data-ui="icon-action"][aria-label] { --action-ink: var(--research-tabs-action-ink); --action-accent: var(--research-tabs-action-ink); --action-hover: color-mix(in srgb, var(--research-tabs-background) 90%, var(--research-tabs-text) 10%); }

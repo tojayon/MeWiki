@@ -1,4 +1,4 @@
-import { findResearchBlock } from '../domain/researchBlockTree.ts';
+import { findResearchBlock, getResearchBlockContainer } from '../domain/researchBlockTree.ts';
 import { getResearchNoteMetadata } from '../domain/researchFrontmatter.ts';
 import type { ResearchNote } from '../domain/researchNotebook.ts';
 import { nativeFingerprint, type AiNativeEdit } from './nativeEdits.ts';
@@ -25,13 +25,18 @@ export function noteEditDependenciesUnchanged(before: ResearchNote, current: Res
       }) };
   };
   if (edit.action === 'block-insert') {
-    if (!edit.container) return equal(before.blocks.map(block => block.id), current.blocks.map(block => block.id));
-    const a = findResearchBlock(before.blocks, edit.container.exampleBlockId), b = findResearchBlock(current.blocks, edit.container.exampleBlockId);
-    if (!a || !b || a.block.type !== 'examples' || b.block.type !== 'examples' || !equal(location(before, a.block.id), location(current, b.block.id))) return false;
-    // A tab title does not affect its identity or the insertion position. Keep
-    // every other container field and its full content/order under strict checks.
-    const withoutTitles = (block: typeof a.block) => ({ ...block, tabs: block.tabs.map(({ title: _title, ...tab }) => tab) });
-    return equal(withoutTitles(a.block), withoutTitles(b.block));
+    const original = getResearchBlockContainer(before.blocks, edit.container);
+    const siblings = getResearchBlockContainer(current.blocks, edit.container);
+    if (!original || !siblings) return false;
+    if (edit.container) {
+      const parentId = edit.container.exampleBlockId;
+      if (!equal(location(before, parentId), location(current, parentId))) return false;
+    }
+    if (edit.beforeBlockId &&
+      (!original.some(block => block.id === edit.beforeBlockId) || !equal(location(before, edit.beforeBlockId), location(current, edit.beforeBlockId)))) return false;
+    // Extra siblings do not invalidate an insertion. Existing siblings must keep their order.
+    const ids = new Set(original.map(block => block.id));
+    return equal(original.map(block => block.id), siblings.filter(block => ids.has(block.id)).map(block => block.id));
   }
   const a = findResearchBlock(before.blocks, edit.blockId ?? ''), b = findResearchBlock(current.blocks, edit.blockId ?? '');
   if (!a || !b || !equal(location(before, a.block.id), location(current, b.block.id))) return false;

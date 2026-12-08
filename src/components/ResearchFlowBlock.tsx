@@ -349,7 +349,7 @@ function FlowStepCard({ step, name, editable, layoutEditable, change, remove, sw
         role={(bounds || fixed) && !autoLayout && !editable ? "region" : undefined}
         aria-label={(bounds || fixed) && !autoLayout && !editable ? t("步骤正文") : undefined}
         tabIndex={(bounds || fixed) && !autoLayout && !editable ? 0 : undefined}>
-        {review ?? <ResearchTextBlock kind="callout" markdownParagraphs value={rejectedText ?? step.text} label={t("步骤正文")} readOnly={!editable}
+        {review ?? <ResearchTextBlock kind="callout" value={rejectedText ?? step.text} label={t("步骤正文")} readOnly={!editable}
           placeholder={t("填写步骤说明…")} onChange={text => {
             if (text.length > flowLimits.text) {
               setRejectedText(text);

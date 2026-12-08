@@ -1,6 +1,7 @@
 .research-reference-editor { position: relative; min-width: 0; cursor: text; }
 .research-reference-editor.research-text-source { overflow: visible; }
 .research-reference-content { min-width: 0; min-height: 1lh; outline: none; white-space: normal; overflow-wrap: anywhere; tab-size: inherit; font: inherit; color: inherit; caret-color: var(--mewiki-ui-ink); }
+.research-markdown[data-kind="heading"] :is(.research-reference-editor, .research-reference-content) { min-height: 0; }
 .research-reference-line { margin: 0; padding: 0; min-height: 1lh; white-space: inherit; }
 .research-reference-content > :first-child { margin-top: 0; }
 .research-reference-content > :last-child { margin-bottom: 0; }
@@ -27,11 +28,11 @@
 /* Keep the browser caret helper inline; Markdown image styles must not add a blank row. */
 .research-reference-content img.ProseMirror-separator { display: inline; width: 0; height: 0; max-width: none; margin: 0; padding: 0; border: 0; }
 .research-reference-line:has(> br.ProseMirror-trailingBreak:only-child)::before { content: attr(data-placeholder); pointer-events: none; color: var(--mewiki-ui-muted); }
-.research-reference-atom { display: inline; border: 0; border-radius: 2px; padding: 0; margin: 0; background: transparent; color: inherit; font: inherit; font-weight: inherit; text-decoration: none; cursor: pointer; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-.research-reference-atom > svg { display: inline-block; margin-right: 3px; vertical-align: -.12em; color: var(--mewiki-ui-muted); }
-.research-reference-atom:hover { color: var(--mewiki-ui-accent); text-decoration: underline; text-decoration-color: var(--mewiki-ui-field-border); text-underline-offset: 3px; }
+.research-reference-atom { cursor: pointer; }
+.research-reference-atom:where(:not(.research-note-link, .research-file-link)) { display: inline; border: 0; border-radius: 2px; padding: 0; margin: 0; background: transparent; color: inherit; font: inherit; text-decoration: none; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.research-reference-atom:where(:not(.research-note-link, .research-file-link)):hover { color: var(--mewiki-ui-accent); text-decoration: underline; text-decoration-color: var(--mewiki-ui-field-border); text-underline-offset: 3px; }
 .research-reference-atom:is(.ProseMirror-selectednode, :focus-visible) { background: var(--mewiki-ui-selected); }
-.research-reference-atom.is-missing { color: var(--mewiki-ui-danger); }
+.research-reference-atom.is-missing:where(:not(.research-note-link)) { color: var(--mewiki-ui-danger); }
 .research-editable-text [data-inline-math-tex], .research-reference-content span[data-math-source] { cursor: pointer; }
 .research-reference-atom[data-reference-kind="symbol"] { display: inline-block; white-space: nowrap; }
 .research-reference-popover { position: fixed; inset: auto; box-sizing: border-box; width: min(440px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: 0; padding: 0; overflow: auto; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); box-shadow: 0 8px 30px var(--mewiki-ui-shadow); font: calc(var(--mewiki-interface-unit, 1px) * 13)/1.6 var(--mewiki-interface-font-family, system-ui, sans-serif); }

@@ -74,7 +74,7 @@ function FormulaSourcePreview({ state, owner, part, onOpenFormula, showHeading =
       <span title={t("来源笔记")}><FileText size={14} aria-hidden="true" /><span>{source.note.title}</span></span>
       <span title={t("来源公式")}><SquareFunction size={14} aria-hidden="true" /><span>{researchFormulaTitle(source.formula, source.note)}</span></span>
     </div>
-    {source.formula.conditions?.trim() && <p className="research-formula-source-conditions"><strong>{t("适用条件")}</strong><ResearchMathText text={source.formula.conditions} /></p>}
+    {source.formula.conditions?.trim() && <p className="research-formula-source-conditions"><strong>{t("解释说明")}</strong><ResearchMathText text={source.formula.conditions} /></p>}
     {mapping.length > 0 && <dl className="research-formula-index-mapping" aria-label={t("索引对应")}>{mapping.map((item) => <div key={item.key}>
       <dt>{t(item.label)}</dt><dd><Formula tex={item.from} /><span>→</span><Formula tex={item.to} /></dd>
     </div>)}</dl>}

@@ -1,9 +1,11 @@
 /* Static reading/export rules live in src/styles/documentTheme.ts. */
 .research-note-block .research-markdown { white-space: normal; }
+/* The out-of-flow source button is not part of the rendered Markdown. */
+.research-editable-text > :has(+ .research-direct-source) { margin-bottom: 0; }
 .research-heading-number { color: inherit; font-variant-numeric: tabular-nums; }
 .research-markdown [data-outline-id] { scroll-margin-block: 12px; outline: none; }
 .research-markdown [data-outline-id] { border-radius: 4px; }
-.research-markdown a:hover { color: var(--mewiki-ui-secondary); }
+.research-markdown a:where(:not(.research-note-link, .research-file-link)):hover { color: var(--mewiki-ui-secondary); }
 /* Inline references also render in read-only lists without a Markdown wrapper. */
 :root :is(.research-dictionary-term-reference, .research-dictionary-symbol-reference) {
   display: inline;

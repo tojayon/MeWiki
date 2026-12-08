@@ -121,7 +121,7 @@ function NoteAnchor({ href, children, ...props }: ComponentProps<"a">) {
     return <ResearchSymbolReference href={href} entry={entry} bindings={bindings} />;
   }
   const link = parseResearchNoteLink(href);
-  if (href?.startsWith("webbench-asset:")) return <span data-reference-href={href}><ResearchMediaInlineLink href={href}>{children}</ResearchMediaInlineLink></span>;
+  if (href?.startsWith("webbench-asset:")) return <ResearchMediaInlineLink href={href}>{children}</ResearchMediaInlineLink>;
   if (!link) return <a {...props} href={href} target={href?.startsWith("#") ? undefined : "_blank"} rel="noopener noreferrer">{children}</a>;
   const note = context?.notes.find(note => note.id === link.noteId);
   const atom = note && link.atom && resolveResearchNoteAtom(note.blocks, link.atom);
@@ -130,7 +130,7 @@ function NoteAnchor({ href, children, ...props }: ComponentProps<"a">) {
   return <a {...props} href={href} data-reference-href={href} className="research-note-link" aria-disabled={!enabled || undefined}
     title={enabled ? t`在右侧打开：${atom ? `${noteTitle} · ${atom.title}` : noteTitle}` : note ? t('引用内容已移除') : t("目标笔记已移除")}
     onClick={event => { event.preventDefault(); event.stopPropagation(); if (enabled) context?.openNote(link.noteId, link.atom?.blockId, event.currentTarget, link.atom); }}>
-    <ResearchNoteReferenceIcon kind={link.atom?.kind} />{atom ? atom.title : !link.atom && note ? noteTitle : children}
+    <ResearchNoteReferenceIcon kind={link.atom?.kind} /><span>{atom ? atom.title : !link.atom && note ? noteTitle : children}</span>
   </a>;
 }
 

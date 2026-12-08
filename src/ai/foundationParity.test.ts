@@ -61,9 +61,10 @@ describe.each(['foundation', 'research'] as const)('%s AI selection parity', lib
     const wholeLibrary = createAiToolContext(state, 'a', state.notes.map(item => item.id));
     for (const noteId of [note.id, 'fixture-summary']) expect(executeAiTool(wholeLibrary, 'read_note', { noteId })).toMatchObject({ id: noteId });
     expect(executeAiTool(current, 'read_block', { noteId: note.id, blockId: 'conclusion-formula' })).toMatchObject({ fields: { section: 'conclusion', tex: 'x = 1', conditions: 'x 为实数' } });
-    executeAiTool(current, 'propose_edit', { action: 'block-update', noteId: note.id, blockId: 'conclusion-formula', fields: { tex: 'x = 2' } });
+    executeAiTool(current, 'propose_edit', { action: 'block-update', noteId: note.id, blockId: 'conclusion-formula', fields: { tex: 'x = 2', showExplanation: true } });
     const { state: applied, change } = applyAiProposal(state, current.proposals[0], 'a');
-    expect(applied.notes.find(item => item.id === note.id)!.blocks.at(-1)).toEqual({ ...note.blocks.at(-1), tex: 'x = 2' });
+    expect(applied.notes.find(item => item.id === note.id)!.blocks.at(-1)).toEqual({ ...note.blocks.at(-1), tex: 'x = 2', showExplanation: true });
+    expect(executeAiTool(createAiToolContext(applied, 'a', [note.id]), 'read_block', { noteId: note.id, blockId: 'conclusion-formula' })).toMatchObject({ fields: { conditions: 'x 为实数', showExplanation: true } });
     expect(applied.view).toBe(state.view);
     expect(applied.notes.find(item => item.id === note.id)!.library).toBe(library);
     expect(undoAiChange(applied, change, 'a').notes.find(item => item.id === note.id)).toEqual(note);
