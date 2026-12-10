@@ -2,14 +2,17 @@ import { useLocale } from "../i18n/react.ts";
 import { t, localizeError } from "../i18n/locale.ts";
 import { localizeMediaError } from "../i18n/mediaError.ts";
 import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AlignCenter, AlignLeft, AlignRight, AudioLines, Download, File, FileText, Film, ImagePlus, Link, Maximize2, RefreshCw, Settings2, Upload, X } from "lucide-react";
-import { mediaFileAccept, mediaKindFromMime, mediaKindLabels, normalizeMediaUrl, validateMediaFile, type ResearchMediaBlock as MediaBlock } from "../domain/researchMedia.ts";
+import { AlignCenter, AlignLeft, AlignRight, AudioLines, Download, File, FileText, Film, ImagePlus, Images, Link, Maximize2, RefreshCw, Settings2, Upload, X } from "lucide-react";
+import { mediaFileAccept, mediaKindFromMime, mediaKindLabels, normalizeMediaUrl, researchLibraryImageSources, validateMediaFile, type ResearchLibraryImage, type ResearchMediaBlock as MediaBlock } from "../domain/researchMedia.ts";
 import { mediaBlockFileKind } from "../domain/researchMediaFormats.ts";
 import { researchMediaClient, type MediaProgress, type RemoteMediaJob } from "../state/researchMediaClient.ts";
 import { importResearchMediaBlock } from "../state/importResearchMediaBlock.ts";
 import { browserMediaStore } from "../state/researchMediaStorage.ts";
 import { ResearchContentLibraryContext } from "../state/ResearchContentLibraryContext.ts";
+import { LibraryWorkspaceContext } from "../state/LibraryWorkspaceContext.ts";
+import { readResearchImageDrag, researchImageDragType } from "../state/researchImageDrag.ts";
 import DeviceInspectorModal from "./DeviceInspectorModal.tsx";
+import { ResearchLibraryImagePicker } from "./ResearchImageLibrary.tsx";
 import ResearchMarkdown from "./ResearchMarkdown.tsx";
 import ResearchMediaPlayer from "./ResearchMediaPlayer.tsx";
 import { refreshResearchMediaAsset, useResearchMediaSource } from "./useResearchMediaSource.ts";
@@ -26,6 +29,7 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
 }) {
   useLocale();
   const reading = useContext(ResearchContentLibraryContext);
+  const workspace = useContext(LibraryWorkspaceContext);
   const view = useResearchMediaSource(block.source);
   const illustratorView = useResearchMediaSource(block.illustratorOriginal);
   const downloadView = block.illustratorOriginal ? illustratorView : view;
@@ -36,6 +40,7 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
   const FileIcon = isImage ? ImagePlus : block.kind === "audio" ? AudioLines : block.kind === "video" ? Film : block.kind === "pdf" ? FileText : File;
   const [settings, setSettings] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [choosingImage, setChoosingImage] = useState(false);
   const [url, setUrl] = useState(block.source?.type === "url" ? block.source.url : "");
   const [error, setError] = useState("");
   const [imageError, setImageError] = useState<string>();
@@ -58,15 +63,31 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
   useEffect(() => {
     const input = fileRef.current;
     if (!input) return;
-    const handleCancel = () => { if (!hasSource) onCancelEmpty?.(); else setImporting(false); };
+    const handleCancel = () => {
+      if (hasSource) setImporting(false);
+      else if (!isImage) onCancelEmpty?.();
+    };
     input.addEventListener("cancel", handleCancel);
     return () => input.removeEventListener("cancel", handleCancel);
-  }, [hasSource, onCancelEmpty]);
+  }, [hasSource, isImage, onCancelEmpty]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; abortRef.current?.abort(); }; }, []);
   const canEdit = !readOnly && !view.busy && view.status !== "loading";
+  const canUseImageLibrary = canEdit && isImage && !reading && !!workspace && !workspace.switching;
   const showImporter = canEdit && (!hasSource || importing);
   const previewUrl = view.previewUrl;
   const failed = Boolean(previewUrl && imageError === previewUrl);
+  const applyLibraryImage = (image: ResearchLibraryImage) => {
+    if (!canUseImageLibrary || abortRef.current || !workspace) return;
+    const live = workspace.session.controller.getSnapshot();
+    if (live.busy || live.directory !== view.directory) return;
+    const entry = live.notebook.imageLibrary?.find(item => item.assetId === image.assetId);
+    if (!entry) return;
+    setChoosingImage(false);
+    setImporting(false);
+    setImageError(undefined);
+    setError("");
+    onPatch({ ...researchLibraryImageSources(entry), legacySource: undefined, alt: block.alt || entry.name });
+  };
   const acceptFiles = async (files: File[]) => {
     if (!canEdit || abortRef.current || !files.length) return;
     const abort = new AbortController(); abortRef.current = abort;
@@ -159,8 +180,28 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
   const name = block.alt || view.asset?.name || label;
   return <figure className="research-media-block" data-media-kind={block.kind} data-media-source={block.source?.type} aria-busy={Boolean(progress || view.loading || posterView.loading || illustratorView.loading)}
     onPasteCapture={event => { const target = event.target instanceof HTMLElement ? event.target : null; if (!canEdit || target?.closest("input, textarea")) return; const files = [...event.clipboardData.files].filter(file => block.kind === "file" || mediaBlockFileKind(file) === block.kind); if (files.length) { event.preventDefault(); event.stopPropagation(); void acceptFiles(files); } }}
-    onDragOver={event => { if (canEdit && event.dataTransfer.types.includes("Files")) { event.preventDefault(); event.stopPropagation(); } }}
-    onDrop={event => { if (canEdit && event.dataTransfer.files.length) { event.preventDefault(); event.stopPropagation(); void acceptFiles([...event.dataTransfer.files]); } }}>
+    onDragOver={event => {
+      if (canUseImageLibrary && event.dataTransfer.types.includes(researchImageDragType)) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = abortRef.current ? "none" : "copy";
+      } else if (canEdit && event.dataTransfer.types.includes("Files")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }}
+    onDrop={event => {
+      if (canUseImageLibrary && workspace && event.dataTransfer.types.includes(researchImageDragType)) {
+        event.preventDefault();
+        event.stopPropagation();
+        const image = readResearchImageDrag(event.dataTransfer, workspace.profile.id, workspace.session.controller.getSnapshot().notebook.imageLibrary);
+        if (image) applyLibraryImage(image);
+      } else if (canEdit && event.dataTransfer.files.length) {
+        event.preventDefault();
+        event.stopPropagation();
+        void acceptFiles([...event.dataTransfer.files]);
+      }
+    }}>
     <input ref={fileRef} type="file" hidden multiple={Boolean(onInsertAfter)} accept={isImage ? `${imageFileAccept},.ai` : mediaFileAccept(block.kind)} aria-label={t`选择${label}文件`} disabled={!canEdit || Boolean(progress)} onChange={event => { const files = [...(event.target.files ?? [])]; event.target.value = ""; void acceptFiles(files); }} />
     {hasSource && <>
       <div className="research-media-toolbar">
@@ -187,6 +228,9 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
     </>}
     {showImporter && <div className="research-media-importer">
       <button type="button" className="research-media-file" disabled={Boolean(progress)} onClick={() => fileRef.current?.click()}><FileIcon size={24} /><span>{t("选择")}{label}</span><small>{t("或拖入、粘贴")}{label}</small></button>
+      {canUseImageLibrary && <button type="button" className="research-media-file" disabled={Boolean(progress)} onClick={() => setChoosingImage(true)}>
+        <Images size={24} aria-hidden="true" /><span>{t("从图片库选择")}</span>
+      </button>}
       <div className="research-media-url"><label><Link size={15} /><input aria-label={t`${label}网址`} type="url" placeholder={t`粘贴${label}直链…`} value={url} disabled={Boolean(progress)} onChange={event => setUrl(event.target.value)} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); applyLink(); } }} /></label>
         <div><button type="button" disabled={!url.trim() || Boolean(progress)} onClick={applyLink}>{t("使用链接")}</button><button type="button" disabled={!url.trim() || Boolean(progress)} title={t("下载到本地资料库，可离线使用")} onClick={() => void downloadRemote()}>{t("下载并保存")}</button>
         {hasSource ? <button type="button" data-ui="icon-action" aria-label={t`取消替换${label}`} title={t("取消替换")} onClick={() => setImporting(false)}><X size={14} /></button> : onCancelEmpty && <button type="button" data-ui="icon-action" aria-label={t`取消插入${label}`} title={t("取消插入")} onClick={onCancelEmpty}><X size={14} /></button>}</div>
@@ -195,6 +239,7 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
     {progress && <div className="research-media-progress" role="status"><progress max={progress.total || undefined} value={progress.total ? progress.loaded : undefined} /><span>{({ hashing: t("正在校验"), uploading: t("正在保存"), saving: t("正在验证原件"), downloading: t("正在下载"), rendering: t("正在生成 Illustrator 预览") })[progress.phase]}{progress.total ? ` ${Math.round(progress.loaded / progress.total * 100)}%` : progress.loaded ? ` ${sizeLabel(progress.loaded)}` : ""}</span><button type="button" data-ui="icon-action" aria-label={t`暂停${label}导入`} title={t("暂停；重新选择相同文件可续传")} onClick={() => abortRef.current?.abort()}><X size={14} /></button></div>}
     {remote?.message && progress && <small>{remote.message}</small>}
     {(hasSource || block.caption) && <figcaption>{canEdit ? <textarea rows={1} aria-label={isImage ? t("图片图注") : t`${label}说明`} placeholder={isImage ? t("添加图注…") : t("添加说明…")} value={block.caption ?? ""} onChange={event => onPatch({ caption: event.target.value })} /> : block.caption}</figcaption>}
+    {choosingImage && canUseImageLibrary && <ResearchLibraryImagePicker onSelect={applyLibraryImage} onClose={() => setChoosingImage(false)} />}
     {settings && canEdit && <div className="research-media-settings">
       <label>{isImage ? t("替代说明") : t("名称")}<input aria-label={isImage ? t("图片替代说明") : t`${label}名称`} value={block.alt ?? ""} onChange={event => onPatch({ alt: event.target.value })} /></label>
       <label>{t("显示宽度")}<select aria-label={t`${label}显示宽度`} value={block.display?.widthPercent ?? 100} onChange={event => onPatch({ display: { ...block.display, widthPercent: Number(event.target.value) } })}>{[25, 50, 75, 100].map(width => <option key={width} value={width}>{width}%</option>)}</select></label>

@@ -25,6 +25,7 @@ import { isMeWikiManualNote } from "../domain/meWikiManual.ts";
 import { ensureMeWikiManual } from "../domain/meWikiWorkspace.ts";
 import ResearchManualSidebar from "./ResearchManualSidebar.tsx";
 import ResearchImageLibrary from "./ResearchImageLibrary.tsx";
+import ResearchImageWorkspacePage from "./ResearchImageWorkspacePage.tsx";
 import ResearchFooterQuickSettings from './ResearchFooterQuickSettings.tsx';
 import { ResearchTagTreeToolbarContext } from "./ResearchTagTreeToolbarContext.ts";
 import { isResearchRichBlock } from "../domain/researchRichContent.ts";
@@ -36,6 +37,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type DragEvent,
   type CSSProperties,
   type ReactNode,
 } from "react";
@@ -111,11 +113,14 @@ import ResearchBookmarkBlock from "./ResearchBookmarkBlock.tsx";
 import { importResearchMediaBlock } from "../state/importResearchMediaBlock.ts";
 import { mediaBlockFileKind } from "../domain/researchMediaFormats.ts";
 import { researchMediaClient } from "../state/researchMediaClient.ts";
+import { readResearchImageDrag, researchImageDragType } from "../state/researchImageDrag.ts";
 import {
   createBrowserMediaArchive,
   releaseBrowserMediaArchive,
 } from "../state/researchMediaArchive.ts";
 import {
+  researchLibraryImageSources,
+  type ResearchLibraryImage,
   type ResearchMediaBlock as MediaBlock,
 } from "../domain/researchMedia.ts";
 import {
@@ -484,6 +489,7 @@ export default function ResearchNotebook({
   const locatedContentRef = useRef<ContentTarget | null>(null);
   const [contentTarget, setContentTarget] = useState<ContentTarget | null>(null);
   const [openedWorkspacePages, setOpenedWorkspacePages] = useState<ResearchWorkspacePage[]>([]);
+  const [activeImagePageId, setActiveImagePageId] = useState<string | null>(null);
   const [pendingDeleteNoteId, setPendingDeleteNoteId] = useState<string | null>(
     null,
   );
@@ -753,6 +759,8 @@ export default function ResearchNotebook({
     ? { kind: 'formula', id: note.id, blockId: contentTarget.formulaId } : undefined;
   const currentPageKey = currentWorkspacePage && workspacePageKey(currentWorkspacePage);
   const currentFormulaKey = formulaWorkspacePage && workspacePageTitle(state, formulaWorkspacePage) ? workspacePageKey(formulaWorkspacePage) : undefined;
+  const activeImagePage = state.imageLibrary?.find(image => image.assetId === activeImagePageId);
+  const activeImagePageKey = activeImagePage ? workspacePageKey({ kind: 'image', id: activeImagePage.assetId }) : undefined;
   const [observedWorkspacePage, setObservedWorkspacePage] = useState<string>();
   const [observedWorkspaceTab, setObservedWorkspaceTab] = useState<string>();
   if (library.status !== 'loading' && observedWorkspacePage !== currentPageKey) {
@@ -842,6 +850,7 @@ export default function ResearchNotebook({
       onChange(openLibraryNote(latestState.current, next.primaryNoteId));
   };
   const applyNavigationChange = (next: ResearchNotebookState) => {
+    setActiveImagePageId(null);
     setContentTarget(null);
     if (
       next.activeNoteId !== state.activeNoteId ||
@@ -1449,6 +1458,26 @@ export default function ResearchNotebook({
         location?.container ?? container,
       );
     onChange(current);
+  };
+  const insertLibraryImage = (ownerNoteId: string, image: ResearchLibraryImage, target?: Element) => {
+    const zone = target?.closest<HTMLElement>("[data-research-drop-area]");
+    const container = zone ? researchBlockDropContainer(zone) : undefined;
+    const nearestBlock = target?.closest<HTMLElement>("[data-block-id]");
+    const blockId = !zone || (nearestBlock && zone.contains(nearestBlock)) ? nearestBlock?.dataset.blockId : undefined;
+    const area = zone?.dataset.researchDropArea;
+    const section = area === "given" || area === "conclusion" || area === "derivation" ? area : undefined;
+    insertMediaAfter(ownerNoteId, blockId, [{
+      id: crypto.randomUUID(), type: "media", kind: "image", alt: image.name,
+      ...researchLibraryImageSources(image), ...(section ? { section } : {}),
+    }], container);
+  };
+  const acceptLibraryImageDrop = (event: DragEvent<HTMLElement>, ownerNoteId: string) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const live = library.controller.getSnapshot();
+    if (live.busy || live.status === "loading" || workspace.switching) return;
+    const image = readResearchImageDrag(event.dataTransfer, workspace.profile.id, live.notebook.imageLibrary);
+    if (image) insertLibraryImage(ownerNoteId, image, event.target instanceof Element ? event.target : undefined);
   };
   const acceptNoteMedia = async (files: File[], target: HTMLElement | null) => {
     if (
@@ -2338,6 +2367,7 @@ export default function ResearchNotebook({
   );
 
   const openWorkspacePage = (page: ResearchWorkspacePage) => {
+    setActiveImagePageId(page.kind === 'image' ? page.id : null);
     switch (page.kind) {
       case 'note':
       case 'note-map':
@@ -2361,7 +2391,17 @@ export default function ResearchNotebook({
       case 'map':
         onChange({ ...latestState.current, view: 'maps', theoryMaps: { ...latestState.current.theoryMaps!, activeMapId: page.id } });
         break;
+      case 'image':
+        break;
     }
+  };
+  const openImageWorkspacePage = (image: ResearchLibraryImage) => {
+    const page: ResearchWorkspacePage = { kind: 'image', id: image.assetId };
+    const key = workspacePageKey(page);
+    setOpenedWorkspacePages(pages => pages.some(item => workspacePageKey(item) === key) ? pages : [...pages, page]);
+    setActiveImagePageId(image.assetId);
+    if (rightPeek) closeEdgePanel(true);
+    else if ((outlineToggleRef.current?.closest('.research-notebook-layout')?.clientWidth ?? window.innerWidth) < 1000) closeOutline();
   };
   const selectWorkspaceTab = (id: string) => {
     if (rightPeek) closeEdgePanel(true);
@@ -2386,7 +2426,7 @@ export default function ResearchNotebook({
     }
     const remaining = openedWorkspacePages.filter((_, offset) => offset !== index);
     setOpenedWorkspacePages(remaining);
-    if (id !== (currentFormulaKey ?? currentPageKey)) return;
+    if (id !== (activeImagePageKey ?? currentFormulaKey ?? currentPageKey)) return;
     const fallback = remaining[Math.min(index, remaining.length - 1)];
     if (fallback) openWorkspacePage(fallback);
     else if (showingNotes) closeReading('primary');
@@ -2409,8 +2449,8 @@ export default function ResearchNotebook({
       id: pane.id, title: formulaTitle ?? (targetNote.title.trim() || t('未命名笔记')), kind: formulaTitle ? 'formula' : 'note',
     });
   }
-  const activeWorkspaceTabId = showingNotes && activeReadingPane?.id !== 'primary' && activeReadingPane?.id
-    ? activeReadingPane.id : currentFormulaKey ?? currentPageKey;
+  const activeWorkspaceTabId = activeImagePageKey ?? (showingNotes && activeReadingPane?.id !== 'primary' && activeReadingPane?.id
+    ? activeReadingPane.id : currentFormulaKey ?? currentPageKey);
 
   const selectedRightTab: RightSidebarView = aiDockSelected ? 'ai' : workspaceTabsSelected ? 'tabs' : recipeActive ? 'recipe' : symbolBacklinksAvailable ? 'backlinks' : rightContentTab;
   const rightTabs: ResearchSidebarTab<RightSidebarView>[] = [
@@ -2605,15 +2645,7 @@ export default function ResearchNotebook({
                 <ResearchSidebarResize />
                 {sidebarView === "manual" && <ResearchManualSidebar state={manualSidebarState} query={manualQuery} onQuery={setManualQuery}
                   onClose={closeManual} onOpenNote={id => applyNavigationChange(patchTheoryMapView(openLibraryNote(manualSidebarState, id, false), { open: false }))} />}
-                {sidebarView === "images" && <ResearchImageLibrary canInsert={canInsertLibraryImage} onInsert={image => {
-                  if (!canInsertLibraryImage) return;
-                  insertMediaAfter(note.id, undefined, [{
-                    id: crypto.randomUUID(), type: 'media', kind: 'image',
-                    source: { type: 'asset', assetId: image.assetId }, alt: image.name,
-                    ...(image.originalAssetId ? { illustratorOriginal: { type: 'asset' as const, assetId: image.originalAssetId } } : {}),
-                  }]);
-                  closeEdgePanel();
-                }} />}
+                {sidebarView === "images" && <ResearchImageLibrary onOpenImage={openImageWorkspacePage} />}
                 <ResearchDictionary
                   active={state.view === "dictionary"}
                   sidebarKind={sidebarView === "symbols" ? "symbol" : sidebarView === "terms" ? "term" : null}
@@ -2637,9 +2669,16 @@ export default function ResearchNotebook({
                   windowActions={windowActions}
                 />
                 <div
-                  className={`research-notebook-view${showingNotes || showingNoteSidebar ? " is-active" : ""}`}
-                  aria-hidden={!showingNotes && !showingNoteSidebar}
+                  className={`research-notebook-view${showingNotes || showingNoteSidebar || !!activeImagePage ? " is-active" : ""}`}
+                  aria-hidden={!showingNotes && !showingNoteSidebar && !activeImagePage}
                 >
+                  {activeImagePage && <ResearchImageWorkspacePage
+                    image={activeImagePage}
+                    state={state}
+                    canInsert={canInsertLibraryImage}
+                    onInsert={image => insertLibraryImage(note.id, image)}
+                    onOpenNote={noteId => applyNavigationChange(openLibraryNote(latestState.current, noteId, false))}
+                  />}
                   {showingNoteSidebar && <aside
                     id="research-notebook-sidebar"
                     className="research-notebook-sidebar"
@@ -2672,7 +2711,7 @@ export default function ResearchNotebook({
                   {emptyLibrary ? (
                     <section
                       className="research-notebook-editor"
-                      hidden={!showingNotes}
+                      hidden={!showingNotes || !!activeImagePage}
                       aria-label={t("研究笔记编辑器")}
                     >
                       <div className="research-notebook-toolbar">
@@ -2699,7 +2738,7 @@ export default function ResearchNotebook({
                   ) : (
                     <div
                       ref={readingRail}
-                      hidden={!showingNotes}
+                      hidden={!showingNotes || !!activeImagePage}
                       className={`research-reading-rail${extraPanes.length ? " has-splits" : ""}`}
                       aria-label={t("笔记分屏阅读")}
                     >
@@ -2832,14 +2871,19 @@ export default function ResearchNotebook({
                                   }
                                 }}
                                 onDragOver={(event) => {
-                                  if (
+                                  if (!readOnly && event.dataTransfer.types.includes(researchImageDragType)) {
+                                    event.preventDefault();
+                                    event.dataTransfer.dropEffect = library.busy || workspace.switching ? "none" : "copy";
+                                  } else if (
                                     !readOnly &&
                                     event.dataTransfer.types.includes("Files")
                                   )
                                     event.preventDefault();
                                 }}
                                 onDrop={(event) => {
-                                  if (
+                                  if (!readOnly && event.dataTransfer.types.includes(researchImageDragType)) {
+                                    acceptLibraryImageDrop(event, note.id);
+                                  } else if (
                                     !readOnly &&
                                     event.dataTransfer.files.length
                                   ) {
@@ -3177,6 +3221,7 @@ export default function ResearchNotebook({
                               canDeleteBlock={block => !containsReferencedFormula([block], targetNote.id)}
                               onCopyBlockMarkdown={copyReadingBlockMarkdown}
                               onSendBlockToAi={sendReadingBlockToAi}
+                              onLibraryImageDrop={acceptLibraryImageDrop}
                               canInsertEvidence={!!citation}
                               onPatchTitle={(noteId, title) => {
                                 const current = latestState.current;

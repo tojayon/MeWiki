@@ -3,7 +3,7 @@ import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { t } from '../i18n/locale.ts';
 
 export type ResearchWorkspacePage =
-  | { kind: 'note' | 'note-map' | 'symbol' | 'term' | 'map'; id: string }
+  | { kind: 'note' | 'note-map' | 'symbol' | 'term' | 'map' | 'image'; id: string }
   | { kind: 'formula'; id: string; blockId: string };
 
 export function workspacePageKey(page: ResearchWorkspacePage) {
@@ -27,6 +27,8 @@ export function workspacePageTitle(state: ResearchNotebookState, page: ResearchW
       return state.symbols.find(item => item.id === page.id)?.name;
     case 'term':
       return state.terms?.find(item => item.id === page.id)?.name;
+    case 'image':
+      return state.imageLibrary?.find(item => item.assetId === page.id)?.name;
     case 'map': {
       const map = state.theoryMaps?.documents.find(item => item.id === page.id);
       return map?.kind === 'global' && map.title === '全局地图' ? t('全局地图') : map?.title;

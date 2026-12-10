@@ -13,6 +13,13 @@ export const mediaAssetIdPattern = /^[a-f0-9]{64}$/;
 export const imageLibraryNameLimit = 512;
 export interface ResearchLibraryImage { assetId: string; name: string; originalAssetId?: string }
 
+export function researchLibraryImageSources(image: ResearchLibraryImage): Pick<ResearchMediaBlock, 'source' | 'illustratorOriginal'> {
+  return {
+    source: { type: 'asset', assetId: image.assetId },
+    illustratorOriginal: image.originalAssetId ? { type: 'asset', assetId: image.originalAssetId } : undefined,
+  };
+}
+
 export function addResearchLibraryImage(images: ResearchLibraryImage[], image: ResearchLibraryImage): ResearchLibraryImage[] {
   const existingAsset = images.findIndex(item => item.assetId === image.assetId);
   if (existingAsset >= 0) return images;

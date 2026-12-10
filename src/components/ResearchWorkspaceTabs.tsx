@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Atom, BookOpen, FileText, Network, Sigma, X } from 'lucide-react';
+import { Atom, BookOpen, FileText, Images, Network, Sigma, X } from 'lucide-react';
 import { t } from '../i18n/locale.ts';
 import type { ResearchWorkspacePage } from '../state/researchWorkspacePages.ts';
 import './ResearchWorkspaceTabs.css';
@@ -10,7 +10,7 @@ export interface ResearchWorkspaceTab {
   kind: ResearchWorkspacePage['kind'];
 }
 
-const icons = { note: FileText, 'note-map': Network, formula: Sigma, symbol: Atom, term: BookOpen, map: Network };
+const icons = { note: FileText, 'note-map': Network, formula: Sigma, symbol: Atom, term: BookOpen, map: Network, image: Images };
 
 export default function ResearchWorkspaceTabs({ tabs, activeId, onSelect, onClose }: {
   tabs: readonly ResearchWorkspaceTab[];

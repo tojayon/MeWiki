@@ -66,15 +66,18 @@ test("saves selected images independently, renders them after reload, and keeps 
   await expect(image).toBeVisible();
   const toolbar = block.locator(".research-media-toolbar");
   const imageBounds = (await image.boundingBox())!;
-  const toolbarBounds = (await toolbar.boundingBox())!;
+  let toolbarBounds = (await toolbar.boundingBox())!;
+  const figureBounds = (await block.locator(".research-media-block").boundingBox())!;
+  expect(figureBounds.x + figureBounds.width - imageBounds.x - imageBounds.width).toBeLessThan(2);
   expect(toolbarBounds.x).toBeGreaterThanOrEqual(imageBounds.x + imageBounds.width);
   expect(toolbarBounds.y).toBeLessThan(imageBounds.y + imageBounds.height / 2);
   await expect(toolbar).toHaveCSS("flex-direction", "column");
   await block.getByRole("button", { name: "图片左对齐", exact: true }).click();
   const deleteButton = block.locator("xpath=..").getByRole("button", { name: "删除笔记内容块", exact: true });
-  await expect(deleteButton).toBeVisible();
+  await expect(deleteButton).toHaveCSS("opacity", "1");
   const deleteBounds = (await deleteButton.boundingBox())!;
-  expect(deleteBounds.x).toBeGreaterThanOrEqual(toolbarBounds.x + toolbarBounds.width);
+  toolbarBounds = (await toolbar.boundingBox())!;
+  expect(Math.abs(deleteBounds.x + deleteBounds.width / 2 - toolbarBounds.x - toolbarBounds.width / 2)).toBeLessThan(1);
   await block.getByRole("textbox", { name: "图片图注", exact: true }).fill("月面观测");
   await block.getByRole("button", { name: "图片设置", exact: true }).click();
   await block.getByRole("textbox", { name: "图片替代说明", exact: true }).fill("月面示意图");
@@ -97,15 +100,16 @@ test("saves selected images independently, renders them after reload, and keeps 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: "docs/evidence/research-media-mobile.png", fullPage: true });
   await runNotebookAction(page.getByTestId("research-notebook"), "切换为只读模式");
-  const readOnlyImage = page.locator(".research-media-block[data-media-kind='image']");
-  const readOnlyToolbar = readOnlyImage.locator(".research-media-toolbar");
+  const readOnlyToolbar = page.locator(".research-media-block[data-media-kind='image'] .research-media-toolbar");
   await expect(readOnlyToolbar).toHaveCSS("flex-direction", "column");
   const zoomBounds = (await readOnlyToolbar.getByRole("button", { name: "放大图片", exact: true }).boundingBox())!;
-  const downloadBounds = (await readOnlyToolbar.getByRole("link", { name: "下载图片原件", exact: true }).boundingBox())!;
-  expect(Math.abs(zoomBounds.x - downloadBounds.x)).toBeLessThan(1);
+  const downloadBounds = (await readOnlyToolbar.locator(".research-media-download").boundingBox())!;
+  expect(Math.abs(zoomBounds.x + zoomBounds.width / 2 - downloadBounds.x - downloadBounds.width / 2)).toBeLessThan(1);
   expect(downloadBounds.y).toBeGreaterThan(zoomBounds.y);
-  const readOnlyImageBounds = (await readOnlyImage.getByRole("img").boundingBox())!;
-  expect((await readOnlyToolbar.boundingBox())!.x).toBeGreaterThanOrEqual(readOnlyImageBounds.x + readOnlyImageBounds.width);
+  const readOnlyImage = page.locator(".research-media-block[data-media-kind='image'] .research-media-visual img");
+  const readOnlyImageBounds = (await readOnlyImage.boundingBox())!;
+  const readOnlyFigureBounds = (await page.locator(".research-media-block[data-media-kind='image']").boundingBox())!;
+  expect(readOnlyFigureBounds.x + readOnlyFigureBounds.width - readOnlyImageBounds.x - readOnlyImageBounds.width).toBeLessThan(2);
 });
 test("migrates browser originals before binding the local library and exports a backup with attachments", async ({ page }) => {
   const block = await insertImage(page);
@@ -303,7 +307,7 @@ test("exports browser originals through a temporary file and restores that ZIP i
   await expect(block.getByRole("textbox", { name: "图片图注", exact: true })).toHaveValue("浏览器附件备份");
 });
 
-test("keeps reused originals intact when replacement fails or succeeds and removes cancelled empty insertions", async ({ page }) => {
+test("keeps reused originals intact and retains empty image blocks when the file picker is cancelled", async ({ page }) => {
   const inserted = await insertImage(page);
   await inserted.getByLabel("选择图片文件", { exact: true }).setInputFiles([
     { name: "shared.png", mimeType: "image/png", buffer: png },
@@ -314,7 +318,9 @@ test("keeps reused originals intact when replacement fails or succeeds and remov
   await expect(first.getByRole("img")).toBeVisible(); await expect(second.getByRole("img")).toBeVisible();
   const oldSrc = await first.getByRole("img").getAttribute("src");
   const sharedSrc = await second.getByRole("img").getAttribute("src");
-  await first.getByRole("button", { name: "替换图片", exact: true }).click();
+  const replaceButton = first.getByRole("button", { name: "替换图片", exact: true });
+  await replaceButton.focus();
+  await replaceButton.click();
   await first.getByLabel("选择图片文件", { exact: true }).setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("not an image") });
   await expect(first.getByRole("alert")).toContainText("文件内容不是受支持的图片");
   await expect(first.getByRole("img")).toHaveAttribute("src", oldSrc!);
@@ -323,10 +329,39 @@ test("keeps reused originals intact when replacement fails or succeeds and remov
   await expect(second.getByRole("img")).toHaveAttribute("src", sharedSrc!);
   const empty = await insertImage(page);
   await empty.getByLabel("选择图片文件", { exact: true }).dispatchEvent("cancel");
-  await expect(blocks).toHaveCount(2);
+  await expect(blocks).toHaveCount(3);
   await page.reload();
+  await expect(blocks).toHaveCount(3);
   await expect(blocks.locator("img")).toHaveCount(2);
   await expect(second.getByRole("img")).toBeVisible();
+});
+
+test("picks or drags library images into an existing image block and drags them into note content", async ({ page }) => {
+  await page.getByRole("tab", { name: "图片库", exact: true }).click();
+  const library = page.getByRole("complementary", { name: "图片库", exact: true });
+  await library.getByLabel("导入图片文件").setInputFiles({ name: "moon.png", mimeType: "image/png", buffer: png });
+  const thumbnail = library.getByRole("button", { name: "预览图片 moon.png", exact: true });
+  await expect(thumbnail).toBeVisible();
+
+  const first = await insertImage(page);
+  await first.getByRole("button", { name: "从图片库选择", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "从图片库选择", exact: true });
+  await picker.getByRole("searchbox", { name: "搜索图片" }).fill("moon");
+  await picker.getByRole("button", { name: "moon.png", exact: true }).click();
+  await expect(first.getByRole("img", { name: "moon.png" })).toBeVisible();
+
+  const empty = await insertImage(page);
+  await thumbnail.dragTo(empty.locator(".research-media-importer"));
+  const images = page.locator(".research-note-page .research-media-block");
+  await expect(images).toHaveCount(2);
+  await expect(empty.getByRole("img", { name: "moon.png" })).toBeVisible();
+
+  await thumbnail.dragTo(page.locator(".research-note-insert-tail"));
+  await expect(images).toHaveCount(3);
+  const sources = await page.evaluate(() => JSON.parse(localStorage.getItem("mewiki:research-notebook")!).notes[0].blocks.map(block => block.source?.assetId));
+  expect(sources).toHaveLength(3);
+  expect(sources[0]).toMatch(/^[a-f0-9]{64}$/);
+  expect(new Set(sources).size).toBe(1);
 });
 
 test("routes image paste from media controls and body editors while leaving formula paste alone", async ({ page }) => {

@@ -1,11 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { createResearchNote } from '../src/domain/researchNotebook.ts';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
-import { closeSettingsPage, openSettingsSection } from './helpers/settings.ts';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAYCAYAAACbU/80AAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAN0lEQVRIie2WsQ0AAAjC+JqfeLKe4dKB3QSEpoNPxQOqBTOE+IZYRLWK5xjhHCOQVCSbUMpLDg7V2l2IkGDTEwAAAABJRU5ErkJggg==', 'base64');
 const settings = path.resolve(process.env.MEWIKI_RESEARCH_SETTINGS || '.mewiki/media-e2e-settings.json');
@@ -29,9 +27,8 @@ function transparentIllustratorPdf() {
   return Buffer.from(source);
 }
 
-test('imports a local picture independently, migrates it to disk, and reuses it in two notes', async ({ page }, info) => {
+test('imports a local picture independently, opens a detail tab, and reuses it in two notes', async ({ page }, info) => {
   await rm(settings, { force: true });
-  const root = await mkdtemp(path.join(tmpdir(), 'mewiki-image-library-'));
   try {
     const notes = ['观测笔记', '分析笔记'].map(title => ({ ...createResearchNote(title), library: 'research' as const }));
     const notebook = { ...createNotebookFixture(), open: true, view: 'notes' as const, activeNoteId: notes[0].id, notes };
@@ -67,37 +64,47 @@ test('imports a local picture independently, migrates it to disk, and reuses it 
     await imagesTab.click();
     await expect(previewButton).toBeVisible();
 
-    await openSettingsSection(page, 'storage');
-    const storage = page.getByTestId('research-library-storage');
-    await storage.getByRole('textbox', { name: '本地保存路径', exact: true }).fill(path.join(root, '资料库'));
-    await storage.getByRole('button', { name: '检查路径', exact: true }).click();
-    await storage.getByRole('button', { name: '迁移到此目录', exact: true }).click();
-    await expect(storage.getByText('本地自动保存已启用', { exact: true })).toBeVisible();
-    await closeSettingsPage(page);
     await page.reload();
     await imagesTab.click();
     await previewButton.click();
-    const preview = page.getByTestId('research-image-library-preview');
-    const image = preview.getByRole('img', { name: 'moon.png', exact: true });
+    const imagePage = page.locator('.research-image-workspace-page');
+    const image = imagePage.getByRole('img', { name: 'moon.png', exact: true });
     await expect(image).toBeVisible();
-    const previewSurface = preview.locator('.device-record-modal-content');
-    await expect(previewSurface).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(imagePage.locator('.research-image-workspace-visual')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     await page.evaluate(() => { document.documentElement.dataset.mewikiTheme = 'dark'; });
-    await expect(previewSurface).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(imagePage.locator('.research-image-workspace-visual')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     await page.evaluate(() => { document.documentElement.removeAttribute('data-mewiki-theme'); });
-    await expect(image).toHaveAttribute('src', /\/api\/research-library\/media\/assets\//);
-    await preview.getByRole('button', { name: '插入到当前笔记' }).click();
-    const firstImage = page.locator('.research-media-block img');
-    await expect(firstImage).toBeVisible();
-    const original = await firstImage.getAttribute('src');
+    await expect(image).toHaveAttribute('src', /^blob:/);
+    await expect(imagePage.getByText('文件名', { exact: true })).toBeVisible();
+    await expect(imagePage.getByRole('heading', { name: /插入图片的笔记/ })).toBeVisible();
+    await imagePage.getByRole('button', { name: '插入到当前笔记' }).click();
+    await expect(page.locator('.research-media-block img')).toHaveAttribute('alt', 'moon.png');
+    await expect(imagePage.getByRole('button', { name: '观测笔记', exact: true })).toBeVisible();
+    await imagePage.getByRole('button', { name: '观测笔记', exact: true }).click();
+    await expect(imagePage).toBeHidden();
+    await expect(page.getByLabel('笔记标题', { exact: true })).toHaveValue('观测笔记');
+    await previewButton.click();
+    await expect(imagePage).toBeVisible();
+
+    await page.getByRole('tab', { name: '标签页管理', exact: true }).click();
+    const tabs = page.getByRole('tabpanel', { name: '标签页管理', exact: true });
+    const imageTab = tabs.getByRole('button', { name: 'moon.png', exact: true });
+    await expect(imageTab).toHaveAttribute('aria-current', 'page');
+    await tabs.getByRole('button', { name: '观测笔记', exact: true }).click();
+    await expect(imagePage).toBeHidden();
+    await imageTab.click();
+    await expect(imagePage).toBeVisible();
 
     await page.getByRole('tab', { name: '研究记录', exact: true }).click();
     await page.getByText('分析笔记', { exact: true }).click();
     await expect(page.getByLabel('笔记标题', { exact: true })).toHaveValue('分析笔记');
     await imagesTab.click();
     await previewButton.click();
-    await preview.getByRole('button', { name: '插入到当前笔记' }).click();
-    await expect(page.locator('.research-media-block img')).toHaveAttribute('src', original!);
+    await imagePage.getByRole('button', { name: '插入到当前笔记' }).click();
+    await expect(page.locator('.research-media-block img')).toHaveAttribute('alt', 'moon.png');
+    await expect(imagePage.getByRole('button', { name: '观测笔记', exact: true })).toBeVisible();
+    await expect(imagePage.getByRole('button', { name: '分析笔记', exact: true })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('image-detail-desktop.png') });
 
     await page.setViewportSize({ width: 390, height: 844 });
     const collapse = page.getByRole('button', { name: '收起笔记左侧面板', exact: true });
@@ -106,13 +113,17 @@ test('imports a local picture independently, migrates it to disk, and reuses it 
     await expect(previewButton).toBeVisible();
     await previewButton.click();
     await expect(image).toBeVisible();
-    const bounds = (await preview.boundingBox())!;
+    const bounds = (await imagePage.boundingBox())!;
     expect(bounds.x).toBeGreaterThanOrEqual(0);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: info.outputPath('image-detail-mobile.png') });
+    await page.getByRole('tab', { name: '标签页管理', exact: true }).click();
+    const mobileTabs = page.getByRole('tabpanel', { name: '标签页管理', exact: true });
     await page.screenshot({ path: info.outputPath('image-library-mobile.png') });
+    await mobileTabs.getByRole('button', { name: '关闭标签页 moon.png', exact: true }).click();
+    await expect(imagePage).toBeHidden();
   } finally {
     await rm(settings, { force: true });
-    await rm(root, { recursive: true, force: true });
   }
 });
 
@@ -137,8 +148,8 @@ test('imports Illustrator into the image library and inserts its preview with th
     await expect(previewButton).toBeVisible();
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mewiki:research-notebook')!).imageLibrary[0].assetId)).not.toBe('f'.repeat(64));
     await previewButton.click();
-    const preview = page.getByTestId('research-image-library-preview');
-    const previewImage = preview.getByRole('img', { name: 'transparent.ai', exact: true });
+    const imagePage = page.locator('.research-image-workspace-page');
+    const previewImage = imagePage.getByRole('img', { name: 'transparent.ai', exact: true });
     await expect(previewImage).toBeVisible();
     const alphaSummary = await previewImage.evaluate(image => {
       const canvas = document.createElement('canvas');
@@ -156,11 +167,12 @@ test('imports Illustrator into the image library and inserts its preview with th
     });
     expect(alphaSummary.transparentPixels, `${alphaSummary.width}x${alphaSummary.height} preview pixels should have a white opaque background`).toBe(0);
     expect(alphaSummary.cornerPixel).toEqual([255, 255, 255, 255]);
-    await expect(preview.getByRole('link', { name: '下载原件', exact: true })).toHaveAttribute('download', 'transparent.ai');
-    await preview.getByRole('button', { name: '插入到当前笔记', exact: true }).click();
-    const image = page.locator('.research-media-block img');
-    await expect(image).toBeVisible();
-    await expect(image).toHaveAttribute('alt', 'transparent.ai');
+    await expect(imagePage.getByText('application/postscript', { exact: true })).toBeVisible();
+    await expect(imagePage.getByText('transparent.ai', { exact: true })).toHaveCount(2);
+    await expect(imagePage.getByRole('link', { name: '下载原件', exact: true })).toHaveAttribute('download', 'transparent.ai');
+    await imagePage.getByRole('button', { name: '插入到当前笔记', exact: true }).click();
+    await expect(imagePage.getByRole('button', { name: '插入 AI 图', exact: true })).toBeVisible();
+    await expect(imagePage.getByRole('button', { name: '插入到当前笔记' })).toBeVisible();
     const references = await page.evaluate(() => {
       const state = JSON.parse(localStorage.getItem('mewiki:research-notebook')!);
       return { library: state.imageLibrary, block: state.notes[0].blocks.find(block => block.type === 'media') };

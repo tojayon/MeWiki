@@ -1,6 +1,6 @@
 import { useLocale } from "../i18n/react.ts";
 import { t } from "../i18n/locale.ts";
-import { useLayoutEffect, useMemo, useRef, useState, type ContextType, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ContextType, type DragEvent, type ReactNode } from "react";
 import ResearchRichBlock from "./ResearchRichBlock.tsx";
 import { isResearchRichBlock } from "../domain/researchRichContent.ts";
 import { Eye, FileText, Pencil, Trash2, Unlink, X } from "lucide-react";
@@ -26,8 +26,9 @@ import { type ResearchMediaBlock as MediaBlock } from '../domain/researchMedia.t
 import ResearchBlockInsert, { type BlockInsertOptions, type BlockInsertPosition } from './ResearchBlockInsert.tsx';
 import type { ResearchContentType } from '../domain/researchNotebook.ts';
 import type { ResearchBlockContainer } from '../domain/researchBlockTree.ts';
+import { researchImageDragType } from '../state/researchImageDrag.ts';
 
-export default function ResearchReadingPane({ pane, note, state, active, target, onActivate, onSelectBlockActions, isBlockActionsActive, onClose, onDetach, onOpenNote, onPatchBlock, onInsertBlock, onChangeBlockType, onDeleteBlock, canDeleteBlock, onCopyBlockMarkdown, onSendBlockToAi, canInsertEvidence, onPatchTitle, onContentRef }: {
+export default function ResearchReadingPane({ pane, note, state, active, target, onActivate, onSelectBlockActions, isBlockActionsActive, onClose, onDetach, onOpenNote, onPatchBlock, onInsertBlock, onChangeBlockType, onDeleteBlock, canDeleteBlock, onCopyBlockMarkdown, onSendBlockToAi, onLibraryImageDrop, canInsertEvidence, onPatchTitle, onContentRef }: {
   pane: ReadingPane; note: ResearchNote; state: ResearchNotebookState; active: boolean;
   target?: ReadingContentTarget;
   onActivate: () => void; onClose: () => void; onDetach: () => void;
@@ -41,6 +42,7 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
   canDeleteBlock: (block: ResearchNotebookBlock) => boolean;
   onCopyBlockMarkdown: (noteId: string, blockId: string) => Promise<void>;
   onSendBlockToAi: (noteId: string, blockId: string) => void;
+  onLibraryImageDrop: (event: DragEvent<HTMLElement>, noteId: string) => void;
   canInsertEvidence: boolean;
   onPatchTitle: (noteId: string, title: string) => void;
   onContentRef: (element: HTMLDivElement | null) => void;
@@ -123,7 +125,18 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
         {pane.parentId ? <button type="button" data-ui="icon-action" aria-label={t`解绑阅读笔记 ${note.title}`} title={t("解绑后，关闭来源笔记时保留此屏及其下游")} onClick={onDetach}><Unlink size={14} /></button> : <span className="research-reading-independent">{t("独立")}</span>}
         <button type="button" data-ui="icon-action" aria-label={t`关闭阅读笔记 ${note.title}`} title={t("关闭此屏及仍绑定的下游笔记")} onClick={onClose}><X size={15} /></button>
       </header>
-      <div className="research-note-page" ref={element => { content.current = element; onContentRef(element); }}><div className="research-note-scroll"><div className="research-note-blocks research-note-blocks-with-controls">{note.blocks.map(block => render(block))}{!note.blocks.length && <p className="research-empty-note">{t("这篇笔记暂无内容。")}</p>}</div></div></div>
+      <div className="research-note-page" ref={element => { content.current = element; onContentRef(element); }}
+        onDragOver={event => {
+          if (editing && event.dataTransfer.types.includes(researchImageDragType)) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "copy";
+          }
+        }}
+        onDrop={event => {
+          if (editing && event.dataTransfer.types.includes(researchImageDragType)) onLibraryImageDrop(event, note.id);
+        }}>
+        <div className="research-note-scroll"><div className="research-note-blocks research-note-blocks-with-controls">{note.blocks.map(block => render(block))}{!note.blocks.length && <p className="research-empty-note">{t("这篇笔记暂无内容。")}</p>}</div></div>
+      </div>
       <footer className="research-reading-pane-footer">{editing ? t("编辑模式") : t("只读对照")}<span>{pane.parentId ? t("随来源关闭 · 可解绑") : t("独立阅读")}</span></footer>
     </section>
   </ResearchNoteLinkContext.Provider>;

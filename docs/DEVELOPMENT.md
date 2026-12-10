@@ -118,7 +118,7 @@ AI 原位置逐项审阅：`AiInlineSuggestion` 在块／标签／属性附近�
 
 ## 目录与边界
 
-本地图片库在 `ResearchNotebook` 左侧切换，条目保存在资料库的可选 `imageLibrary` 字段，按原件 SHA-256 去重。原件和缩略图使用既有附件服务或浏览器附件存储。迁移与整库 ZIP 通过 `researchLibraryMediaAssetIds()` 收集笔记和图片库引用，单篇 Markdown 只收集该笔记可见的资源。图片插入后使用原生媒体块。操作见[本地图片库](wiki/10-media.md#本地图片库)，验收入口为 `e2e/research-image-library.spec.ts` 和 `researchMediaArchive.test.ts`。
+本地图片库在 `ResearchNotebook` 左侧切换，条目保存在资料库的可选 `imageLibrary` 字段，按原件 SHA-256 去重。原件和缩略图使用既有附件服务或浏览器附件存储。点击缩略图按稳定资源 ID 打开中间工作区标签页，展示白底图片、资源元数据和引用笔记。图片插入后使用原生媒体块。迁移与整库 ZIP 通过 `researchLibraryMediaAssetIds()` 收集笔记和图片库引用，单篇 Markdown 只收集该笔记可见的资源。操作见[本地图片库](wiki/10-media.md#本地图片库)，验收入口为 `e2e/research-image-library.spec.ts`、`researchWorkspacePages.test.ts` 和 `researchMediaArchive.test.ts`。
 
 | 目录 | 内容 |
 | --- | --- |

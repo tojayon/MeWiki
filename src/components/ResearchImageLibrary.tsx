@@ -1,4 +1,4 @@
-import { FilePlus2, Image, Search, Upload } from 'lucide-react';
+import { Image, Search, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { addResearchLibraryImage, imageLibraryNameLimit, mediaFileAccept, type ResearchLibraryImage } from '../domain/researchMedia.ts';
 import { mediaBlockFileKind } from '../domain/researchMediaFormats.ts';
@@ -6,56 +6,62 @@ import { t } from '../i18n/locale.ts';
 import { localizeMediaError } from '../i18n/mediaError.ts';
 import { importResearchMediaBlock } from '../state/importResearchMediaBlock.ts';
 import { useResearchLibrary } from '../state/useResearchNotebook.ts';
+import { useLibraryWorkspace } from '../state/LibraryWorkspaceContext.ts';
+import { researchImageDragType } from '../state/researchImageDrag.ts';
 import DeviceInspectorModal from './DeviceInspectorModal.tsx';
 import { refreshResearchMediaAsset, useResearchMediaSource } from './useResearchMediaSource.ts';
 import './ResearchImageLibrary.css';
 
 const pageSize = 24;
 
-function ImageThumbnail({ image, onOpen }: { image: ResearchLibraryImage; onOpen: () => void }) {
+function ImageThumbnail({ image, onOpen, libraryId }: { image: ResearchLibraryImage; onOpen: () => void; libraryId?: string }) {
   const view = useResearchMediaSource({ type: 'asset', assetId: image.assetId });
   return <li>
-    <button type="button" className="research-image-library-item" aria-label={t`预览图片 ${image.name}`} title={image.name} onClick={onOpen}>
+    <button type="button" className="research-image-library-item" aria-label={libraryId ? t`预览图片 ${image.name}` : undefined} title={image.name}
+      draggable={!!libraryId} onClick={onOpen} onDragStart={event => {
+        if (!libraryId) return;
+        event.dataTransfer.effectAllowed = 'copy';
+        event.dataTransfer.setData(researchImageDragType, JSON.stringify([libraryId, image.assetId]));
+      }}>
       <span className="research-image-library-thumbnail">
-        {view.previewUrl ? <img src={view.previewUrl} alt="" loading="lazy" decoding="async" /> : <Image size={20} aria-hidden="true" />}
+        {view.previewUrl ? <img src={view.previewUrl} alt="" draggable={false} loading="lazy" decoding="async" /> : <Image size={20} aria-hidden="true" />}
       </span>
       <span className="research-image-library-name">{image.name}</span>
     </button>
   </li>;
 }
 
-function ImagePreview({ image, onClose, onInsert }: { image: ResearchLibraryImage; onClose: () => void; onInsert?: () => void }) {
-  const view = useResearchMediaSource({ type: 'asset', assetId: image.assetId });
-  const originalView = useResearchMediaSource(image.originalAssetId ? { type: 'asset', assetId: image.originalAssetId } : undefined);
-  const downloadUrl = image.originalAssetId ? originalView.originalUrl : view.originalUrl;
-  const insertLabel = t('插入到当前笔记');
-  return <DeviceInspectorModal open title={image.name} testId="research-image-library-preview" className="research-media-preview-dialog research-image-library-preview-dialog" onClose={onClose}>
-    {view.previewUrl ? <img src={view.previewUrl} alt={image.name} /> : <p role="status">
-      {view.loading ? t('正在读取') : view.error ? localizeMediaError(view.error) : t('无法预览，可下载原件。')}
-    </p>}
-    <div className="research-image-library-preview-actions">
-      {downloadUrl && <a href={downloadUrl} download={image.name}>{t('下载原件')}</a>}
-      {onInsert && <button type="button" disabled={!view.asset || view.busy} onClick={onInsert}>
-        <FilePlus2 size={15} aria-hidden="true" />{insertLabel}
-      </button>}
-    </div>
+export function ResearchLibraryImagePicker({ onSelect, onClose }: {
+  onSelect: (image: ResearchLibraryImage) => void;
+  onClose: () => void;
+}) {
+  const { notebook } = useResearchLibrary();
+  const [query, setQuery] = useState('');
+  const [limit, setLimit] = useState(pageSize);
+  const search = query.trim().toLocaleLowerCase();
+  const matches = (notebook.imageLibrary ?? []).filter(image => image.name.toLocaleLowerCase().includes(search));
+  return <DeviceInspectorModal open title={t('从图片库选择')} className="research-library-image-picker" onClose={onClose}>
+    <input type="search" data-ui="search-input" aria-label={t('搜索图片')} placeholder={t('搜索图片')}
+      value={query} onChange={event => { setQuery(event.target.value); setLimit(pageSize); }} autoFocus />
+    {matches.length ? <ul className="research-image-library-grid">
+      {matches.slice(0, limit).map(image => <ImageThumbnail key={image.assetId} image={image} onOpen={() => onSelect(image)} />)}
+    </ul> : <p>{search ? t('没有匹配的图片') : t('图片库为空。')}</p>}
+    {matches.length > limit && <button type="button" onClick={() => setLimit(limit + pageSize)}>{t('加载更多')}</button>}
   </DeviceInspectorModal>;
 }
 
-export default function ResearchImageLibrary({ canInsert, onInsert }: {
-  canInsert: boolean;
-  onInsert: (image: ResearchLibraryImage) => void;
+export default function ResearchImageLibrary({ onOpenImage }: {
+  onOpenImage: (image: ResearchLibraryImage) => void;
 }) {
   const { notebook, directory, controller, busy } = useResearchLibrary();
+  const { profile } = useLibraryWorkspace();
   const input = useRef<HTMLInputElement>(null);
   const operation = useRef<AbortController | null>(null);
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(pageSize);
-  const [selectedId, setSelectedId] = useState<string>();
   const [progress, setProgress] = useState<{ current: number; total: number }>();
   const [errors, setErrors] = useState<{ name: string; message: string }[]>([]);
   const entries = notebook.imageLibrary ?? [];
-  const selected = entries.find(image => image.assetId === selectedId);
   const search = query.trim().toLocaleLowerCase();
   const matches = entries.filter(image => image.name.toLocaleLowerCase().includes(search));
 
@@ -125,13 +131,9 @@ export default function ResearchImageLibrary({ canInsert, onInsert }: {
         {errors.map(({ name, message }, index) => <li key={index}>{name} · {localizeMediaError(message)}</li>)}
       </ul>}
       {matches.length ? <ul className="research-image-library-grid">
-        {matches.slice(0, limit).map(image => <ImageThumbnail key={image.assetId} image={image} onOpen={() => setSelectedId(image.assetId)} />)}
+        {matches.slice(0, limit).map(image => <ImageThumbnail key={image.assetId} image={image} libraryId={profile.id} onOpen={() => onOpenImage(image)} />)}
       </ul> : !progress && <p>{search ? t('没有匹配的图片') : t('图片库为空。')}</p>}
       {matches.length > limit && <button type="button" onClick={() => setLimit(limit + pageSize)}>{t('加载更多')}</button>}
     </div>
-    {selected && <ImagePreview image={selected} onClose={() => setSelectedId(undefined)} onInsert={canInsert ? () => {
-      onInsert(selected);
-      setSelectedId(undefined);
-    } : undefined} />}
   </aside>;
 }

@@ -1,9 +1,12 @@
 .research-media-block { margin: 4px 0; min-width: 0; color: var(--mewiki-ui-ink); }
 .research-media-toolbar { display: flex; gap: 3px; align-items: center; min-height: 30px; flex-wrap: wrap; }
-.research-media-block[data-media-kind="image"] { display: grid; grid-template-columns: minmax(0, 1fr) 29px; grid-template-areas: "visual toolbar" "caption caption"; align-items: start; column-gap: 5px; }
-.research-media-block[data-media-kind="image"] > .research-media-toolbar { grid-area: toolbar; min-width: 0; flex-direction: column; flex-wrap: nowrap; align-items: center; justify-content: flex-start; }
-.research-media-block[data-media-kind="image"] > .research-media-visual { grid-area: visual; min-width: 0; }
-.research-media-block[data-media-kind="image"] > figcaption { grid-area: caption; }
+.research-note-block:has(> .research-media-block[data-media-kind="image"]) > .research-media-block { position: static; }
+.research-note-block:has(> .research-media-block[data-media-kind="image"]) > .research-media-block > .research-media-toolbar { position: absolute; z-index: 2; top: 32px; right: 2px; width: 26px; min-height: 0; flex-direction: column; flex-wrap: nowrap; align-items: center; justify-content: flex-start; }
+.research-note-block:has(> .research-media-block[data-media-kind="image"]):not([data-block-actions-active="true"]) > .research-media-block > .research-media-toolbar { opacity: 0; pointer-events: none; }
+.research-note-block[data-block-actions-active="true"] > .research-media-block > .research-media-toolbar,
+.research-note-block:has(> .research-media-block[data-media-kind="image"] > .research-media-toolbar:focus-within) > .research-media-block > .research-media-toolbar { opacity: 1; pointer-events: auto; }
+.research-reading-pane.is-readonly .research-note-block:has(> .research-media-block[data-media-kind="image"]) > .research-media-block > .research-media-toolbar,
+.research-notebook-editor.is-readonly .research-note-block:has(> .research-media-block[data-media-kind="image"]) > .research-media-block > .research-media-toolbar { top: 4px; }
 .research-media-toolbar button[aria-pressed="true"] { color: var(--mewiki-ui-accent); background: var(--mewiki-ui-selected); }
 .research-media-toolbar-divider { height: 16px; border-left: 1px solid var(--mewiki-ui-border); margin: 0 3px; }
 .research-media-download { display: inline-flex; align-items: center; justify-content: center; height: 26px; width: 26px; border-radius: 4px; color: var(--mewiki-ui-secondary); }

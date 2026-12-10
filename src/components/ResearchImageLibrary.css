@@ -33,6 +33,10 @@
   font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
 }
 .research-image-library-item:hover { background: var(--mewiki-ui-surface-muted); }
+.research-image-library-item[draggable="true"] { cursor: grab; }
+.research-library-image-picker { width: min(620px, calc(100vw - 32px)); }
+.research-library-image-picker > .device-record-modal-content { display: grid; gap: 8px; }
+.research-library-image-picker input { min-width: 0; }
 .research-image-library-thumbnail {
   display: grid;
   aspect-ratio: 4 / 3;
@@ -45,13 +49,3 @@
 .research-image-library-thumbnail > img { width: 100%; height: 100%; object-fit: contain; }
 .research-image-library-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .research-image-library-errors { overflow-wrap: anywhere; padding-inline-start: 16px; }
-.research-image-library-preview-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-block-start: 8px;
-}
-.research-image-library-preview-actions > button { display: inline-flex; align-items: center; gap: 4px; }
-.research-image-library-preview-dialog > .device-record-modal-content { background: #fff; }
