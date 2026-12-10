@@ -1,11 +1,12 @@
 import { serializeResearchFlowMarkdown } from './researchFlow.ts';
+import { calloutTitleText } from './researchCallout.ts';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import { renderedFormulaTex, type ResearchNotebookBlock, type ResearchNotebookState } from './researchNotebook.ts';
 import { findResearchBlock } from './researchBlockTree.ts';
-import { orderedNoteEmbedIds, resolveNoteEmbed } from './researchNoteEmbed.ts';
+import { NOTE_EMBED_MAX_DEPTH, orderedNoteEmbedIds, resolveNoteEmbed } from './researchNoteEmbed.ts';
 import { resolveSymbolEntry } from './researchDictionary.ts';
 import { formatTermReference, resolveDictionaryReference, resolveTermReferenceSymbol, termReferenceSelection } from './researchTerms.ts';
 import { parseResearchNoteLink } from './researchNoteLinks.ts';
@@ -139,9 +140,9 @@ export async function buildPublicationDocument(state: ResearchNotebookState, not
       }
     }
   };
-  const walk = async (items: readonly ResearchNotebookBlock[], ownerId: string, root: string, path: readonly string[]) => {
+  const walk = async (items: readonly ResearchNotebookBlock[], ownerId: string, root: string, path: readonly string[], referenceDepth = 0) => {
     for (const block of items) {
-      if (++visited > 1000 || path.length > 8) throw new Error('引用展开的内容过多，请缩小导出范围。');
+      if (++visited > 1000 || referenceDepth > NOTE_EMBED_MAX_DEPTH) throw new Error('引用展开的内容过多，请缩小导出范围。');
       const address = JSON.stringify([ownerId, block.id]);
       if (path.includes(address)) throw new Error('循环引用无法导出，请调整引用范围。');
       const next = [...path, address];
@@ -153,7 +154,10 @@ export async function buildPublicationDocument(state: ResearchNotebookState, not
           append(root, 'formula', renderedFormulaTex(block, state.symbols).tex, block.caption);
           if (block.showExplanation && block.conditions?.trim()) await prose(root, block.conditions);
           break;
-        case 'callout': await prose(root, [`> **${literal(block.title)}**`, ...block.text.split(/\r?\n/).map(line => `> ${line}`)].join('\n')); break;
+        case 'callout':
+          await prose(root, [`> **${literal(calloutTitleText(block))}**`, ...block.text.split(/\r?\n/).map(line => `> ${line}`)].join('\n'));
+          if (block.blocks?.length) await walk(block.blocks, ownerId, root, next, referenceDepth);
+          break;
         case 'external': await prose(root, [literal(block.title), block.summary, block.note].filter(Boolean).join('\n\n')); break;
         case 'evidence': await prose(root, [literal(block.runTitle), `t = ${block.time} s`, block.eventLabel, block.note].filter(Boolean).join('\n\n')); break;
         case 'bookmark': await prose(root, [block.title, block.description, block.siteName].filter(Boolean).join('\n\n')); break;
@@ -180,14 +184,14 @@ export async function buildPublicationDocument(state: ResearchNotebookState, not
           const tabs = options.allTabs ? block.tabs : [block.tabs.find(tab => tab.id === options.selectedTabs?.[block.id]) ?? block.tabs[0]].filter(Boolean);
           for (const tab of tabs) {
             if (tab.title) await prose(root, `### ${literal(tab.title)}`);
-            await walk(tab.blocks, ownerId, root, next);
+            await walk(tab.blocks, ownerId, root, next, referenceDepth);
           }
           break;
         }
         case 'noteEmbed': {
           const source = resolveNoteEmbed(state.notes, block);
           if (!source.note || source.items.some(item => !item.block)) throw new Error('引用来源笔记或内容已移除，请重新选择来源后导出。');
-          await walk(source.items.map(item => item.block!), source.note.id, root, next);
+          await walk(source.items.map(item => item.block!), source.note.id, root, next, referenceDepth + 1);
           break;
         }
         default: throw new Error('此内容类型尚不能导出，请缩小选择范围。');

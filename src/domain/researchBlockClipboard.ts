@@ -1,5 +1,6 @@
 import { externalContentText } from "../integrations/externalContent.ts";
 import { serializeBookmarkMarkdown } from "./researchBookmark.ts";
+import { calloutTitleText } from "./researchCallout.ts";
 import { researchTabsTitle } from "./researchExamples.ts";
 import { noteEmbedSelectionError, resolveNoteEmbed } from "./researchNoteEmbed.ts";
 import { serializeResearchFlowMarkdown } from "./researchFlow.ts";
@@ -20,7 +21,9 @@ export function researchBlockClipboardMarkdown(state: ResearchNotebookState, not
       case "heading": return clean(`${"#".repeat(item.level)} ${item.text}`) ?? "";
       case "list": return item.items.map(text => `- ${clean(text) ?? ""}`).join("\n");
       case "callout": {
-        const content = paragraphs(item.title && `**${escapeResearchMarkdownLabel(item.title)}**`, clean(item.text));
+        const heading = calloutTitleText(item);
+        const content = paragraphs(heading && `**${escapeResearchMarkdownLabel(heading)}**`, clean(item.text),
+          ...(item.blocks?.map(child => render(child, ownerId)) ?? []));
         return content && quote(content);
       }
       case "formula": {

@@ -1,5 +1,5 @@
 import type { ResearchNote, ResearchNotebookBlock } from './researchNotebook.ts';
-import { findResearchBlock, flattenResearchBlocks } from './researchBlockTree.ts';
+import { findResearchBlock, flattenResearchBlocks, researchContainerId } from './researchBlockTree.ts';
 
 export interface ResearchNoteEmbedBlock {
   id: string;
@@ -23,7 +23,7 @@ export function normalizeNoteEmbed(value: unknown): ResearchNoteEmbedBlock {
 /** Ancestors contain their children already; display selected blocks in the source's current order. */
 export function orderedNoteEmbedIds(note: ResearchNote, ids: readonly string[]): string[] {
   const selected = new Set(ids);
-  return flattenResearchBlocks(note.blocks).filter(block => selected.has(block.id) && !findResearchBlock(note.blocks, block.id)!.path.some(owner => selected.has(owner.exampleBlockId))).map(block => block.id);
+  return flattenResearchBlocks(note.blocks).filter(block => selected.has(block.id) && !findResearchBlock(note.blocks, block.id)!.path.some(owner => selected.has(researchContainerId(owner)))).map(block => block.id);
 }
 export function resolveNoteEmbed(notes: readonly ResearchNote[], reference: ResearchNoteEmbedBlock) {
   const note = notes.find(item => item.id === reference.sourceNoteId);
@@ -53,8 +53,9 @@ export function noteEmbedSelectionError(notes: readonly ResearchNote[], owner: {
         error = visit(source.id, findResearchBlock(source.blocks, id)!.block, depth + 1);
         if (error) break;
       }
-    } else if (block.type === 'examples') {
-      for (const child of block.tabs.flatMap(tab => tab.blocks)) { error = visit(noteId, child, depth); if (error) break; }
+    } else if (block.type === 'examples' || block.type === 'callout') {
+      const children = block.type === 'callout' ? block.blocks ?? [] : block.tabs.flatMap(tab => tab.blocks);
+      for (const child of children) { error = visit(noteId, child, depth); if (error) break; }
     }
     stack.delete(address);
     return error;
@@ -70,6 +71,7 @@ export function noteEmbedSelectionError(notes: readonly ResearchNote[], owner: {
 export function expandNoteEmbedBlocks(notes: readonly ResearchNote[], blocks: ResearchNotebookBlock[], ownerNoteId: string): ResearchNotebookBlock[] {
   const expand = (items: ResearchNotebookBlock[], noteId: string, path: string[]): ResearchNotebookBlock[] => items.flatMap(block => {
     if (block.type === 'examples') return [{ ...block, tabs: block.tabs.map(tab => ({ ...tab, blocks: expand(tab.blocks, noteId, path) })) }];
+    if (block.type === 'callout' && block.blocks?.length) return [{ ...block, blocks: expand(block.blocks, noteId, path) }];
     if (block.type !== 'noteEmbed') return [block];
     const address = JSON.stringify([noteId, block.id]);
     if (path.includes(address) || noteEmbedSelectionError(notes, { noteId, blockId: block.id }, block, false)) return [];
@@ -83,7 +85,7 @@ export function noteEmbedBlockLabel(block: ResearchNotebookBlock): string {
   if (block.type === 'paragraph' || block.type === 'heading' || block.type === 'markdown') return block.text;
   if (block.type === 'list') return block.items.join('\n');
   if (block.type === 'formula') return [block.caption, block.tex].filter(Boolean).join(' · ');
-  if (block.type === 'callout') return [block.title, block.text].filter(Boolean).join(' · ');
+  if (block.type === 'callout') return [block.title, block.subtitle?.text, block.text].filter(Boolean).join(' · ');
   if (block.type === 'media') return [block.alt, block.caption].filter(Boolean).join(' · ') || ({ image: '图片', audio: '音频', video: '视频', pdf: 'PDF 文档', file: '附件' })[block.kind];
   if (block.type === 'noteEmbed') return `引用笔记内容 · ${block.sourceTitle || '来源笔记'}`;
   if (block.type === 'examples') return block.title || '标签页';

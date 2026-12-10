@@ -12,6 +12,25 @@
    through the canvas to the caret surface. */
 .research-formula-math-canvas .katex-html { pointer-events: none; }
 .research-formula-math-canvas [data-formula-index] { pointer-events: auto; }
+.research-formula-math-canvas .research-formula-explicit-alignment {
+  position: relative;
+}
+.research-formula-math-canvas .research-formula-explicit-alignment::before {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -75%);
+  border-radius: 4px;
+  background: var(--mewiki-ui-warning-soft);
+  color: var(--mewiki-ui-warning);
+  font: 700 10px/12px var(--mewiki-interface-font-family, sans-serif);
+  text-align: center;
+  pointer-events: none;
+  content: "&";
+}
 .research-formula-interactive-expression .research-formula-selected,
 .research-formula-interactive-expression .research-formula-selected:hover {
   border-radius: 4px;

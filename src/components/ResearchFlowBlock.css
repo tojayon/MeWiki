@@ -421,10 +421,8 @@
   pointer-events: auto;
   --action-size: var(--flow-step-action-size);
 }
-@media (hover: hover) {
-  .research-flow-step-tools { opacity: 0; }
-  .research-flow-step:is(:hover, :focus-within) .research-flow-step-tools { opacity: 1; }
-}
+.research-flow-step-tools { opacity: 0; }
+.research-note-block[data-block-actions-active="true"] .research-flow-step-tools { opacity: 1; }
 
 .research-flow-swap-handle { cursor: grab; touch-action: none; }
 .research-flow-swap-handle[aria-pressed="true"] { cursor: grabbing; }

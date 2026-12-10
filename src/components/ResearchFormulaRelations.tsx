@@ -51,7 +51,7 @@ export function FormulaReadSurface({ parts, symbols, layout = "aligned", onInspe
   };
   return <div ref={ref} className="research-formula-read-expression" onClick={(event) => inspect(event.target)} onKeyDown={(event) => {
     if (event.key === "Enter" || event.key === " ") { event.preventDefault(); inspect(event.target); }
-  }}><Formula tex={formulaPartsToTex(parts, symbols, layout).tex} markedTex={model.tex} block interactive /></div>;
+  }}><Formula tex={formulaPartsToTex(parts, symbols, layout, { alignUnmarkedRows: true }).tex} markedTex={model.tex} block interactive /></div>;
 }
 
 function FormulaSourcePreview({ state, owner, part, onOpenFormula, showHeading = false }: {

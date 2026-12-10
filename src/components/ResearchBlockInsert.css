@@ -3,13 +3,15 @@
 :root .research-block-insert-trigger[data-ui="icon-action"][aria-label] { align-self: flex-end; }
 :root .research-block-insert[data-at-end="false"] > .research-block-insert-trigger[data-ui="icon-action"][aria-label] { height: 100%; min-height: 0; align-self: stretch; }
 .research-block-insert[data-at-end="true"] { align-items: flex-start; padding-top: 6px; }
-.research-note-block:hover > .research-block-insert > .research-block-insert-trigger,
-.research-note-insert-tail:hover > .research-block-insert > .research-block-insert-trigger,
+.research-note-block[data-block-actions-active="true"] > .research-block-insert > .research-block-insert-trigger,
+.research-note-block[data-block-actions-active="true"] .research-note-insert-tail > .research-block-insert > .research-block-insert-trigger,
+.research-note-block[data-block-actions-active="true"] + .research-note-insert-tail > .research-block-insert > .research-block-insert-trigger,
 .research-block-insert[data-open="true"] > .research-block-insert-trigger,
 .research-block-insert[data-copied] > .research-block-insert-trigger,
 .research-block-insert-trigger:focus-visible { opacity: 1; }
 .research-block-insert-trigger:hover, .research-block-insert[data-open="true"] > .research-block-insert-trigger { background: var(--mewiki-ui-selected); color: var(--mewiki-ui-accent); }
 .research-note-insert-tail { position: relative; min-height: 38px; padding: 6px 8px; }
+.research-note-insert-tail:only-child > .research-block-insert > .research-block-insert-trigger { opacity: 1; }
 .research-note-insert-tail > p { margin: 0; color: var(--mewiki-ui-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 11); line-height: 23px; }
 .research-block-insert-popover { position: fixed; inset: auto; display: flex; box-sizing: border-box; width: min(248px, calc(100vw - 24px)); max-height: min(420px, calc(100dvh - 24px)); flex-direction: column; gap: 5px; overflow: hidden; margin: 0; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 6px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); box-shadow: 0 5px 18px var(--mewiki-ui-shadow); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
 .research-block-insert-popover[data-mode="actions"] { width: min(156px, calc(100vw - 24px)); gap: 0; padding: 4px; }
@@ -36,9 +38,11 @@
 .research-block-insert-options button:focus-visible .research-block-insert-icon { color: var(--mewiki-ui-accent); }
 .research-block-insert-options button:disabled { color: var(--mewiki-ui-muted); opacity: 1; cursor: not-allowed; }
 .research-block-insert-options button:disabled .research-block-insert-icon { color: var(--mewiki-ui-muted); border-color: var(--mewiki-ui-border); }
+.research-block-insert-format { display: flex; align-items: center; gap: 3px; }
+.research-block-insert-format > button:first-child { min-width: 0; overflow-wrap: anywhere; }
+.research-block-insert-format > .research-block-insert-remove-format[data-ui="icon-action"] { display: grid; width: 26px; height: 26px; flex: 0 0 26px; place-items: center; padding: 0; }
 .research-block-insert-empty { margin: 12px 6px; color: var(--mewiki-ui-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 11); text-align: center; }
 .research-block-section-options { display: flex; flex-direction: column; gap: 1px; border-top: 1px solid var(--mewiki-ui-border); margin-top: 4px; padding-top: 4px; }
 .research-block-section-options > strong { padding: 3px 6px; color: var(--mewiki-ui-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 10); font-weight: 600; }
 .research-block-section-options > button { padding-left: 28px; }
 .research-block-section-options > button[aria-pressed="true"] { color: var(--mewiki-ui-accent); background: var(--mewiki-ui-selected); }
-@media (hover: none) { .research-block-insert-trigger { opacity: 1; } }

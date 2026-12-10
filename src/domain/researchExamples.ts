@@ -125,7 +125,7 @@ export function examplesText(block: ResearchExamplesBlock): string {
     if (child.type === 'external') return [child.title, child.summary, child.note].filter(Boolean).join('\n');
     if (child.type === 'noteEmbed') return `引用笔记内容 · ${child.sourceTitle || '来源笔记'}`;
     return child.type === "callout"
-      ? [child.title, child.text].filter(Boolean).join("\n")
+      ? [child.title, child.subtitle?.text, child.text, ...(child.blocks?.map(text) ?? [])].filter(Boolean).join("\n")
       : child.text;
   };
   const contents = block.tabs

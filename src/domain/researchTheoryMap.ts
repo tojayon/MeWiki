@@ -1,4 +1,5 @@
 import { isResearchRichBlock, researchRichText } from "./researchRichContent.ts";
+import { calloutTitleText } from "./researchCallout.ts";
 import type {
   ResearchNote,
   ResearchNotebookBlock,
@@ -44,6 +45,9 @@ export interface TheoryDocumentView {
   selectedNodeId?: string;
   layout: TheoryLayout;
 }
+export type TheoryMapCard =
+  | { id: string; type: "note"; noteId: string }
+  | { id: string; type: "line"; noteId: string; blockId: string };
 export interface TheoryMapDocument extends TheoryKnowledge {
   id: string;
   title: string;
@@ -51,6 +55,7 @@ export interface TheoryMapDocument extends TheoryKnowledge {
   createdAt: string;
   updatedAt: string;
   noteIds: string[];
+  cards?: TheoryMapCard[];
   view: TheoryDocumentView;
 }
 export interface TheoryMapWorkspace {
@@ -133,7 +138,7 @@ export function resolveTheoryReference(
         : block.type === "examples"
           ? `${researchTabsTitle(block)} · ${block.tabs.map(tab => tab.title).join("、")}`
         : block.type === "callout"
-          ? block.title
+          ? calloutTitleText(block)
           : block.type === "list"
             ? block.items.join("；").slice(0, 70)
             : block.type === "evidence"
@@ -344,6 +349,32 @@ export function normalizeTheoryMapDocument(
     { ...view, version: 1, layouts: { view: view?.layout } },
     [],
   );
+  const cards: TheoryMapCard[] = [];
+  for (const value of Array.isArray(item.cards) ? item.cards : []) {
+    const card = object(value);
+    if (
+      !card ||
+      typeof card.id !== "string" ||
+      !card.id ||
+      typeof card.noteId !== "string" ||
+      !card.noteId ||
+      cards.some((existing) => existing.id === card.id)
+    )
+      continue;
+    if (card.type === "note")
+      cards.push({ id: card.id, type: "note", noteId: card.noteId });
+    else if (
+      card.type === "line" &&
+      typeof card.blockId === "string" &&
+      card.blockId
+    )
+      cards.push({
+        id: card.id,
+        type: "line",
+        noteId: card.noteId,
+        blockId: card.blockId,
+      });
+  }
   return {
     id: item.id,
     title: item.title.trim(),
@@ -357,6 +388,7 @@ export function normalizeTheoryMapDocument(
         ? item.updatedAt
         : new Date().toISOString(),
     noteIds: uniqueStrings(item.noteIds),
+    ...(Array.isArray(item.cards) ? { cards } : {}),
     ...normalizeTheoryKnowledge(item),
     view: {
       expandedNoteIds: normalized.expandedNoteIds,
@@ -677,6 +709,30 @@ export function updateTheoryMapDocument(
       ),
     },
   };
+}
+
+export function addTheoryMapCard(
+  state: ResearchNotebookState,
+  card: TheoryMapCard,
+): ResearchNotebookState {
+  const doc = activeTheoryMapDocument(state);
+  if (doc.cards?.some((item) => item.id === card.id)) return state;
+  return updateTheoryMapDocument(state, {
+    ...doc,
+    cards: [...(doc.cards ?? []), card],
+  });
+}
+
+export function removeTheoryMapCard(
+  state: ResearchNotebookState,
+  id: string,
+): ResearchNotebookState {
+  const doc = activeTheoryMapDocument(state);
+  if (!doc.cards?.some((card) => card.id === id)) return state;
+  return updateTheoryMapDocument(state, {
+    ...doc,
+    cards: doc.cards.filter((card) => card.id !== id),
+  });
 }
 
 export function patchTheoryMapView(

@@ -41,10 +41,12 @@ import {
   ChevronDown,
   ChevronRight,
   FoldVertical,
+  FileText,
   GitBranch,
   Save,
   LayoutGrid,
   Link2,
+  ListPlus,
   ListTree,
   Pencil,
   Scan,
@@ -58,22 +60,28 @@ import ResearchMathText from "./ResearchMathText.tsx";
 import ResearchMarkdown from "./ResearchMarkdown.tsx";
 import UiInfo from './UiInfo.tsx';
 import ResearchExamples from "./ResearchExamples.tsx";
+import ResearchReadOnlyContent from "./ResearchReadOnlyContent.tsx";
+import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
 import {
   FormulaReadSurface,
   FormulaSymbolPopover,
 } from "./ResearchFormulaRelations.tsx";
 import {
   renderedFormulaTex,
+  type ResearchNote,
   type ResearchNotebookState,
 } from "../domain/researchNotebook.ts";
 import { getNoteReviewStatus } from "../domain/researchNoteOrganization.ts";
 import { flattenResearchBlocks } from "../domain/researchBlockTree.ts";
 import {
+  activeTheoryMapDocument,
+  addTheoryMapCard,
   buildResearchTheoryGraph,
   getResearchTheoryMap,
   patchTheoryMapView,
   saveNoteViewAsMap,
   removeTheoryRelation,
+  removeTheoryMapCard,
   researchTheoryCatalogue,
   resolveTheoryReference,
   saveTheoryRelation,
@@ -85,6 +93,7 @@ import {
   type ResearchTheoryMapState,
   type TheoryGraphEdge,
   type TheoryGraphNode,
+  type TheoryMapCard,
   type TheoryReference,
   type TheoryRelation,
 } from "../domain/researchTheoryMap.ts";
@@ -94,10 +103,15 @@ import "./ResearchTheoryMap.css";
 
 type FlowNode = Node<
   {
-    content: TheoryGraphNode;
+    content?: TheoryGraphNode;
+    card?: TheoryMapCard;
+    note?: ResearchNote;
+    state?: ResearchNotebookState;
     tex?: string;
     onSelect: () => void;
     onExpand: () => void;
+    onRemove?: () => void;
+    onOpenContent?: (ref: TheoryReference) => void;
   },
   "theory"
 >;
@@ -111,6 +125,105 @@ type FlowEdge = Edge<
   },
   "theory"
 >;
+function AddMapCardDialog({
+  state,
+  type,
+  onAdd,
+  onClose,
+}: {
+  state: ResearchNotebookState;
+  type: "note" | "line";
+  onAdd: (card: TheoryMapCard) => void;
+  onClose: () => void;
+}) {
+  useLocale();
+  const [noteId, setNoteId] = useState(state.notes[0]?.id ?? "");
+  const [lineId, setLineId] = useState("");
+  const catalogue = researchTheoryCatalogue(state);
+  const lineChoices = catalogue.flatMap((node) => {
+    const note = state.notes.find((item) => item.id === node.ref.noteId);
+    return note && node.ref.blockId
+      ? [
+          researchNoteChoice(note, {
+            id: node.id,
+            label: `${note.title} · ${node.title}`,
+            detail: node.block?.type,
+          }),
+        ]
+      : [];
+  });
+  const title = type === "note" ? t("添加整篇笔记卡片") : t("添加笔记行卡片");
+  return (
+    <TheoryMapDialog title={title} onClose={onClose}>
+      <form
+        className="theory-document-form theory-map-card-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (type === "note" && noteId)
+            onAdd({ id: crypto.randomUUID(), type: "note", noteId });
+          if (type === "line" && lineId) {
+            const node = catalogue.find((item) => item.id === lineId);
+            if (node?.ref.blockId)
+              onAdd({
+                id: crypto.randomUUID(),
+                type: "line",
+                noteId: node.ref.noteId,
+                blockId: node.ref.blockId,
+              });
+          }
+        }}
+      >
+        {type === "note" ? (
+          <label>
+            {t("选择笔记")}
+            <select
+              aria-label={t("选择笔记")}
+              value={noteId}
+              onChange={(event) => setNoteId(event.target.value)}
+              required
+            >
+              {state.notes.map((note) => (
+                <option key={note.id} value={note.id}>
+                  {note.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <label>
+            {t("选择笔记内容行")}
+            <ResearchSelectionField
+              label={t("选择笔记内容行")}
+              choices={lineChoices}
+              value={lineId}
+              onChange={setLineId}
+              emptyLabel={t("选择一个内容块")}
+              storageKey="mewiki:selection-folds:地图内容行"
+            />
+          </label>
+        )}
+        {state.notes.length === 0 && (
+          <p className="theory-map-empty">{t("当前没有可添加的笔记。")}</p>
+        )}
+        <div className="theory-document-form-actions">
+          <button
+            type="submit"
+            data-ui="icon-action"
+            aria-label={t("添加到画布")}
+            title={t("添加到画布")}
+            disabled={
+              state.notes.length === 0 ||
+              (type === "line" && (!lineId || lineChoices.length === 0))
+            }
+          >
+            <Check size={18} />
+          </button>
+        </div>
+      </form>
+    </TheoryMapDialog>
+  );
+}
+
 const colors = {
   derivation: "var(--mewiki-ui-accent)",
   assumption: "var(--mewiki-ui-warning)",
@@ -121,7 +234,6 @@ const relationLabel = (kind: TheoryRelation["kind"]) =>
 
 function TheoryNode({ data, selected }: NodeProps<FlowNode>) {
   useLocale();
-  const { content: node } = data;
   const formulaRef = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState({ width: 284, truncated: false });
   useLayoutEffect(() => {
@@ -145,6 +257,134 @@ function TheoryNode({ data, selected }: NodeProps<FlowNode>) {
     observer.observe(formula);
     return () => observer.disconnect();
   }, [data.tex]);
+  if (data.card) {
+    const card = data.card;
+    const state = data.state;
+    const note = state?.notes.find((item) => item.id === card.noteId);
+    const content =
+      card.type === "line" && state
+        ? resolveTheoryReference(state, {
+            noteId: card.noteId,
+            blockId: card.blockId,
+          })
+        : undefined;
+    return (
+      <article
+        className={`theory-board-card is-${card.type}${selected ? " is-selected" : ""}${!note || (card.type === "line" && content?.missing) ? " is-missing" : ""}`}
+        aria-label={card.type === "note" ? t("整篇笔记卡片") : t("笔记行卡片")}
+      >
+        <header className="theory-board-card-header">
+          <span>{card.type === "note" ? t("整篇笔记") : t("笔记内容行")}</span>
+          <button
+            type="button"
+            data-ui="icon-action"
+            className="nodrag"
+            aria-label={t("移除画布卡片")}
+            title={t("移除卡片")}
+            onClick={data.onRemove}
+          >
+            <Trash2 size={14} />
+          </button>
+        </header>
+        {card.type === "note" ? (
+          <>
+            <button
+              type="button"
+              className="theory-board-card-title nodrag"
+              onClick={() => data.onOpenContent?.({ noteId: card.noteId })}
+              disabled={!note}
+            >
+              {note?.title ?? t("来源笔记已移除")}
+              <ArrowUpRight size={13} />
+            </button>
+            {note && state && (
+              <ResearchNoteLinkContext.Provider
+                value={{
+                  notes: state.notes,
+                  symbols: state.symbols,
+                  terms: state.terms ?? [],
+                  state,
+                  sourceNoteId: note.id,
+                  openNote: (noteId, blockId) =>
+                    data.onOpenContent?.({
+                      noteId,
+                      ...(blockId ? { blockId } : {}),
+                    }),
+                }}
+              >
+                <div className="theory-board-card-body nowheel">
+                  {note.blocks.map((block) => (
+                    <ResearchReadOnlyContent
+                      key={block.id}
+                      block={block}
+                      note={note}
+                      state={state}
+                      onOpenNote={(noteId, blockId) =>
+                        data.onOpenContent?.({
+                          noteId,
+                          ...(blockId ? { blockId } : {}),
+                        })
+                      }
+                    />
+                  ))}
+                </div>
+              </ResearchNoteLinkContext.Provider>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="theory-board-line-content">
+              {note && content?.block && state ? (
+                <ResearchNoteLinkContext.Provider
+                  value={{
+                    notes: state.notes,
+                    symbols: state.symbols,
+                    terms: state.terms ?? [],
+                    state,
+                    sourceNoteId: note.id,
+                    openNote: (noteId, blockId) =>
+                      data.onOpenContent?.({
+                        noteId,
+                        ...(blockId ? { blockId } : {}),
+                      }),
+                  }}
+                >
+                  <ResearchReadOnlyContent
+                    block={content.block}
+                    note={note}
+                    state={state}
+                    onOpenNote={(noteId, blockId) =>
+                      data.onOpenContent?.({
+                        noteId,
+                        ...(blockId ? { blockId } : {}),
+                      })
+                    }
+                  />
+                </ResearchNoteLinkContext.Provider>
+              ) : (
+                <p>{t("来源内容已移除")}</p>
+              )}
+            </div>
+            <button
+              type="button"
+              className="theory-board-card-source nodrag"
+              onClick={() =>
+                data.onOpenContent?.({
+                  noteId: card.noteId,
+                  ...(card.type === "line" ? { blockId: card.blockId } : {}),
+                })
+              }
+              disabled={!note}
+            >
+              {note?.title ?? t("来源笔记已移除")}
+              <ArrowUpRight size={12} />
+            </button>
+          </>
+        )}
+      </article>
+    );
+  }
+  const node = data.content!;
   const noteNode = !node.ref.blockId;
   const count =
     flattenResearchBlocks(node.note?.blocks ?? []).filter((block) => block.type === "formula").length;
@@ -515,6 +755,8 @@ function TheoryNodeDetail({
           </div>
         ) : block?.type === "examples" ? (
           <ResearchExamples block={block} readOnly symbols={state.symbols} />
+        ) : block?.type === "callout" && block.blocks?.length && node.note ? (
+          <ResearchReadOnlyContent block={block} note={node.note} state={state} onOpenNote={(noteId, blockId) => onOpenContent({ noteId, blockId })} />
         ) : block?.type === "callout" || block?.type === "markdown" ? (
           <ResearchMarkdown text={block.text} />
         ) : block?.type === "list" ? (
@@ -682,6 +924,13 @@ function TheoryMapCanvas({
   );
   const map = useMemo(() => getResearchTheoryMap(state), [state]);
   const graph = useMemo(() => buildResearchTheoryGraph(state), [state]);
+  const mapCards = useMemo(
+    () =>
+      state.view === "maps"
+        ? activeTheoryMapDocument(state).cards ?? []
+        : [],
+    [state],
+  );
   const key = theoryLayoutKey(map, state.activeNoteId);
   const flow = useReactFlow<FlowNode, FlowEdge>();
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -723,6 +972,7 @@ function TheoryMapCanvas({
   const [message, setMessage] = useState("");
   const [showLegend, setShowLegend] = useState(false);
   const [saveAsTitle, setSaveAsTitle] = useState<string | null>(null);
+  const [addCardType, setAddCardType] = useState<"note" | "line" | null>(null);
   const selectNode = useCallback(
     (id: string) => {
       focusTarget.current = null;
@@ -758,35 +1008,111 @@ function TheoryMapCanvas({
     setEdgeId(null);
     setEditor(null);
   };
+  const addCard = (card: TheoryMapCard) => {
+    const latest = stateRef.current;
+    const next = addTheoryMapCard(latest, card);
+    const bounds = canvasRef.current?.getBoundingClientRect();
+    const center = bounds
+      ? flow.screenToFlowPosition({
+          x: bounds.left + bounds.width / 2,
+          y: bounds.top + bounds.height / 2,
+        })
+      : { x: 80, y: 80 };
+    const currentMap = getResearchTheoryMap(next);
+    const layout = currentMap.layouts[key] ?? { positions: {} };
+    const cardNodeId = `map-card:${card.id}`;
+    const positioned = patchTheoryMapView(next, {
+      layouts: {
+        [key]: {
+          ...layout,
+          positions: {
+            ...layout.positions,
+            [cardNodeId]: {
+              x: center.x + mapCards.length * 48,
+              y: center.y + mapCards.length * 48,
+            },
+          },
+        },
+      },
+    });
+    publish(positioned);
+    setAddCardType(null);
+  };
+  const removeCard = useCallback((id: string) => {
+    const latest = stateRef.current;
+    const next = removeTheoryMapCard(latest, id);
+    const currentMap = getResearchTheoryMap(next);
+    const layout = currentMap.layouts[key] ?? { positions: {} };
+    const { [`map-card:${id}`]: _removed, ...remainingPositions } =
+      layout.positions;
+    publish(
+      patchTheoryMapView(next, {
+        layouts: { [key]: { ...layout, positions: remainingPositions } },
+      }),
+    );
+  }, [key, publish]);
   useEffect(() => {
     setNodes((previous) => {
       const measured = new Map(previous.map((node) => [node.id, node]));
-      return graph.nodes.map((content) => ({
-        ...measured.get(content.id),
-        id: content.id,
-        type: "theory",
-        position:
-          map.layouts[key]?.positions[content.id] ?? positions[content.id],
-        selected: map.selectedNodeId === content.id,
-        data: {
-          content,
-          tex:
-            content.block?.type === "formula"
-              ? renderedFormulaTex(content.block, state.symbols).tex
-              : undefined,
-          onSelect: () => selectNode(content.id),
-          onExpand: () => toggleNote(content.ref.noteId),
-        },
-        ariaLabel: content.title,
-      }));
+      const graphRight = Math.max(
+        80,
+        ...Object.values(positions).map((point) => point.x + 380),
+      );
+      const graphNodes = graph.nodes.map((content) => ({
+          ...measured.get(content.id),
+          id: content.id,
+          type: "theory" as const,
+          position:
+            map.layouts[key]?.positions[content.id] ?? positions[content.id],
+          selected: map.selectedNodeId === content.id,
+          data: {
+            content,
+            tex:
+              content.block?.type === "formula"
+                ? renderedFormulaTex(content.block, state.symbols).tex
+                : undefined,
+            onSelect: () => selectNode(content.id),
+            onExpand: () => toggleNote(content.ref.noteId),
+          },
+          ariaLabel: content.title,
+        }));
+      const cards = mapCards.map((card, index) => {
+        const id = `map-card:${card.id}`;
+        const saved = map.layouts[key]?.positions[id];
+        const note = state.notes.find((item) => item.id === card.noteId);
+        return {
+          ...measured.get(id),
+          id,
+          type: "theory" as const,
+          position: saved ?? { x: graphRight + 100, y: 80 + index * 48 },
+          selected: false,
+          data: {
+            card,
+            note,
+            state,
+            onSelect: () => {},
+            onExpand: () => {},
+            onRemove: () => removeCard(card.id),
+            onOpenContent,
+          },
+          ariaLabel:
+            card.type === "note" ? t("整篇笔记卡片") : t("笔记行卡片"),
+        };
+      });
+      return [...graphNodes, ...cards];
     });
   }, [
     graph,
+    mapCards,
     positions,
     map.layouts,
     key,
     map.selectedNodeId,
     state.symbols,
+    state.notes,
+    state,
+    onOpenContent,
+    removeCard,
     selectNode,
     toggleNote,
     setNodes,
@@ -983,7 +1309,14 @@ function TheoryMapCanvas({
             aria-label={t("自动整理理论地图")}
             title={t("自动整理布局")}
             onClick={() => {
-              saveLayout({ positions: {} });
+              const positions = Object.fromEntries(
+                mapCards.flatMap((card) => {
+                  const id = `map-card:${card.id}`;
+                  const point = map.layouts[key]?.positions[id];
+                  return point ? [[id, point]] : [];
+                }),
+              );
+              saveLayout({ positions });
               requestAnimationFrame(() => {
                 void flow.fitView({ padding: 0.16, minZoom: 0.15, maxZoom: 1 });
               });
@@ -991,6 +1324,28 @@ function TheoryMapCanvas({
           >
             <LayoutGrid size={15} />
           </button>
+          {!readOnly && state.view === "maps" && (
+            <>
+              <button
+                type="button"
+                data-ui="icon-action"
+                aria-label={t("添加整篇笔记卡片")}
+                title={t("添加整篇笔记卡片")}
+                onClick={() => setAddCardType("note")}
+              >
+                <FileText size={15} />
+              </button>
+              <button
+                type="button"
+                data-ui="icon-action"
+                aria-label={t("添加笔记行卡片")}
+                title={t("添加笔记行卡片")}
+                onClick={() => setAddCardType("line")}
+              >
+                <ListPlus size={15} />
+              </button>
+            </>
+          )}
           {!readOnly && (
             <>
               <button
@@ -1287,6 +1642,14 @@ function TheoryMapCanvas({
           </aside>
         )}
       </div>
+      {addCardType && !readOnly && state.view === "maps" && (
+        <AddMapCardDialog
+          state={state}
+          type={addCardType}
+          onAdd={addCard}
+          onClose={() => setAddCardType(null)}
+        />
+      )}
       {saveAsTitle !== null && (
         <TheoryMapDialog
           title={t("另存为地图")}

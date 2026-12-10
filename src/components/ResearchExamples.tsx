@@ -122,11 +122,17 @@ function ExampleSettings({ block, tab, index, count, canRemove, trigger, onPatch
   </div>;
 }
 
+function readBlocks(blocks: ResearchNotebookBlock[], symbols?: ResearchSymbolEntry[]): ReactNode {
+  return blocks.length ? <div className="research-example-read-blocks">{blocks.map(child =>
+    <section key={child.id} className={"research-example-read-block is-" + child.type}>{readBlock(child, symbols)}</section>
+  )}</div> : null;
+}
+
 function readBlock(block: ResearchNotebookBlock, symbols?: ResearchSymbolEntry[]): ReactNode {
   if (block.type === 'external') return <ExternalContentCard block={block} />;
   if (isResearchRichBlock(block)) return <ResearchRichBlock block={block} readOnly onPatch={() => {}} />;
   if (block.type === "examples") return <ResearchExamples block={block} readOnly symbols={symbols} />;
-  if (block.type === "callout") return <ResearchCallout block={block} readOnly onPatch={() => {}} />;
+  if (block.type === "callout") return <ResearchCallout block={block} readOnly onPatch={() => {}} renderBlocks={blocks => readBlocks(blocks, symbols)} />;
   if (block.type === "formula") return <><Formula tex={symbols ? renderedFormulaTex(block, symbols).tex : block.tex} block />{block.caption && <ResearchMarkdown text={block.caption} />}{block.showExplanation && block.conditions?.trim() && <div className="research-markdown"><ResearchMarkdown text={block.conditions} /></div>}</>;
   if (block.type === "media") return <ResearchMediaBlock block={block} readOnly onPatch={() => {}} />;
   if (block.type === "bookmark") return <ResearchBookmarkBlock block={block} readOnly onPatch={() => {}} />;
@@ -262,7 +268,7 @@ export default function ResearchExamples({ block, readOnly, onPatch, renderBlock
       data-research-drop-area={renderBlocks ? "example" : undefined} data-research-example-block-id={block.id} data-research-example-tab-id={active.id}
       data-research-drop-active={dropTabId === active.id || undefined}>
       {renderBlocks ? renderBlocks(active.blocks, { exampleBlockId: block.id, tabId: active.id })
-        : active.blocks.length ? <div className="research-example-read-blocks">{active.blocks.map(child => <section key={child.id} className={`research-example-read-block is-${child.type}`}>{readBlock(child, symbols)}</section>)}</div>
+        : active.blocks.length ? readBlocks(active.blocks, symbols)
         : <p className="research-example-empty">{t("此标签尚未填写。")}</p>}
     </div>
     {!readOnly && trigger && <ExampleSettings block={block} tab={active} index={index} count={block.tabs.length} canRemove={canRemoveTab?.(active) !== false} trigger={trigger}

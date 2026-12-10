@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, Code2, Eye, GitCompareArrows, RotateCcw, Rows2, Columns2, Square } from 'lucide-react';
 import { diffAiText, type AiDiffLine } from '../ai/diff.ts';
 import { previewAiProposal, type AiChange, type AiProposal, type AiProposalPreview } from '../ai/proposals.ts';
-import { findResearchBlock, flattenResearchBlocks } from '../domain/researchBlockTree.ts';
+import { findResearchBlock, flattenResearchBlocks, researchContainerId } from '../domain/researchBlockTree.ts';
 import { aiProposalTarget, aiProposalTargetKey, applyAiProposalGroup } from '../ai/proposalGroup.ts';
 import { aiReviewLocation, aiReviewLocationKey, type AiProposalAdjustment, type AiReviewLocation } from '../ai/reviewDecisions.ts';
 import { nativeFingerprint } from '../ai/nativeEdits.ts';
@@ -109,11 +109,13 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
   const focusProposal = focusSelection.key === reviewKey && !autoFollow ? focusSelection.proposal : proposal;
   const focusEdit = focusProposal?.kind === 'native' ? focusProposal.edit : undefined;
   const focusBlockId = focusEdit?.action === 'block-insert' ? focusEdit.generatedId : focusEdit?.blockId ?? (focusProposal && 'blockId' in focusProposal ? focusProposal.blockId : undefined);
-  const focusTabId = focusEdit?.action.startsWith('tab-') ? focusEdit.action === 'tab-insert' ? focusEdit.generatedId : focusEdit.tabId : focusEdit?.container?.tabId;
-  const focusContainerId = focusEdit?.action.startsWith('tab-') ? focusEdit.blockId : focusEdit?.container?.exampleBlockId;
+  const focusContainer = focusEdit?.container;
+  const focusTabId = focusEdit?.action.startsWith('tab-') ? focusEdit.action === 'tab-insert' ? focusEdit.generatedId : focusEdit.tabId
+    : focusContainer && 'exampleBlockId' in focusContainer ? focusContainer.tabId : undefined;
+  const focusContainerId = focusEdit?.action.startsWith('tab-') ? focusEdit.blockId : focusContainer ? researchContainerId(focusContainer) : undefined;
   const pathId = focusBlockId ?? focusContainerId;
   const targetPath = pathId ? [noteReview?.after, noteReview?.before].flatMap(note => note ? [findResearchBlock(note.blocks, pathId)] : []).find(Boolean)?.path ?? [] : [];
-  const selectedTabs = { ...Object.fromEntries(targetPath.map(({ exampleBlockId, tabId }) => [exampleBlockId, tabId])),
+  const selectedTabs = { ...Object.fromEntries(targetPath.flatMap(container => 'exampleBlockId' in container ? [[container.exampleBlockId, container.tabId]] : [])),
     ...(focusTabId && focusContainerId ? { [focusContainerId]: focusTabId } : {}), ...(tabSelection.key === reviewKey ? tabSelection.tabs : {}) };
   const rootRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -148,8 +150,9 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
     if (!autoFollow) returnRef.current?.focus({ preventScroll: true });
     const scroll = scrollRef.current;
     const tab = focusTabId ? [...scroll?.querySelectorAll<HTMLElement>('.mewiki-ai-native-tab-body') ?? []].find(element => element.dataset.reviewTabId === focusTabId) : undefined;
-    const block = focusBlockId ? [...scroll?.querySelectorAll<HTMLElement>('[data-review-block-id]') ?? []].find(element => element.dataset.reviewBlockId === focusBlockId) : undefined;
-    const findStep = () => focusEdit?.stepId ? [...scroll?.querySelectorAll<HTMLElement>('[data-review-flow-step-id]') ?? []].find(element =>
+    const matches = focusBlockId ? [...scroll?.querySelectorAll<HTMLElement>('[data-review-block-id]') ?? []].filter(element => element.dataset.reviewBlockId === focusBlockId) : [];
+    const block = matches.find(element => element.dataset.reviewBlockCurrent === 'true') ?? matches[0];
+    const findStep = () => focusEdit?.stepId ? [...block?.querySelectorAll<HTMLElement>('[data-review-flow-step-id]') ?? []].find(element =>
       element.dataset.reviewFlowStepId === focusEdit.stepId && element.closest<HTMLElement>('[data-review-block-id]')?.dataset.reviewBlockId === focusBlockId) : undefined;
     const step = findStep();
     const field = focusEdit ? [...scroll?.querySelectorAll<HTMLElement>('[data-review-field]') ?? []].find(element => Object.hasOwn(focusEdit.fields, element.dataset.reviewField ?? '')) : undefined;

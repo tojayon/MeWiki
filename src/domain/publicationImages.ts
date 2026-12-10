@@ -1,6 +1,7 @@
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
+import { calloutTitleText } from './researchCallout.ts';
 import { mediaAssetIdPattern } from './researchMedia.ts';
 import { NOTE_EMBED_MAX_DEPTH, resolveNoteEmbed } from './researchNoteEmbed.ts';
 import type { ResearchNotebookBlock, ResearchNotebookState } from './researchNotebook.ts';
@@ -45,7 +46,10 @@ export function collectPublicationImages(state: ResearchNotebookState, noteId: s
       const address = JSON.stringify([ownerId, block.id]);
       if (stack.has(address)) continue;
       if (block.type === 'media' && block.kind === 'image' && block.source?.type === 'asset') add(block.source.assetId, block.alt || block.caption || '', location);
-      else if (block.type === 'examples') {
+      else if (block.type === 'callout') {
+        visitMarkdown(block.text, location);
+        if (block.blocks?.length) visit(block.blocks, ownerId, [...location, calloutTitleText(block) || '提示块'], new Set(stack).add(address), depth);
+      } else if (block.type === 'examples') {
         const nested = new Set(stack).add(address);
         for (const tab of block.tabs) visit(tab.blocks, ownerId, [...location, tab.title], nested, depth);
       } else if (block.type === 'noteEmbed' && depth < NOTE_EMBED_MAX_DEPTH) {
@@ -56,7 +60,7 @@ export function collectPublicationImages(state: ResearchNotebookState, noteId: s
           if (--remaining >= 0) visitMarkdown(step.text, [...location, block.title || '流程块', step.title || '步骤 ' + (index + 1)]);
         });
       } else {
-        const text = block.type === 'paragraph' || block.type === 'heading' || block.type === 'markdown' || block.type === 'callout' ? block.text : block.type === 'list' ? block.items.join('\n') : '';
+        const text = block.type === 'paragraph' || block.type === 'heading' || block.type === 'markdown' ? block.text : block.type === 'list' ? block.items.join('\n') : '';
         visitMarkdown(text, location);
       }
     }

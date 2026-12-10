@@ -3,7 +3,7 @@ import { t, localizeError } from "../i18n/locale.ts";
 import { useMemo, useState, type ReactNode } from 'react';
 import { Search } from 'lucide-react';
 import { insertResearchBlock, type ResearchNotebookBlock, type ResearchNotebookState } from '../domain/researchNotebook.ts';
-import { findResearchBlock, flattenResearchBlocks, type ResearchExampleContainer } from '../domain/researchBlockTree.ts';
+import { findResearchBlock, flattenResearchBlocks, researchContainerId, type ResearchBlockContainer } from '../domain/researchBlockTree.ts';
 import { NOTE_EMBED_MAX_SELECTION, noteEmbedSelectionError, orderedNoteEmbedIds, type ResearchNoteEmbedBlock } from '../domain/researchNoteEmbed.ts';
 import { buildResearchOutline } from '../domain/researchOutline.ts';
 import ResearchClassifiedList from './ResearchClassifiedList.tsx';
@@ -15,7 +15,7 @@ import './ResearchNoteEmbed.css';
 
 export default function ResearchNoteEmbedPicker({ state, ownerNoteId, blockId, initial, targetContainer, onSelect, onClose }: {
   state: ResearchNotebookState; ownerNoteId: string; blockId: string; initial?: ResearchNoteEmbedBlock;
-  targetContainer?: ResearchExampleContainer;
+  targetContainer?: ResearchBlockContainer;
   onSelect: (block: ResearchNoteEmbedBlock) => void; onClose: () => void;
 }) {
   useLocale();
@@ -46,12 +46,12 @@ export default function ResearchNoteEmbedPicker({ state, ownerNoteId, blockId, i
   const render = (block: ResearchNotebookBlock): ReactNode => {
     if (!source) return null;
     const ancestors = findResearchBlock(source.blocks, block.id)!.path;
-    const included = ancestors.some(owner => selected.includes(owner.exampleBlockId));
-    const checked = selected.includes(block.id) || included;
+    const includedBy = ancestors.find(owner => selected.includes(researchContainerId(owner)));
+    const checked = selected.includes(block.id) || !!includedBy;
     const problem = validate([block.id]);
     return <div key={block.id} data-selection-block-id={block.id} className={`research-note-embed-choice${checked ? ' is-selected' : ''}`}>
-      <label className="research-note-embed-toggle" title={problem || (included ? t('已包含在选中的标签页中') : t('勾选此内容块，正文可直接阅读和查验'))}>
-        <input type="checkbox" aria-label={t`选择内容 ${numbers.get(block.id)}`} checked={checked} disabled={included || (!!problem && !selected.includes(block.id))} onChange={() => toggle(block.id)} />
+      <label className="research-note-embed-toggle" title={problem || (includedBy ? ('calloutBlockId' in includedBy ? t('已包含在选中的提示块中') : t('已包含在选中的标签页中')) : t('勾选此内容块，正文可直接阅读和查验'))}>
+        <input type="checkbox" aria-label={t`选择内容 ${numbers.get(block.id)}`} checked={checked} disabled={!!includedBy || (!!problem && !selected.includes(block.id))} onChange={() => toggle(block.id)} />
         <span className="research-note-embed-choice-number" aria-hidden="true">{numbers.get(block.id)}</span>
       </label>
       <div className={`research-note-block is-${block.type} research-note-embed-choice-content`}>

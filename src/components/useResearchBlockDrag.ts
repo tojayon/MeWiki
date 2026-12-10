@@ -1,7 +1,7 @@
 import { t } from "../i18n/locale.ts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from "react";
 import type { ResearchNotebookBlock } from "../domain/researchNotebook.ts";
-import { findResearchBlock, type ResearchExampleContainer } from "../domain/researchBlockTree.ts";
+import { findResearchBlock, researchContainerId, type ResearchBlockContainer, type ResearchExampleContainer } from "../domain/researchBlockTree.ts";
 import type { ResearchBlockDropTarget } from "../domain/researchBlockMovement.ts";
 import { theoryAreaLabels, type TheoryContentArea } from "../domain/researchTheorySections.ts";
 import "./ResearchBlockDrag.css";
@@ -40,6 +40,7 @@ function selectedRoots(blocks: ResearchNotebookBlock[], ids: readonly string[]) 
     for (const block of siblings) {
       if (selected.has(block.id)) roots.push(block.id);
       else if (block.type === "examples") block.tabs.forEach(tab => visit(tab.blocks));
+      else if (block.type === "callout" && block.blocks) visit(block.blocks);
     }
   };
   visit(blocks);
@@ -51,13 +52,18 @@ function exampleContainer(element: HTMLElement): ResearchExampleContainer | unde
   return exampleBlockId && tabId ? { exampleBlockId, tabId } : undefined;
 }
 
+export function researchBlockDropContainer(element: HTMLElement): ResearchBlockContainer | undefined {
+  const calloutBlockId = element.dataset.researchCalloutBlockId;
+  return calloutBlockId ? { calloutBlockId } : exampleContainer(element);
+}
+
 /** Selection lives on the handles so ordinary prose retains native text selection. */
 export function useResearchBlockDrag(options: {
   pageRef: RefObject<HTMLDivElement | null>;
   enabled: boolean;
   noteId: string;
   blocks: ResearchNotebookBlock[];
-  onMove: (blockIds: string[], target: ResearchBlockDropTarget) => void;
+  onMove: (blockIds: string[], target: ResearchBlockDropTarget) => boolean;
   onRevealArea: (area: "given" | "conclusion") => void;
   onRevealExample: (container: ResearchExampleContainer) => void;
 }) {
@@ -155,7 +161,7 @@ export function useResearchBlockDrag(options: {
       const down = event.key === "ArrowDown";
       const boundary = down ? indexes.at(-1)! : indexes[0];
       if (down ? boundary === siblings.length - 1 : boundary === 0) return;
-      latest.current.onMove(ids, { container: location.container, area, beforeBlockId: siblings[boundary + (down ? 2 : -1)]?.id });
+      if (!latest.current.onMove(ids, { container: location.container, area, beforeBlockId: siblings[boundary + (down ? 2 : -1)]?.id })) return;
       setAnnouncement(t`已将 ${ids.length} 项内容${down ? t("下移") : t("上移")}`);
       focusHandle(blockId);
     },
@@ -177,6 +183,7 @@ export function useResearchBlockDrag(options: {
           const moving = owned || movingIds.has(block.id);
           if (moving) excludedIds.add(block.id);
           if (block.type === "examples") block.tabs.forEach(tab => markMoving(tab.blocks, moving));
+          else if (block.type === "callout" && block.blocks) markMoving(block.blocks, moving);
         }
       };
       markMoving(latest.current.blocks);
@@ -193,8 +200,8 @@ export function useResearchBlockDrag(options: {
         drag.target = null;
         setIndicator(previous => previous === null ? previous : null);
       }
-      function canEnter(container: ResearchExampleContainer) {
-        return !excludedIds.has(container.exampleBlockId);
+      function canEnter(container: ResearchBlockContainer) {
+        return !excludedIds.has(researchContainerId(container));
       }
       function locate(scrollFactor = 0) {
         const root = latest.current.pageRef.current;
@@ -217,7 +224,7 @@ export function useResearchBlockDrag(options: {
           zone = root.querySelector(`[data-research-drop-area="${area}"]`);
         } else zone = hit?.closest<HTMLElement>("[data-research-drop-area]") ?? null;
         if (!zone || !root.contains(zone)) { reject(); return; }
-        const container = exampleTab ? exampleContainer(exampleTab) : exampleContainer(zone);
+        const container = exampleTab ? exampleContainer(exampleTab) : researchBlockDropContainer(zone);
         if (container && !canEnter(container)) { reject(); return; }
         const bounds = zone.getBoundingClientRect();
         if (scrollFactor && !drawerTab && !exampleTab) {
@@ -241,7 +248,7 @@ export function useResearchBlockDrag(options: {
           const rect = row.getBoundingClientRect();
           return drag.y < rect.top + rect.height / 2;
         });
-        const zoneName = container ? `example:${container.exampleBlockId}:${container.tabId}` : zone.dataset.researchDropArea!;
+        const zoneName = container ? "calloutBlockId" in container ? `callout:${container.calloutBlockId}` : `example:${container.exampleBlockId}:${container.tabId}` : zone.dataset.researchDropArea!;
         const area = container || zoneName === "full" ? undefined : zoneName as TheoryContentArea;
         drag.target = { area, container, beforeBlockId: before?.dataset.blockId };
         const content = zone.querySelector<HTMLElement>(":scope > .research-note-blocks");
@@ -298,16 +305,16 @@ export function useResearchBlockDrag(options: {
         suppressClick.current = blockId;
         setActiveIds([]);
         setIndicator(null);
-        const valid = commit && drag.target && latest.current.enabled && latest.current.noteId === drag.noteId;
-        if (valid) {
-          latest.current.onMove(ids, drag.target!);
-          if (drag.target!.container) latest.current.onRevealExample(drag.target!.container!);
-          const area = drag.target!.area;
-          setAnnouncement(drag.target!.container ? t`已将 ${ids.length} 项内容放入标签页` : area ? t`已将 ${ids.length} 项内容放入${theoryAreaLabels[area]}` : t`已调整 ${ids.length} 项内容的顺序`);
+        const target = commit && latest.current.enabled && latest.current.noteId === drag.noteId ? drag.target : null;
+        if (target && latest.current.onMove(ids, target)) {
+          if (target.container && "exampleBlockId" in target.container) latest.current.onRevealExample(target.container);
+          if (target.container) {
+            setAnnouncement("calloutBlockId" in target.container ? t`已将 ${ids.length} 项内容放入提示块` : t`已将 ${ids.length} 项内容放入标签页`);
+          } else setAnnouncement(target.area ? t`已将 ${ids.length} 项内容放入${theoryAreaLabels[target.area]}` : t`已调整 ${ids.length} 项内容的顺序`);
         } else {
           const origin = findResearchBlock(latest.current.blocks, blockId);
-          origin?.path.forEach(owner => latest.current.onRevealExample(owner));
-          const rootBlock = origin?.path.length ? latest.current.blocks.find(block => block.id === origin.path[0].exampleBlockId) : origin?.block;
+          origin?.path.forEach(owner => { if ("exampleBlockId" in owner) latest.current.onRevealExample(owner); });
+          const rootBlock = origin?.path.length ? latest.current.blocks.find(block => block.id === researchContainerId(origin.path[0])) : origin?.block;
           if (rootBlock?.section) latest.current.onRevealArea(rootBlock.section);
           setAnnouncement(t("已取消移动"));
         }

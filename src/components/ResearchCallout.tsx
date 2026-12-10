@@ -1,11 +1,17 @@
 import { useLocale } from "../i18n/react.ts";
-import { t } from "../i18n/locale.ts";
+import { localizeError, t } from "../i18n/locale.ts";
 import { useRef, useState, type ReactNode } from "react";
-import { RotateCcw, Settings2, X } from "lucide-react";
-import { defaultCalloutAppearance, normalizeCalloutAppearance, normalizeCalloutColor, normalizeFrameAppearance, type CalloutAppearance, type FrameAppearance, type ResearchCalloutBlock } from "../domain/researchCallout.ts";
+import { BookmarkPlus, RotateCcw, Settings2, X } from "lucide-react";
+import { calloutSubtitleMaxLength, defaultCalloutAppearance, normalizeCalloutAppearance, normalizeCalloutColor, normalizeCalloutSubtitle, normalizeFrameAppearance, type CalloutAppearance, type CalloutSubtitle, type FrameAppearance, type ResearchCalloutBlock } from "../domain/researchCallout.ts";
+import { researchTextEditorState } from "../domain/researchTextPlaceholders.ts";
 import ResearchTextBlock from "./ResearchTextBlock.tsx";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
+import { CALLOUT_FORMAT_NAME_LIMIT, calloutFormatNameKey, useCalloutFormats } from "../state/calloutFormats.ts";
+import { useLibraryWorkspace } from "../state/LibraryWorkspaceContext.ts";
+import type { ResearchNotebookBlock } from "../domain/researchNotebook.ts";
 import "./ResearchCallout.css";
+
+type CalloutPatch = Partial<Pick<ResearchCalloutBlock, "title" | "subtitle" | "text" | "appearance">>;
 
 const borderStyles = [
   { value: "solid", label: "实线", dashes: undefined },
@@ -30,7 +36,7 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
   </label>;
 }
 
-export function FrameAppearanceSettings({ title, appearance, defaults, trigger, onChange, onClose, children, background }: {
+export function FrameAppearanceSettings({ title, appearance, defaults, trigger, onChange, onClose, children, background, footerAction, footerContent }: {
   title: string;
   appearance: Readonly<FrameAppearance>;
   defaults: Readonly<FrameAppearance>;
@@ -39,6 +45,8 @@ export function FrameAppearanceSettings({ title, appearance, defaults, trigger, 
   onClose: (restoreFocus?: boolean) => void;
   children?: ReactNode;
   background?: "card" | "flow";
+  footerAction?: ReactNode;
+  footerContent?: ReactNode;
 }) {
   useLocale();
   const ref = useRef<HTMLDivElement>(null);
@@ -80,7 +88,8 @@ export function FrameAppearanceSettings({ title, appearance, defaults, trigger, 
           }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /><small>px</small></span></label>
       </div>
     </div>
-    <footer><button type="button" className="research-callout-reset" onClick={() => onChange({ ...defaults })}><RotateCcw size={12} />{t("恢复默认样式")}</button></footer>
+    <footer>{footerAction}<button type="button" className="research-callout-reset" onClick={() => onChange({ ...defaults })}><RotateCcw size={12} />{t("恢复默认样式")}</button></footer>
+    {footerContent}
   </div>;
 }
 
@@ -97,14 +106,52 @@ export function CalloutLabelColors({ appearance, onChange }: {
 function CalloutSettings({ block, trigger, onPatch, onClose }: {
   block: ResearchCalloutBlock;
   trigger: HTMLButtonElement;
-  onPatch: (patch: Partial<Pick<ResearchCalloutBlock, "title" | "text" | "appearance">>) => void;
+  onPatch: (patch: CalloutPatch) => void;
   onClose: (restoreFocus?: boolean) => void;
 }) {
+  const { profile } = useLibraryWorkspace();
+  const { formats, save } = useCalloutFormats(profile.id);
+  const [showFormatForm, setShowFormatForm] = useState(false);
+  const [name, setName] = useState((block.title.trim() || t("提示")).slice(0, CALLOUT_FORMAT_NAME_LIMIT));
+  const [includeText, setIncludeText] = useState(false);
+  const [error, setError] = useState("");
+  const action = useRef<HTMLButtonElement>(null);
+  const existing = formats.find(item => calloutFormatNameKey(item.name) === calloutFormatNameKey(name));
+  const saveFormat = () => {
+    try {
+      const issue = save(name, block, includeText, existing?.id);
+      if (issue) setError(localizeError(issue));
+      else onClose(true);
+    } catch {
+      setError(t("无法保存收藏格式，请检查浏览器存储。"));
+    }
+  };
   const apply = (value: FrameAppearance) => onPatch({ appearance: normalizeCalloutAppearance(value) });
+  const updateSubtitle = (patch: Partial<CalloutSubtitle>) => onPatch({ subtitle: normalizeCalloutSubtitle({ ...block.subtitle, ...patch }) });
+  const formatAction = <button ref={action} type="button" className="research-callout-reset" aria-expanded={showFormatForm}
+    onClick={() => setShowFormatForm(current => !current)}><BookmarkPlus size={14} />{t("收藏格式")}</button>;
+  const formatForm = showFormatForm && <form className="research-callout-format-form" onSubmit={event => { event.preventDefault(); saveFormat(); }}>
+    <label className="research-callout-title-field"><span>{t("收藏名称")}</span><input autoFocus value={name} maxLength={CALLOUT_FORMAT_NAME_LIMIT} required
+      onChange={event => { setName(event.target.value); setError(""); }} /></label>
+    <label className="research-callout-border-toggle"><input type="checkbox" checked={includeText} onChange={event => setIncludeText(event.target.checked)} />{t("保留正文")}</label>
+    {error && <p className="research-block-copy-error" role="alert">{error}</p>}
+    <div className="research-callout-format-actions">
+      <button type="button" className="research-callout-reset" onClick={() => { setShowFormatForm(false); action.current?.focus({ preventScroll: true }); }}>{t("取消")}</button>
+      <button type="submit" className="research-callout-reset" disabled={!name.trim()}>{existing ? t("更新收藏格式") : t("保存收藏格式")}</button>
+    </div>
+  </form>;
   return <FrameAppearanceSettings title={t("Callout 设置")} appearance={block.appearance} defaults={defaultCalloutAppearance}
-    trigger={trigger} onChange={apply} onClose={onClose}>
+    trigger={trigger} onChange={apply} onClose={onClose} footerAction={formatAction} footerContent={formatForm}>
     <label className="research-callout-title-field"><span>{t("标签文字")}</span><input aria-label={t("标签文字")} defaultValue={block.title === "提示" ? "" : block.title} placeholder={t("提示")} onChange={event => onPatch({ title: event.target.value })} /></label>
     <CalloutLabelColors appearance={block.appearance} onChange={patch => apply({ ...block.appearance, ...patch })} />
+    <div className="research-callout-subtitle-settings">
+      <label className="research-callout-title-field"><span>{t("副标题")}</span><input defaultValue={block.subtitle?.text ?? ""}
+        maxLength={calloutSubtitleMaxLength} onChange={event => updateSubtitle({ text: event.target.value })} /></label>
+      {block.subtitle && <div className="research-callout-label-colors">
+        <ColorField label={t("副标题背景色")} value={block.subtitle.backgroundColor} onChange={backgroundColor => updateSubtitle({ backgroundColor })} />
+        <ColorField label={t("副标题文字色")} value={block.subtitle.color} onChange={color => updateSubtitle({ color })} />
+      </div>}
+    </div>
   </FrameAppearanceSettings>;
 }
 
@@ -120,32 +167,46 @@ export function AppearanceBorder({ appearance }: { appearance: Readonly<FrameApp
   </svg>;
 }
 
-export function ResearchCalloutFrame({ appearance, label, children, overlays }: {
+export function ResearchCalloutFrame({ appearance, label, subtitle, children, overlays, dropTarget }: {
   appearance: Readonly<CalloutAppearance>;
   label: ReactNode;
+  subtitle?: CalloutSubtitle;
   children: ReactNode;
   overlays?: ReactNode;
+  dropTarget?: { calloutBlockId: string; active?: boolean };
 }) {
+  const title = <span className="research-callout-label" style={{ backgroundColor: appearance.labelBackground, color: appearance.labelColor }}>{label}</span>;
   return <div className="research-callout" style={{ backgroundColor: appearance.backgroundColor }}>
     <AppearanceBorder appearance={appearance} />
-    <span className="research-callout-label" style={{ backgroundColor: appearance.labelBackground, color: appearance.labelColor }}>{label}</span>
-    <div className="research-callout-body">{children}</div>
+    {subtitle ? <div className="research-callout-title-row">
+      {title}
+      <span className="research-callout-label research-callout-subtitle" style={{ backgroundColor: subtitle.backgroundColor, color: subtitle.color }}>{subtitle.text}</span>
+    </div> : title}
+    <div className="research-callout-body" data-research-drop-area={dropTarget ? "callout" : undefined}
+      data-research-callout-block-id={dropTarget?.calloutBlockId} data-research-drop-active={dropTarget?.active || undefined}>{children}</div>
     {overlays}
   </div>;
 }
 
-export default function ResearchCallout({ block, readOnly, onPatch, onComplete }: {
+export default function ResearchCallout({ block, readOnly, onPatch, onComplete, renderBlocks, activeDropTarget }: {
   block: ResearchCalloutBlock;
   readOnly: boolean;
-  onPatch: (patch: Partial<Pick<ResearchCalloutBlock, "title" | "text" | "appearance">>) => void;
+  onPatch: (patch: CalloutPatch) => void;
   onComplete?: () => void;
+  renderBlocks?: (blocks: ResearchNotebookBlock[]) => ReactNode;
+  activeDropTarget?: boolean;
 }) {
   useLocale();
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const close = (restoreFocus = false) => { if (restoreFocus) trigger?.focus({ preventScroll: true }); setTrigger(null); };
+  const blocks = block.blocks ?? [];
+  const bodyText = readOnly ? block.text : researchTextEditorState(block.text, "callout").source;
+  const dropTarget = !readOnly && renderBlocks ? { calloutBlockId: block.id, active: activeDropTarget } : undefined;
   return <>
-    <ResearchCalloutFrame appearance={block.appearance} label={block.title || t("提示")}>
-      <ResearchTextBlock value={block.text} label={t("Callout 正文")} kind="callout" readOnly={readOnly} onChange={(text) => onPatch({ text })} onComplete={onComplete} />
+    <ResearchCalloutFrame appearance={block.appearance} label={block.title || t("提示")} subtitle={block.subtitle} dropTarget={dropTarget}>
+      {bodyText.trim() &&
+        <ResearchTextBlock value={block.text} label={t("Callout 正文")} kind="callout" readOnly={readOnly} onChange={(text) => onPatch({ text })} onComplete={onComplete} />}
+      {renderBlocks?.(blocks)}
     </ResearchCalloutFrame>
     {!readOnly && <button className="research-callout-settings-button" type="button" data-ui="icon-action" aria-label={t("Callout 设置")} title={t("Callout 设置")} aria-expanded={!!trigger} onClick={(event) => setTrigger(trigger ? null : event.currentTarget)}><Settings2 size={13} /></button>}
     {!readOnly && trigger && <CalloutSettings block={block} trigger={trigger} onPatch={onPatch} onClose={close} />}

@@ -3,10 +3,79 @@ import { createNotebookFixture } from '../domain/testUtils/notebook.ts';
 import { createAiToolContext, executeAiTool } from './tools.ts';
 import { applyAiProposal, undoAiChange } from './proposals.ts';
 import { createAiSession, readAiSession, writeAiSession } from './session.ts';
-import { ensureTheoryMaps } from '../domain/researchTheoryMap.ts';
+import { addTheoryMapDocument, ensureTheoryMaps, updateTheoryMapDocument } from '../domain/researchTheoryMap.ts';
 import { assertNativeEditAccess } from './nativeTools.ts';
+import { defaultCalloutAppearance } from '../domain/researchCallout.ts';
+import type { ResearchCalloutBlock } from '../domain/researchCallout.ts';
+
+function calloutFixture() {
+  const state = createNotebookFixture();
+  const note = state.notes.find(note => note.id === 'fixture-definition')!;
+  const formula = { id: 'equation', type: 'formula', tex: 'x^2+q', caption: '方程测试词' } as const;
+  const callout: ResearchCalloutBlock = { id: 'theorem', type: 'callout', title: '定理', text: '这里保留原有正文。', appearance: defaultCalloutAppearance, blocks: [formula] };
+  note.blocks = [callout];
+  return { state, note, formula, callout };
+}
 
 describe('native Agent tool contract and review lifecycle', () => {
+  it('reads Callout child locations and finds a formula without repeating the match on its parent', () => {
+    const { state, note } = calloutFixture();
+    const ctx = createAiToolContext(state, 'a', [note.id]);
+    expect(executeAiTool(ctx, 'read_note', { noteId: note.id })).toMatchObject({
+      markdown: expect.stringContaining('x^2+q'),
+      blocks: [{ id: 'theorem', childCount: 1 }, { id: 'equation', path: [{ calloutBlockId: 'theorem', title: '定理' }] }],
+    });
+    const parent = executeAiTool(ctx, 'read_block', { noteId: note.id, blockId: 'theorem' });
+    expect(parent).toMatchObject({ childBlockIds: ['equation'], fields: { text: '这里保留原有正文。' } });
+    expect(parent).not.toHaveProperty('fields.blocks');
+    expect(executeAiTool(ctx, 'search_notes', { query: '方程测试词' })).toMatchObject({
+      items: [{ matchCount: 1, matches: [{ blockId: 'equation', path: [{ calloutBlockId: 'theorem' }] }] }],
+    });
+  });
+
+  it('requires reading descendants before deleting a Callout and restores a reviewed formula insertion and undo', () => {
+    const { state, note, formula } = calloutFixture();
+    const ctx = createAiToolContext(state, 'a', [note.id]);
+    const remove = { action: 'block-delete', noteId: note.id, blockId: 'theorem' };
+    executeAiTool(ctx, 'read_block', { noteId: note.id, blockId: 'theorem' });
+    expect(() => executeAiTool(ctx, 'propose_edit', remove)).toThrow(/读取/);
+    const input = { action: 'block-insert', noteId: note.id, blockType: 'formula', container: { calloutBlockId: 'theorem' }, beforeBlockId: 'equation', fields: { tex: 'x+1' } };
+    expect(() => executeAiTool(ctx, 'propose_edit', input)).toThrow(/读取/);
+    executeAiTool(ctx, 'read_block', { noteId: note.id, blockId: 'equation' });
+    expect(() => executeAiTool(ctx, 'propose_edit', { action: 'block-update', noteId: note.id, blockId: 'theorem', fields: { blocks: [] } })).toThrow(/字段无效/);
+    executeAiTool(ctx, 'propose_edit', input);
+    const [proposal] = ctx.proposals;
+    const applied = applyAiProposal(state, proposal, 'a');
+    expect(applied.state.notes.find(item => item.id === note.id)?.blocks).toMatchObject([
+      { id: 'theorem', blocks: [{ type: 'formula', tex: 'x+1' }, formula] },
+    ]);
+    const saved = { ...createAiSession('a'), proposals: [proposal], changes: [applied.change], appliedIds: [proposal.id] };
+    const recovered = readAiSession('a', { getItem: () => JSON.stringify(saved) });
+    expect(recovered.proposals).toHaveLength(1);
+    expect(recovered.changes).toHaveLength(1);
+    expect(undoAiChange(applied.state, recovered.changes[0], 'a').notes).toEqual(state.notes);
+    expect(executeAiTool(ctx, 'propose_edit', remove)).toMatchObject({ status: '等待用户审阅' });
+  });
+
+  it('checks container changes before applying a formula edit and authorizes moves into another Callout', () => {
+    const { state, note, formula, callout } = calloutFixture();
+    const destination = { ...callout, id: 'destination', blocks: [] };
+    note.blocks.push(destination);
+    const ctx = createAiToolContext(state, 'a', [note.id]);
+    executeAiTool(ctx, 'read_block', { noteId: note.id, blockId: formula.id });
+    const move = { action: 'block-move', noteId: note.id, blockId: formula.id, container: { calloutBlockId: destination.id } };
+    expect(() => executeAiTool(ctx, 'propose_edit', move)).toThrow(/读取/);
+    executeAiTool(ctx, 'read_block', { noteId: note.id, blockId: destination.id });
+    expect(() => executeAiTool(ctx, 'propose_edit', { ...move, container: { calloutBlockId: destination.id, exampleBlockId: 'other', tabId: 'tab' } })).toThrow(/字段无效/);
+
+    executeAiTool(ctx, 'propose_edit', { action: 'block-update', noteId: note.id, blockId: formula.id, fields: { tex: 'x+1' } });
+    executeAiTool(ctx, 'propose_edit', move);
+    const [update, relocate] = ctx.proposals;
+    const afterMove = applyAiProposal(state, relocate, 'a').state;
+    expect(afterMove.notes.find(item => item.id === note.id)?.blocks).toMatchObject([{ id: callout.id }, { id: destination.id, blocks: [formula] }]);
+    expect(() => applyAiProposal(afterMove, update, 'a')).toThrow(/变化/);
+  });
+
   it('treats library scope as ordinary notes while retaining explicit manual-reference protection', () => {
     const original = createNotebookFixture();
     original.notes.push({ ...structuredClone(original.notes[0]), id: 'mewiki-manual-index', title: 'PRIVATE_MANUAL_TITLE', blocks: [] });
@@ -231,6 +300,29 @@ describe('native Agent tool contract and review lifecycle', () => {
     expect(map.fields.required).toContain('noteIds');
     const relation = executeAiTool(ctx, 'get_edit_schema', { action: 'relation-save' }) as { fields: { required: string[] } };
     expect(relation.fields.required).toEqual(expect.arrayContaining(['source', 'target', 'kind', 'description']));
+  });
+
+  it('reads and edits map cards only after reading the source note and selected block', () => {
+    let state = addTheoryMapDocument(ensureTheoryMaps(createNotebookFixture()), '卡片地图', ['fixture-summary']);
+    const map = state.theoryMaps!.documents.find(item => item.id === state.theoryMaps!.activeMapId)!;
+    state = updateTheoryMapDocument(state, {
+      ...map,
+      cards: [{ id: 'summary-line', type: 'line', noteId: 'fixture-summary', blockId: 'fixture-summary:text' }],
+    });
+    const ctx = createAiToolContext(state, 'a', ['fixture-summary']);
+    const hidden = executeAiTool(ctx, 'read_theory_maps', { mapId: map.id }) as { cards: unknown[] };
+    expect(hidden.cards).toEqual([]);
+    executeAiTool(ctx, 'read_note', { noteId: 'fixture-summary' });
+    const noteOnly = executeAiTool(ctx, 'read_theory_maps', { mapId: map.id }) as { cards: unknown[] };
+    expect(noteOnly.cards).toEqual([]);
+    executeAiTool(ctx, 'read_block', { noteId: 'fixture-summary', blockId: 'fixture-summary:text' });
+    const read = executeAiTool(ctx, 'read_theory_maps', { mapId: map.id }) as { cards: unknown[] };
+    expect(read.cards).toEqual([{ id: 'summary-line', type: 'line', noteId: 'fixture-summary', blockId: 'fixture-summary:text' }]);
+    expect(executeAiTool(ctx, 'propose_edit', {
+      action: 'map-update',
+      mapId: map.id,
+      fields: { cards: [] },
+    })).toMatchObject({ status: '等待用户审阅' });
   });
 
   it('cannot use one colon-delimited block address to authorize a different note and block', () => {

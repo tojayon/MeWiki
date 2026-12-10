@@ -55,6 +55,15 @@ describe("theory map file contract", () => {
       kind: "topic" as const,
       title: "状态模型",
       noteIds: ["deleted-source"],
+      cards: [
+        { id: "whole", type: "note" as const, noteId: "deleted-source" },
+        {
+          id: "line",
+          type: "line" as const,
+          noteId: "fixture-definition",
+          blockId: "fixture-definition:text",
+        },
+      ],
       relations: [
         {
           id: "missing",

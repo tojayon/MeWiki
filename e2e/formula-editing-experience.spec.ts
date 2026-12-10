@@ -3,14 +3,13 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createResearchNote, type ResearchNotebookBlock } from "../src/domain/researchNotebook.ts";
 import { type FormulaPart } from "../src/domain/researchDictionary.ts";
 import { enableNotebookEditing, runNotebookAction } from "./helpers/researchNotebook.ts";
-import { confirmDeletion } from "./helpers/deleteConfirmation.ts";
 import { FORMULA_OPERATOR_USAGE_STORAGE_KEY } from "../src/state/formulaOperatorUsage.ts";
 
 const symbol = (entryId: string, x2 = "", x3 = ""): FormulaPart => ({ type: "symbol", entryId, bindings: { x1: "(p)", x2, x3 } });
 const op = (operator: Extract<FormulaPart, { type: "operator" }>["operator"]): FormulaPart => ({ type: "operator", operator });
 const source = { noteId: "formula-input-note", formulaId: "definition", outputId: "state-output" };
 
-async function openInputNote(page: Page, tags: Record<string, string[]> = {}, explanation?: string) {
+async function openInputNote(page: Page, tags: Record<string, string[]> = {}, explanation?: string, includeLegacyTex = false) {
   const state = createResearchNotebook();
   state.terms = [{ id: "formula-state", name: "状态变量", aliases: [], meaning: "描述系统状态的量。", tags: [] }];
   state.symbols = state.symbols.map(entry => tags[entry.id] ? { ...entry, tags: tags[entry.id] } : entry);
@@ -21,6 +20,7 @@ async function openInputNote(page: Page, tags: Record<string, string[]> = {}, ex
     { id: "fraction", type: "formula", tex: "", caption: "完整结构", parts: [symbol("example-index"), op("equals"), op("fractionStart"), symbol("example-count"), op("plus"), op("one"), op("fractionDivide"), symbol("example-step"), op("groupClose"), op("plus"), op("two")] },
     { id: "definition", type: "formula", tex: "", caption: "状态定义", parts: [symbol("example-vector", "j", "(t)")], outputs: [{ id: "state-output", entryId: "example-vector", bindings: { x1: "(p)", x2: "j", x3: "(t)" } }] },
   ];
+  if (includeLegacyTex) blocks.push({ id: "legacy-tex", type: "formula", tex: "y=mx+b" });
   if (explanation) blocks.push({ id: "prose", type: "paragraph", text: "用相同字号核对正文。" });
   const note = { ...createResearchNote("公式输入检查"), id: "formula-input-note", blocks, library: "research" as const };
   const other = { ...createResearchNote("跨笔记粘贴目标"), id: "formula-other-note", library: "research" as const, blocks: [{ id: "other-target", type: "formula", tex: "", parts: [symbol("example-count")] }] as ResearchNotebookBlock[] };
@@ -38,6 +38,30 @@ async function openInputNote(page: Page, tags: Record<string, string[]> = {}, ex
 }
 
 const formula = (panel: Locator, id = "main") => panel.locator(`[data-formula-id="${id}"]`);
+
+test('deletes a formula block without confirmation and saves the removal', async ({ page }) => {
+  const panel = await openInputNote(page, {}, '公式说明');
+  const dialog = page.getByRole('alertdialog');
+  const remove = (block: Locator) => block.getByRole('button', { name: '删除笔记内容块', exact: true });
+  const target = formula(panel, 'target');
+  const definition = formula(panel, 'definition');
+  await expect(remove(definition)).toBeDisabled();
+  await target.hover();
+  await remove(target).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(target).toHaveCount(0);
+  await expect(definition).toBeVisible();
+
+  const paragraph = panel.locator('[data-block-id="prose"]');
+  await paragraph.hover();
+  await remove(paragraph).click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(paragraph).toBeVisible();
+  await page.reload();
+  await expect(definition).toBeVisible();
+  await expect(target).toHaveCount(0);
+});
 
 test('shows the saved formula explanation below the formula in body typography when enabled', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('mewiki:library:default:font-sizes', JSON.stringify({ interface: 14, document: 20 })));
@@ -132,6 +156,124 @@ async function selectFirst(block: Locator, count = 1) {
   await surface(block).press("Home");
   for (let index = 0; index < count; index++) await surface(block).press("Shift+ArrowRight");
 }
+
+for (const width of [1440, 390]) test(`keeps the equation and following block in place when opening the formula editor at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 960 });
+  const panel = await openInputNote(page);
+  const block = formula(panel);
+  const next = formula(panel, "target");
+  const equation = (target: Locator) => target.locator(".formula").first();
+  const renderedMath = (target: Locator) => target.locator(".katex-display").first();
+  const before = await Promise.all([
+    block.boundingBox(),
+    equation(block).boundingBox(),
+    renderedMath(block).boundingBox(),
+    next.boundingBox(),
+  ]);
+  await edit(block);
+
+  const after = await Promise.all([
+    block.boundingBox(),
+    equation(block).boundingBox(),
+    renderedMath(block).boundingBox(),
+    next.boundingBox(),
+  ]);
+  expect(after[0]!.y).toBeCloseTo(before[0]!.y, 0);
+  expect(after[0]!.height).toBeCloseTo(before[0]!.height, 0);
+  expect(after[1]!.y).toBeCloseTo(before[1]!.y, 0);
+  expect(after[1]!.x).toBeCloseTo(before[1]!.x, 0);
+  expect(Math.abs(after[2]!.y - before[2]!.y)).toBeLessThan(0.25);
+  expect(Math.abs(after[2]!.x - before[2]!.x)).toBeLessThan(0.25);
+  expect(after[2]!.height).toBeCloseTo(before[2]!.height, 0);
+  expect(after[3]!.y).toBeCloseTo(before[3]!.y, 0);
+  const toolbar = await block.locator(".research-formula-layout-toolbar").boundingBox();
+  const copyButton = await block.locator(".research-formula-copy-button").boundingBox();
+  expect(toolbar!.y + toolbar!.height).toBeLessThanOrEqual(after[1]!.y + 0.5);
+  expect(toolbar!.x + toolbar!.width).toBeLessThanOrEqual(copyButton!.x);
+});
+
+for (const width of [1440, 390]) test(`keeps a legacy TeX editor in its formula row at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 960 });
+  const panel = await openInputNote(page, {}, undefined, true);
+  const block = formula(panel, "legacy-tex");
+  const next = formula(panel, "main");
+  const before = await Promise.all([block.boundingBox(), block.locator(".formula").boundingBox(), next.boundingBox()]);
+
+  await edit(block);
+
+  const editor = block.getByRole("textbox", { name: "公式 LaTeX", exact: true });
+  const after = await Promise.all([block.boundingBox(), editor.boundingBox(), next.boundingBox()]);
+  expect(after[0]!.height).toBeCloseTo(before[0]!.height, 0);
+  expect(after[1]!.y).toBeCloseTo(before[1]!.y, 0);
+  expect(after[2]!.y).toBeCloseTo(before[2]!.y, 0);
+});
+
+test('inserts an alignment point before a selected equation without removing its symbols', async ({ page }) => {
+  const panel = await openInputNote(page);
+  const block = formula(panel);
+  await edit(block);
+  const original = await savedParts(page);
+  await surface(block).press('Control+a');
+  await block.getByRole('button', { name: '插入对齐点', exact: true }).click();
+  const aligned = [{ type: 'alignmentPoint' }, ...original];
+  await expect.poll(() => savedParts(page)).toEqual(aligned);
+  await expect(surface(block).locator('[data-formula-index]')).toHaveCount(original.length);
+  await surface(block).press('Shift+ArrowRight');
+  await surface(block).press('Shift+Enter');
+  await expect.poll(() => savedParts(page)).toEqual([aligned[0], { type: 'lineBreak' }, ...original]);
+  await surface(block).press('Control+z');
+  await expect.poll(() => savedParts(page)).toEqual(aligned);
+  await page.reload();
+  await expect.poll(() => savedParts(page)).toEqual(aligned);
+});
+
+for (const width of [1440, 390]) test(`aligns marked and unmarked equation rows in editing and reading at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 960 });
+  const panel = await openInputNote(page);
+  const block = formula(panel, 'target');
+  await edit(block);
+  const tex = '\\begin{aligned}0=p+p+p+p+p+p+p+p+p+p\\\\P&=2\\\\p=1\\end{aligned}';
+  await surface(block).press('Control+a');
+  await surface(block).evaluate((element, value) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', value);
+    element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+  }, tex);
+  const relations = block.locator('.katex-html .mrel').filter({ hasText: '=' });
+  const expectAligned = async () => {
+    await expect(relations).toHaveCount(3);
+    const bounds = await relations.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().toJSON()));
+    expect(Math.max(...bounds.map(rect => rect.x)) - Math.min(...bounds.map(rect => rect.x))).toBeLessThan(1);
+    expect(bounds[1].y).toBeGreaterThan(bounds[0].y + 12);
+    expect(bounds[2].y).toBeGreaterThan(bounds[1].y + 12);
+  };
+  await expectAligned();
+  const parts = await savedParts(page, 'target');
+  expect(parts.filter(part => part.type === 'alignmentPoint')).toHaveLength(1);
+  const marker = block.locator('.katex-html .research-formula-explicit-alignment');
+  await expect(marker).toHaveCount(1);
+  expect(await marker.evaluate(cell => getComputedStyle(cell, '::before').content)).toBe('"&"');
+  const markedCell = (await marker.boundingBox())!;
+  const markedRelation = (await relations.nth(1).boundingBox())!;
+  expect(Math.abs(markedCell.x - markedRelation.x)).toBeLessThan(10);
+  expect(Math.abs(markedCell.y - markedRelation.y)).toBeLessThan(10);
+  const caret = surface(block).locator('.research-formula-caret');
+  await surface(block).press('Home');
+  let previousTop = (await caret.boundingBox())!.y;
+  for (let row = 1; row < 3; row++) {
+    await surface(block).press('ArrowDown');
+    const top = (await caret.boundingBox())!.y;
+    expect(top).toBeGreaterThan(previousTop + 12);
+    previousTop = top;
+  }
+  await block.getByRole('button', { name: '完成公式编辑', exact: true }).click();
+  await expectAligned();
+  expect(await marker.evaluate(cell => getComputedStyle(cell, '::before').content)).toBe('none');
+  await page.reload();
+  await expectAligned();
+  await edit(block);
+  expect(await marker.evaluate(cell => getComputedStyle(cell, '::before').content)).toBe('"&"');
+});
 
 async function startWindowDrag(page: Page, editor: Locator, dx: number, dy: number) {
   const preview = (await editor.getByLabel("符号预览", { exact: true }).boundingBox())!;
@@ -471,9 +613,7 @@ test("copies and cuts a caret-adjacent symbol without an existing selection", as
   await surface(block).press("End"); await page.keyboard.press("Control+c");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("\\boldsymbol{u}^{(p)}_{k}(s)");
   await page.keyboard.press("Control+x");
-  await expect(page.getByRole("alertdialog")).toBeVisible();
-  expect(await savedParts(page)).toEqual(original);
-  await confirmDeletion(page);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect.poll(() => savedParts(page)).toEqual(original.slice(0, -1));
   await surface(block).press("Control+z"); await expect.poll(() => savedParts(page)).toEqual(original);
 });
@@ -686,17 +826,25 @@ test("multiple symbols paste across formula blocks and notebooks while preservin
   expect(await savedParts(page, "other-target", "formula-other-note")).toEqual(original);
 });
 
-test("cut waits for confirmation, cancel preserves the selection, confirm can be undone", async ({ page, context }) => {
+test("deletes formula contents without confirmation and supports undo", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const panel = await openInputNote(page), block = formula(panel);
   await edit(block); const original = await savedParts(page);
   await selectFirst(block, 2); await page.keyboard.press("Control+x");
-  await expect(page.getByRole("alertdialog")).toBeVisible();
-  expect(await savedParts(page)).toEqual(original);
-  await page.getByRole("alertdialog").getByRole("button", { name: "取消", exact: true }).click();
-  expect(await savedParts(page)).toEqual(original);
-  await surface(block).focus(); await page.keyboard.press("Control+x"); await confirmDeletion(page);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect.poll(() => savedParts(page).then(parts => parts.length)).toBe(1);
+  await surface(block).press("Control+z");
+  await expect.poll(() => savedParts(page)).toEqual(original);
+});
+
+test("deleting an individual formula item from its editor needs no confirmation", async ({ page }) => {
+  const panel = await openInputNote(page), block = formula(panel);
+  await edit(block);
+  const original = await savedParts(page);
+  await block.locator('[data-formula-index="0"]').dblclick();
+  await block.getByRole("dialog", { name: "编辑公式项", exact: true }).getByRole("button", { name: "删除", exact: true }).click();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect.poll(() => savedParts(page).then(parts => parts.length)).toBe(original.length - 1);
   await surface(block).press("Control+z");
   await expect.poll(() => savedParts(page)).toEqual(original);
 });

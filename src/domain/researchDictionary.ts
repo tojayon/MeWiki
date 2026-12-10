@@ -6,6 +6,7 @@ import { initialSymbolTags } from "./researchSymbolOrganization.ts";
 import { normalizeResearchTags } from "./researchTags.ts";
 import { additionalFormulaOperators, type AdditionalFormulaOperator } from "./formulaOperatorExtensions.ts";
 import { joinFormulaTex } from "./formulaLatex.ts";
+import { inferFormulaAlignmentPoints } from "./formulaStructure.ts";
 import { listTermSymbolUses, termForSymbol } from "./researchTerms.ts";
 
 export type SymbolCategory = "time" | "index" | "state" | "control" | "communication" | "scheduler" | "evaluation" | "custom";
@@ -168,9 +169,10 @@ export function symbolEntryError(entry: ResearchSymbolEntry, existing: ResearchS
   return null;
 }
 
-export function formulaPartsToTex(parts: FormulaPart[], entries: ResearchSymbolEntry[], layout: FormulaLayout = "aligned") {
+export function formulaPartsToTex(parts: FormulaPart[], entries: ResearchSymbolEntry[], layout: FormulaLayout = "aligned", { alignUnmarkedRows = false } = {}) {
   const errors: string[] = [];
-  const tex = joinFormulaTex(parts.map((part) => {
+  const implicitPoints = alignUnmarkedRows ? inferFormulaAlignmentPoints(parts, layout) : undefined;
+  const partTex = (part: FormulaPart) => {
     if (part.type === "lineBreak") return "\\\\";
     if (part.type === "alignmentPoint") {
       if (layout === "centered") {
@@ -193,7 +195,8 @@ export function formulaPartsToTex(parts: FormulaPart[], entries: ResearchSymbolE
     const resolved = resolveSymbolEntry(entry, part.bindings);
     if (resolved.missingSlots.length) errors.push(`${entry.name}缺少索引：${resolved.missingSlots.join("、")}`);
     return resolved.tex;
-  }));
+  };
+  const tex = joinFormulaTex(parts.map((part, index) => (implicitPoints?.has(index) ? "&" : "") + partTex(part)));
   const hasLayout = parts.some((part) => part.type === "lineBreak" || part.type === "alignmentPoint");
   if (!hasLayout) return { tex, errors };
   const environment = layout === "centered" ? "gathered" : "aligned";

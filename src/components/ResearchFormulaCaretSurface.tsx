@@ -110,7 +110,8 @@ export function FormulaCaretSurface({
   const copyRange = useRef<FormulaRange | null>(null);
   const snapshot = JSON.stringify(parts);
   const model = useMemo(() => buildFormulaEditModel(parts, symbols, layout), [parts, symbols, layout]);
-  const canInsertAtRoot = !model.regions.some((region) => region.kind !== "root" && region.start <= position && position <= region.end);
+  const insertionPosition = selection?.start ?? position;
+  const canInsertAtRoot = !model.regions.some((region) => region.kind !== "root" && region.start <= insertionPosition && insertionPosition <= region.end);
   const hasAlignmentPoint = parts.some((part) => part.type === "alignmentPoint");
   const focus = () => surfaceRef.current?.focus({ preventScroll: true });
   useImperativeHandle(apiRef, () => ({
@@ -226,7 +227,7 @@ export function FormulaCaretSurface({
       if (next) onPosition(next.position, event.shiftKey);
     } else if (event.key === "Enter" && event.shiftKey) {
       event.preventDefault();
-      onInsertStructure({ type: "lineBreak" });
+      if (canInsertAtRoot) onInsertStructure({ type: "lineBreak" });
     } else if (event.key === "Enter" || event.key === "Insert" || event.key === " ") {
       event.preventDefault();
       onInsert();
@@ -338,7 +339,7 @@ export function FormulaCaretSurface({
           if (target) { event.preventDefault(); onEdit(Number(target.dataset.formulaIndex)); }
         }}>
         <div ref={canvasRef} className="research-formula-math-canvas">
-          <Formula tex={formulaPartsToTex(parts, symbols, layout).tex} markedTex={model.tex} block interactive />
+          <Formula tex={formulaPartsToTex(parts, symbols, layout, { alignUnmarkedRows: true }).tex} markedTex={model.tex} block interactive />
           {caret && !drag && <button className={"research-formula-caret" + (selection ? " has-selection" : "")} type="button" data-position={position} aria-label={t("在光标处插入公式项")}
             style={{ left: caret.x, top: caret.top, height: caret.height }}
             onClick={(event) => { event.stopPropagation(); onInsert(); }} />}

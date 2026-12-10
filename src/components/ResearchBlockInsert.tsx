@@ -1,16 +1,19 @@
 import { useLocale } from "../i18n/react.ts";
 import { t } from "../i18n/locale.ts";
 import { useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from "react";
-import { ArrowDown, ArrowUp, AudioLines, BookOpen, BookmarkPlus, ChartNoAxesCombined, Check, CheckSquare2, Code2, Copy, File, FileText, Film, Globe, Heading2, Image, List, ListChecks, ListOrdered, MessageSquare, Minus, MoreVertical, PanelsTopLeft, PencilRuler, Plus, Quote, RefreshCw, Search, Workflow, Sigma, Sparkles, Square, Table2, Type, X } from "lucide-react";
+import { ArrowDown, ArrowUp, AudioLines, BookOpen, BookmarkPlus, ChartNoAxesCombined, Check, CheckSquare2, Code2, Copy, File, FileText, Film, Globe, Heading2, Image, List, ListChecks, ListOrdered, MessageSquare, Minus, MoreVertical, PanelsTopLeft, PencilRuler, Plus, Quote, RefreshCw, Search, Workflow, Sigma, Sparkles, Square, Table2, Trash2, Type, X } from "lucide-react";
 import type { ResearchContentType } from "../domain/researchNotebook.ts";
 import { theoryAreaLabels, type TheoryContentArea } from "../domain/researchTheorySections.ts";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
 import type { ResearchBlockDragHandle } from "./useResearchBlockDrag.ts";
 import "./ResearchBlockInsert.css";
 import { useIntegration } from '../integrations/IntegrationContext.ts';
+import { useLibraryWorkspace } from "../state/LibraryWorkspaceContext.ts";
+import { useCalloutFormats, type CalloutFormat } from "../state/calloutFormats.ts";
 
 type BlockType = ResearchContentType;
 export type BlockInsertPosition = "above" | "below";
+export type BlockInsertOptions = { provider?: string; calloutFormat?: CalloutFormat };
 export interface ResearchBlockInsertHandle { insertBelow: () => void }
 type PickerMode = "actions" | "insert" | "change";
 
@@ -57,15 +60,15 @@ const insertionGroups = () => ([
   ] },
 ] satisfies { name: string; items: { type: BlockType; label: string; description: string; icon: typeof Type }[] }[]).map(group => ({ ...group, id: group.name, name: t(group.name), items: group.items.map(item => ({ ...item, label: t(item.label), description: t(item.description) })) }));
 
-function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence, canChangeType, onModeChange, onInsert, onChangeType, onCopyMarkdown, onCopied, onSendToAi, onClose, contentArea, chapter, onAreaChange }: {
+function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence, conversionIssue, onModeChange, onInsert, onChangeType, onCopyMarkdown, onCopied, onSendToAi, onClose, contentArea, chapter, onAreaChange }: {
   trigger: HTMLButtonElement;
   mode: PickerMode;
   position?: BlockInsertPosition;
   currentType?: BlockType;
   canInsertEvidence: boolean;
-  canChangeType: boolean;
+  conversionIssue?: string;
   onModeChange: (mode: PickerMode, position?: BlockInsertPosition) => void;
-  onInsert: (type: BlockType, position?: BlockInsertPosition, provider?: string) => void;
+  onInsert: (type: BlockType, position?: BlockInsertPosition, options?: BlockInsertOptions) => void;
   onChangeType: (type: BlockType) => void;
   onCopyMarkdown?: () => Promise<void>;
   onCopied: () => void;
@@ -80,10 +83,16 @@ function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence
   const triggerRef = useRef<HTMLElement>(trigger);
   const [query, setQuery] = useState("");
   const [copyError, setCopyError] = useState("");
+  const [formatError, setFormatError] = useState("");
   const copying = useRef(false);
   const id = useId();
   const matches = query.trim().toLocaleLowerCase();
   const integration = useIntegration();
+  const { profile } = useLibraryWorkspace();
+  const { formats, remove } = useCalloutFormats(profile.id);
+  const collectionName = t("收藏格式");
+  const matchingFormats = mode === "insert" ? formats.filter(format =>
+    [collectionName, format.name, format.title, format.subtitle?.text].join(" ").toLocaleLowerCase().includes(matches)) : [];
   const allGroups: { id: string; name: string; items: { type: BlockType; label: string; description: string; icon: typeof Type; provider?: string }[] }[] = [...insertionGroups(),
     ...(mode !== 'change' && integration.insertions.length ? [{ id: 'external', name: t('外部程序'), items: integration.insertions.map(item => ({ type: 'external' as const, ...item, icon: BookmarkPlus })) }] : [])];
   const groups = allGroups.map((group) => ({ ...group, items: group.items.filter((item) => (mode !== 'change' || item.type !== 'noteEmbed') && (item.type !== "evidence" || canInsertEvidence) && (group.name + item.label).toLocaleLowerCase().includes(matches)) })).filter((group) => group.items.length);
@@ -95,7 +104,7 @@ function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence
   const handleKeys = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     if ((event.key === "Home" || event.key === "End") && event.target instanceof HTMLInputElement) return;
-    const buttons = [...(ref.current?.querySelectorAll<HTMLButtonElement>("button[data-menu-action]:not(:disabled), button[data-insert-type]:not(:disabled)") ?? [])];
+    const buttons = [...(ref.current?.querySelectorAll<HTMLButtonElement>("button:is([data-menu-action], [data-insert-type], [data-insert-format]):not(:disabled)") ?? [])];
     if (!buttons.length) return;
     event.preventDefault();
     const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
@@ -107,8 +116,17 @@ function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence
 
   const chooseType = (type: BlockType, provider?: string) => {
     if (mode === "change") onChangeType(type);
-    else onInsert(type, position, provider);
+    else onInsert(type, position, provider ? { provider } : undefined);
     onClose();
+  };
+  const removeFormat = (format: CalloutFormat) => {
+    try {
+      remove(format.id);
+      setFormatError("");
+      ref.current?.querySelector("input")?.focus({ preventScroll: true });
+    } catch {
+      setFormatError(t("无法移除收藏格式，请检查浏览器存储。"));
+    }
   };
   const copyMarkdown = async () => {
     if (!onCopyMarkdown || copying.current) return;
@@ -128,7 +146,7 @@ function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence
     {mode === "actions" ? <div className="research-block-insert-actions">
       <button type="button" data-menu-action="above" onClick={() => onModeChange("insert", "above")}><ArrowUp size={15} /><span>{t("上方插入")}</span></button>
       <button type="button" data-menu-action="below" onClick={() => onModeChange("insert", "below")}><ArrowDown size={15} /><span>{t("下方插入")}</span></button>
-      <button type="button" data-menu-action="change" disabled={!canChangeType} title={!canChangeType ? t("该公式仍存在来源关联，解除关联后才能更改类型") : undefined} onClick={() => onModeChange("change")}><RefreshCw size={15} /><span>{t("更改类型")}</span></button>
+      <button type="button" data-menu-action="change" disabled={!!conversionIssue} title={conversionIssue} onClick={() => onModeChange("change")}><RefreshCw size={15} /><span>{t("更改类型")}</span></button>
       {onCopyMarkdown && <button type="button" data-menu-action="copy-markdown" onClick={() => void copyMarkdown()}><Copy size={15} /><span>{t("复制为MD")}</span></button>}
       {copyError && <p className="research-block-copy-error" role="alert">{copyError}</p>}
       {onSendToAi && <button type="button" data-menu-action="ai" onClick={() => { onClose(); onSendToAi(); }}><Sparkles size={15} /><span>{t("发送到 AI")}</span></button>}
@@ -141,7 +159,19 @@ function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence
       </div>}
     </div> : <>
       <label className="research-block-insert-search"><Search size={14} /><input data-ui="search-input" aria-label={mode === "change" ? t("搜索内容类型") : t("搜索插入内容")} placeholder={t("搜索内容类型…")} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      {formatError && <p className="research-block-copy-error" role="alert">{formatError}</p>}
       <div className="research-block-insert-options">
+        {!!matchingFormats.length && <div role="group" aria-labelledby={id + "-formats"}>
+          <strong id={id + "-formats"} className="research-block-insert-category">{collectionName}</strong>
+          {matchingFormats.map(format => <div className="research-block-insert-format" key={format.id}>
+            <button type="button" data-insert-format={format.id} onClick={() => { onInsert("callout", position, { calloutFormat: format }); onClose(); }}>
+              <span className="research-block-insert-icon" style={{ color: format.appearance.labelBackground }}><MessageSquare size={17} /></span>
+              <span><strong>{format.name}</strong></span>
+            </button>
+            <button type="button" data-ui="icon-action" data-tone="danger" className="research-block-insert-remove-format"
+              aria-label={t`移除收藏格式“${format.name}”`} title={t("移除收藏格式")} onClick={() => removeFormat(format)}><Trash2 size={13} /></button>
+          </div>)}
+        </div>}
         {groups.map((group, index) => <div role="group" aria-labelledby={`${id}-${index}`} key={group.id}>
           <strong id={`${id}-${index}`} className="research-block-insert-category">{group.name}</strong>
           {group.items.map((item) => {
@@ -156,19 +186,19 @@ function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence
             </button>;
           })}
         </div>)}
-        {!groups.length && <p className="research-block-insert-empty">{t("没有匹配的内容类型")}</p>}
+        {!groups.length && !matchingFormats.length && <p className="research-block-insert-empty">{t("没有匹配的内容类型")}</p>}
       </div>
     </>}
   </div>;
 }
 
-export default function ResearchBlockInsert({ ref, atEnd = false, currentType, canInsertEvidence, canChangeType = true, onInsert, onChangeType, onCopyMarkdown, onSendToAi, contentArea, onAreaChange, insertionLabel, dragHandle }: {
+export default function ResearchBlockInsert({ ref, atEnd = false, currentType, canInsertEvidence, conversionIssue, onInsert, onChangeType, onCopyMarkdown, onSendToAi, contentArea, onAreaChange, insertionLabel, dragHandle }: {
   ref?: Ref<ResearchBlockInsertHandle>;
   atEnd?: boolean;
   currentType?: BlockType;
   canInsertEvidence: boolean;
-  canChangeType?: boolean;
-  onInsert: (type: BlockType, position?: BlockInsertPosition, provider?: string) => void;
+  conversionIssue?: string;
+  onInsert: (type: BlockType, position?: BlockInsertPosition, options?: BlockInsertOptions) => void;
   onChangeType?: (type: BlockType) => void;
   onCopyMarkdown?: () => Promise<void>;
   onSendToAi?: () => void;
@@ -202,7 +232,7 @@ export default function ResearchBlockInsert({ ref, atEnd = false, currentType, c
       onClick={(event) => { setCopied(false); if (trigger) close(); else setTrigger(event.currentTarget); }}>{atEnd ? <Plus size={16} /> : dragHandle?.selected ? <CheckSquare2 size={16} /> : dragHandle?.selecting ? <Square size={16} /> : copied ? <Check size={16} /> : <MoreVertical size={16} />}</button>
     {onCopyMarkdown && <span className="visually-hidden" role="status">{copied ? t("已复制 Markdown") : ""}</span>}
     {trigger && <InsertPopover key={`${trigger.dataset.blockId ?? "tail"}:${mode}`} trigger={trigger} mode={mode} position={position} currentType={currentType}
-      canInsertEvidence={canInsertEvidence} canChangeType={canChangeType} onModeChange={chooseMode} onInsert={onInsert} onChangeType={onChangeType ?? (() => {})} onClose={close}
+      canInsertEvidence={canInsertEvidence} conversionIssue={conversionIssue} onModeChange={chooseMode} onInsert={onInsert} onChangeType={onChangeType ?? (() => {})} onClose={close}
       onSendToAi={atEnd ? undefined : onSendToAi}
       onCopyMarkdown={atEnd ? undefined : onCopyMarkdown} onCopied={() => setCopied(true)}
       contentArea={contentArea} chapter={currentType === "heading"} onAreaChange={onAreaChange} />}

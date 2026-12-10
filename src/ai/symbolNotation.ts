@@ -144,6 +144,8 @@ function noteDocuments(note: ResearchNote | null, symbols: ResearchSymbolEntry[]
       result.set(`${block.id}:caption`, { text: [block.caption, block.conditions].filter(Boolean).join('\n\n') });
     } else if (block.type === 'examples') {
       result.set(block.id, { text: [block.title, ...block.tabs.map(tab => tab.title)].filter(Boolean).join('\n\n') });
+    } else if (block.type === 'callout') {
+      result.set(block.id, { text: [block.title, block.subtitle?.text, block.text].filter(Boolean).join('\n\n') });
     } else if (block.type === 'diagram') {
       // Mermaid source is code, while drawing labels are prose.
       result.set(block.id, { text: [block.title, ...(block.strokes ?? []).map(stroke => stroke.text)].filter(Boolean).join('\n\n') });

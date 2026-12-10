@@ -192,7 +192,13 @@ const schema = {
                 requireFor("markdown", ["text", "kind"]),
                 requireFor("list", ["items"]),
                 requireFor("formula", ["tex"]),
-                requireFor("callout", ["title", "text", "appearance"]),
+                {
+                  if: { properties: { type: { const: "callout" } }, required: ["type"] },
+                  then: {
+                    required: ["title", "text", "appearance"],
+                    properties: { blocks: { type: "array", items: { $ref: "#/$defs/block" } } },
+                  },
+                },
                 requireFor("flow", ["title", "steps", "edges"]),
                 requireFor("examples", ["tabs"]),
                 {
@@ -465,6 +471,7 @@ function migrateLegacyExampleTabs(value: unknown): unknown {
       blocks.forEach((item) => {
         const block = record(item);
         if (typeof block?.id === "string") ids.add(block.id);
+        if (block?.type === "callout" && Array.isArray(block.blocks)) collect(block.blocks);
         if (block?.type === "examples" && Array.isArray(block.tabs))
           block.tabs.forEach((item) => {
             const tab = record(item);
@@ -476,6 +483,12 @@ function migrateLegacyExampleTabs(value: unknown): unknown {
       let nestedChanged = false;
       const result = blocks.map((item) => {
         const block = record(item);
+        if (block?.type === "callout" && Array.isArray(block.blocks)) {
+          const children = migrate(block.blocks);
+          if (children === block.blocks) return item;
+          nestedChanged = true;
+          return { ...block, blocks: children };
+        }
         if (block?.type !== "examples" || !Array.isArray(block.tabs))
           return item;
         const originalTabs = block.tabs;

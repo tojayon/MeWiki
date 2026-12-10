@@ -38,8 +38,10 @@ import {
   type ResearchMarkdownKind,
 } from "./researchMarkdown.ts";
 import {
+  calloutTitleText,
   defaultCalloutAppearance,
   normalizeCalloutAppearance,
+  normalizeCalloutSubtitle,
   serializeCalloutMarkdown,
   type ResearchCalloutBlock,
 } from "./researchCallout.ts";
@@ -83,7 +85,7 @@ import {
   mapResearchBlocks,
   replaceResearchBlockContainer,
   updateResearchBlockTree,
-  type ResearchExampleContainer,
+  type ResearchBlockContainer,
 } from "./researchBlockTree.ts";
 import { legacyResearchImage, migrateResearchMediaNotebook, normalizeMediaBlock, serializeResearchMediaMarkdown, type ResearchMediaBlock } from "./researchMedia.ts";
 import { normalizeBookmarkBlock, serializeBookmarkMarkdown, type ResearchBookmarkBlock } from "./researchBookmark.ts";
@@ -255,7 +257,7 @@ export function insertResearchBlock(
   noteId: string,
   block: ResearchNotebookBlock,
   beforeBlockId?: string,
-  container?: ResearchExampleContainer,
+  container?: ResearchBlockContainer,
 ): ResearchNotebookState {
   const note = state.notes.find((note) => note.id === noteId);
   if (!note) return state;
@@ -303,7 +305,7 @@ function researchBlockText(block: ResearchNotebookBlock) {
   )
     return block.text;
   if (block.type === "callout")
-    return [block.title, block.text].filter(Boolean).join("\n");
+    return [block.title, block.subtitle?.text, block.text].filter(Boolean).join("\n");
   if (block.type === "examples") return examplesText(block);
   if (block.type === "list") return block.items.join("\n");
   if (block.type === "formula") {
@@ -355,7 +357,8 @@ function convertResearchBlockContent(
   evidence?: ResearchEvidenceContext,
 ): ResearchNotebookBlock | null {
   if (researchContentType(block) === type) return block;
-  if (type === "flow") return createResearchFlow(block.id, id(), block.type === "callout" ? block.title : "", block.type === "callout" ? block.text : researchBlockText(block), block.type === "callout" ? block.appearance : undefined);
+  if (flattenResearchBlocks([block]).some(item => item.type === "callout" && item.blocks?.length)) return null;
+  if (type === "flow") return createResearchFlow(block.id, id(), block.type === "callout" ? calloutTitleText(block) : "", block.type === "callout" ? block.text : researchBlockText(block), block.type === "callout" ? block.appearance : undefined);
   const text = researchBlockText(block);
   if (type === "image" || type === "audio" || type === "video" || type === "pdf" || type === "file") {
     if (block.type === "citation" && block.pdf && (type === "pdf" || type === "file")) return { id: block.id, type: "media", kind: type, source: block.pdf, alt: block.pdfName || block.title, caption: serializeResearchRichMarkdown(block), ...(type === "pdf" ? { document: { page: block.pdfPage ?? 1 } } : {}) };
@@ -527,6 +530,37 @@ export function removeResearchBlock(
   });
 }
 
+export interface RemovedResearchBlock {
+  block: ResearchNotebookBlock;
+  container?: ResearchBlockContainer;
+  index: number;
+  previousId?: string;
+  nextId?: string;
+}
+
+/** Restore the deleted block relative to its surviving neighbors in the latest note. */
+export function restoreRemovedResearchBlock(
+  state: ResearchNotebookState,
+  noteId: string,
+  deletion: RemovedResearchBlock,
+): ResearchNotebookState {
+  const note = state.notes.find((item) => item.id === noteId);
+  if (!note) return state;
+  const siblings = getResearchBlockContainer(note.blocks, deletion.container);
+  if (!siblings) return state;
+  const nextIndex = siblings.findIndex((block) => block.id === deletion.nextId);
+  const previousIndex = siblings.findIndex((block) => block.id === deletion.previousId);
+  const index = nextIndex >= 0
+    ? nextIndex
+    : previousIndex >= 0 ? previousIndex + 1 : deletion.index;
+  const next = insertResearchBlock(state, noteId, deletion.block, siblings[index]?.id, deletion.container);
+  if (next === state) return state;
+  const hasInvalidReference = flattenResearchBlocks([deletion.block]).some((block) =>
+    block.type === "noteEmbed" && noteEmbedSelectionError(next.notes, { noteId, blockId: block.id }, block, false),
+  );
+  return hasInvalidReference ? state : next;
+}
+
 const isBlankResearchText = (text: string) => /^[\s\u200b]*$/u.test(text);
 
 /** Commit finished edits so selecting and replacing all text never removes the editor mid-input. */
@@ -632,14 +666,22 @@ function validBlockContent(value: unknown): ResearchNotebookBlock | null {
     isBlankResearchText(block.text)
   )
     return null;
-  if (block.type === "callout" && typeof block.text === "string")
+  if (block.type === "callout" && typeof block.text === "string") {
+    const subtitle = normalizeCalloutSubtitle(block.subtitle);
+    const children = Array.isArray(block.blocks) ? block.blocks.flatMap((child) => {
+      const valid = validBlock(child);
+      return valid ? [valid] : [];
+    }) : [];
     return {
       id: block.id,
       type: "callout",
       title: typeof block.title === "string" ? block.title : "提示",
+      ...(subtitle ? { subtitle } : {}),
       text: block.text,
+      ...(children.length ? { blocks: children } : {}),
       appearance: normalizeCalloutAppearance(block.appearance),
     };
+  }
   if (
     (block.type === "heading" || block.type === "paragraph") &&
     typeof block.text === "string"
@@ -976,7 +1018,7 @@ export function renderedFormulaTex(
   symbols: ResearchSymbolEntry[],
 ) {
   return block.parts
-    ? formulaPartsToTex(block.parts, symbols, block.layout)
+    ? formulaPartsToTex(block.parts, symbols, block.layout, { alignUnmarkedRows: true })
     : { tex: block.tex, errors: ["此公式尚未关联符号词条"] };
 }
 
@@ -1098,15 +1140,13 @@ export function serializeResearchMarkdown(
       return `${"#".repeat(block.level)} ${block.text}`;
     if (block.type === "paragraph" || block.type === "markdown")
       return block.text;
-    if (block.type === "callout") return serializeCalloutMarkdown(block);
+    if (block.type === "callout") return serializeCalloutMarkdown(block, renderBlocks(block.blocks ?? [], ownerNoteId, path));
     if (block.type === "examples")
       return serializeExamplesMarkdown(block, children => renderBlocks(children, ownerNoteId, path));
     if (block.type === "list")
       return block.items.map((item) => `- ${item}`).join("\n");
     if (block.type === "formula") {
-      const tex = block.parts
-        ? formulaPartsToTex(block.parts, symbols, block.layout).tex
-        : block.tex;
+      const { tex } = renderedFormulaTex(block, symbols);
       const metadata: string[] = [];
       if (block.conditions?.trim())
         metadata.push(block.showExplanation ? block.conditions : "解释说明：" + block.conditions);
@@ -1177,6 +1217,7 @@ export function serializeResearchMarkdown(
     : originalReadable;
   const snapshot = readable !== originalReadable || readable.includes(`${researchNoteLinkUrl(note.id)}?atom=`) || flattenResearchBlocks(note.blocks).some(
     (block) => block.type === "noteEmbed" || block.type === "external" || block.type === "examples" || block.type === "media" || block.type === "bookmark" || isResearchRichBlock(block)
+      || block.type === "callout" && !!block.blocks?.length
       || block.type === "formula" && (typeof block.showExplanation === "boolean" || !!block.conditions?.trim()),
   )
     ? `<!-- webbench-blocks: ${JSON.stringify({

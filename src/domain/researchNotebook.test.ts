@@ -1,6 +1,7 @@
 import { createNotebookFixture as createResearchNotebook } from "./testUtils/notebook.ts";
 import { describe, expect, it } from "vitest";
-import { appendResearchBlock, createResearchNote, normalizeResearchNotebook, parseResearchMarkdown, removeResearchBlock, serializeResearchMarkdown, updateResearchNote } from "./researchNotebook.ts";
+import { appendResearchBlock, createResearchNote, normalizeResearchNotebook, parseResearchMarkdown, removeResearchBlock, restoreRemovedResearchBlock, serializeResearchMarkdown, updateResearchNote } from "./researchNotebook.ts";
+import { defaultCalloutAppearance } from "./researchCallout.ts";
 
 describe("research notebook documents", () => {
 
@@ -62,6 +63,35 @@ describe("research notebook documents", () => {
     const removed = removeResearchBlock(withParagraph, note.id, "paragraph-1");
     expect(removed.notes[0].blocks).toEqual([evidence]);
     expect(withParagraph.notes[0].blocks).toHaveLength(2);
+  });
+
+  it("restores a removed block beside its surviving sibling in the latest note", () => {
+    const block = { id: "formula", type: "formula" as const, tex: "y=2" };
+    const previous = { id: "previous", type: "paragraph" as const, text: "已修改前一行" };
+    const inserted = { id: "inserted", type: "paragraph" as const, text: "新插入的行" };
+    const note = { ...createResearchNote("笔记"), blocks: [inserted, previous] };
+    const state = { ...createResearchNotebook(), notes: [note] };
+    const deletion = { block, index: 1, previousId: previous.id, nextId: "removed-sibling" };
+    const next = restoreRemovedResearchBlock(state, note.id, deletion);
+    expect(next.notes[0].blocks).toEqual([inserted, previous, block]);
+    expect(restoreRemovedResearchBlock(next, note.id, deletion)).toBe(next);
+    expect(restoreRemovedResearchBlock(state, note.id, {
+      ...deletion, container: { calloutBlockId: "missing-container" },
+    })).toBe(state);
+  });
+
+  it("does not restore a removed reference that would now create a cycle", () => {
+    const note = createResearchNote("原笔记");
+    const target = createResearchNote("目标笔记");
+    const callout = { id: "callout", type: "callout" as const, title: "提示", text: "", appearance: defaultCalloutAppearance };
+    const deleted = { id: "deleted", type: "noteEmbed" as const, sourceNoteId: target.id, blockIds: ["back-reference"] };
+    const state = { ...createResearchNotebook(), notes: [
+      { ...note, blocks: [callout] },
+      { ...target, blocks: [{ id: "back-reference", type: "noteEmbed" as const, sourceNoteId: note.id, blockIds: [callout.id] }] },
+    ] };
+    expect(restoreRemovedResearchBlock(state, note.id, {
+      block: deleted, index: 0, container: { calloutBlockId: callout.id },
+    })).toBe(state);
   });
 
   it("round-trips headings, paragraphs, lists and display equations through Markdown", () => {

@@ -163,6 +163,101 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.theory-board-card {
+  width: 360px;
+  max-width: min(440px, 72vw);
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--mewiki-ui-field-border);
+  border-radius: 4px;
+  background: var(--mewiki-ui-surface);
+  color: var(--mewiki-ui-ink);
+  box-shadow: 0 3px 12px rgb(25 42 62 / 9%);
+}
+.theory-board-card.is-note {
+  width: 420px;
+}
+.theory-board-card.is-line {
+  width: 300px;
+  border-left: 4px solid var(--mewiki-ui-warning);
+  background: var(--mewiki-ui-surface-muted);
+}
+.theory-board-card.is-selected {
+  border-color: var(--mewiki-ui-accent);
+}
+.theory-board-card.is-missing {
+  border-style: dashed;
+  border-color: var(--mewiki-ui-danger-solid);
+}
+.theory-board-card-header {
+  display: flex;
+  min-height: 32px;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 6px 3px 12px;
+  border-bottom: 1px solid var(--mewiki-ui-border);
+  color: var(--mewiki-ui-secondary);
+  font-size: calc(var(--mewiki-interface-unit, 1px) * 10);
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.theory-board-card-title,
+.theory-board-card-source {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--mewiki-ui-ink);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+.theory-board-card-title {
+  justify-content: space-between;
+  padding: 10px 12px 6px;
+  font-weight: 650;
+}
+.theory-board-card-source {
+  justify-content: flex-end;
+  padding: 8px 12px 10px;
+  color: var(--mewiki-ui-secondary);
+  font-size: calc(var(--mewiki-interface-unit, 1px) * 10);
+}
+.theory-board-card button:disabled {
+  color: var(--mewiki-ui-danger-solid);
+  cursor: default;
+}
+.theory-board-card-body {
+  max-height: 340px;
+  overflow: auto;
+  padding: 0 12px 12px;
+  cursor: grab;
+}
+.theory-board-line-content {
+  max-height: 280px;
+  overflow: auto;
+  padding: 14px 15px 6px;
+  color: var(--mewiki-ui-ink);
+  font-size: calc(var(--mewiki-interface-unit, 1px) * 13);
+  line-height: 1.6;
+}
+.theory-board-line-content > :first-child {
+  margin-top: 0;
+}
+.theory-board-line-content > :last-child {
+  margin-bottom: 0;
+}
+.theory-map-card-form .research-selection-field {
+  display: block;
+  margin-top: 5px;
+}
+.theory-map-card-form .research-selection-trigger {
+  width: 100%;
+}
 .theory-node-formula {
   min-height: 42px;
   max-height: 82px;

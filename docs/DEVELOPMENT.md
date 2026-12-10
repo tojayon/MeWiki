@@ -169,6 +169,8 @@ Windows 应用窗口、任务栏、快捷方式及安装器使用 `src-tauri/mew
 
 `docs/wiki/21-content-showcase.md` 是“内容类型展示”笔记的单一内容来源，目录和正文说明页均链接到它。普通内容继续使用 Markdown；不能用普通 Markdown 表达的图表、媒体、文献、草图、同步引用及兼容卡片，以 `mewiki-block` 代码围栏保存普通内容块 JSON。`createMeWikiManual()` 仅在生成内置手册时解析这些围栏，经共享的 `normalizeResearchBlock()` 校验后成为正常内容块，稳定 ID 不随标题和位置改变。此语法不是普通 Markdown 导入的新协议；交换手册时使用应用导出的 Markdown 或含附件备份。
 
+Callout 可在已有的 `text` 之后保存独立 `blocks`。Callout 容器地址为 `{calloutBlockId}`，标签页保持 `{exampleBlockId, tabId}`。搜索、移动、ID 校验、跨块引用及附件处理通过正文树定位子块。Markdown 以引用正文呈现内容，既有 `webbench-blocks` 快照负责无损恢复嵌套类型和标识。收藏格式继续保存标签、外观和可选的顶部 Markdown 正文。
+
 随附原创素材位于 `docs/wiki/assets/`，清单登记原件 SHA-256、大小和类型；手册 JSON 的 `assetId: "manual:文件名"` 及行内 `webbench-asset:manual:文件名` 在生成时解析为既有哈希引用，不修改版本 8 或附件协议。`meWikiManualAssets.ts` 通过构建资源 URL 读取并核验原件，浏览器附件读取可直接使用随附文件；本地客户端仅在对应演示原件返回 404 时，通过既有上传协议补齐。含附件导出也先补齐所选内容引用的演示原件，其他缺失附件和服务错误保持原有行为。迁移与备份因此保留完整附件，不依赖是否曾打开过展示页。
 
 重建素材可运行 `node scripts/generate-manual-assets.mjs`，只使用本项目依赖和本机 Edge；会更新这五份示例与清单，不读用户资料。新增类型时同步扩展示例、资源 URL 登记及覆盖测试。回归入口：`meWikiWorkspace.test.ts`、`server/meWikiManualMedia.test.ts`、`e2e/manual-content-showcase.spec.ts`。

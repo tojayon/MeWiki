@@ -67,6 +67,7 @@ import {
   Rows2,
   Rows3,
   Trash2,
+  Undo2,
   Tags,
   UnfoldVertical,
   X,
@@ -80,12 +81,14 @@ import {
   insertResearchBlock,
   parseResearchMarkdown,
   removeResearchBlock,
+  restoreRemovedResearchBlock,
   researchContentType,
   serializeResearchMarkdown,
   updateResearchNote,
   type ResearchNotebookBlock,
   type ResearchContentType,
   type ResearchNotebookState,
+  type RemovedResearchBlock,
 } from "../domain/researchNotebook.ts";
 import DeviceInspectorModal from "./DeviceInspectorModal.tsx";
 import ResearchFormulaComposer from "./ResearchFormulaComposer.tsx";
@@ -128,6 +131,7 @@ import {
   ResearchNoteReviewTime,
 } from "./ResearchNoteManagement.tsx";
 import ResearchBlockInsert, {
+  type BlockInsertOptions,
   type BlockInsertPosition,
   type ResearchBlockInsertHandle,
 } from "./ResearchBlockInsert.tsx";
@@ -174,10 +178,12 @@ import { moveResearchBlocks } from "../domain/researchBlockMovement.ts";
 import {
   findResearchBlock,
   flattenResearchBlocks,
+  getResearchBlockContainer,
+  researchContainerId,
   updateResearchBlockTree,
-  type ResearchExampleContainer,
+  type ResearchBlockContainer,
 } from "../domain/researchBlockTree.ts";
-import { useResearchBlockDrag } from "./useResearchBlockDrag.ts";
+import { researchBlockDropContainer, useResearchBlockDrag } from "./useResearchBlockDrag.ts";
 import { useResearchTheoryDrawerLayout } from "./useResearchTheoryDrawerLayout.ts";
 import { useDeleteConfirmation } from "./useDeleteConfirmation.ts";
 import ResearchOutline from "./ResearchOutline.tsx";
@@ -467,11 +473,12 @@ export default function ResearchNotebook({
   const externalInsertion = useRef<AbortController | null>(null);
   const [noteEmbedInsertion, setNoteEmbedInsertion] = useState<{
     noteId: string; blockId: string; adjacentBlockId?: string; position: BlockInsertPosition;
-    area?: TheoryContentArea; container?: ResearchExampleContainer;
+    area?: TheoryContentArea; container?: ResearchBlockContainer;
   } | null>(null);
   const blockInsertionMenus = useRef(
     new Map<string, ResearchBlockInsertHandle>(),
   );
+  const calloutInsertionMenus = useRef(new Map<string, ResearchBlockInsertHandle>());
   const locatedContentRef = useRef<ContentTarget | null>(null);
   const [contentTarget, setContentTarget] = useState<ContentTarget | null>(null);
   const [openedWorkspacePages, setOpenedWorkspacePages] = useState<ResearchWorkspacePage[]>([]);
@@ -499,6 +506,9 @@ export default function ResearchNotebook({
   const [manualSaveNote, setManualSaveNote] = useState("");
   const [fullPage, setFullPage] = useState(false);
   const [readOnly, setReadOnly] = useState(loadReadOnlyMode);
+  const [removedBlocks, setRemovedBlocks] = useState<Record<string, RemovedResearchBlock[]>>({});
+  const [blockUndoError, setBlockUndoError] = useState<string | null>(null);
+  const [blockControlsSelection, setBlockControlsSelection] = useState("");
   const [sidebarCollapsed, setSidebarCollapsed] =
     useState(loadSidebarCollapsed);
   const [outlineCollapsed, setOutlineCollapsed] =
@@ -612,6 +622,50 @@ export default function ResearchNotebook({
   const outlinedNote =
     state.notes.find((note) => note.id === activeReadingPane?.noteId) ?? note;
   const showingNotes = state.view === "notes" || state.view === "foundations";
+  const selectBlockActions = (target: EventTarget | null) => {
+    const block = target instanceof Element
+      ? target.closest<HTMLElement>(".research-note-block")
+      : null;
+    setBlockControlsSelection(block
+      ? JSON.stringify([library.directory, note.id, block.dataset.blockId])
+      : "");
+  };
+  const blockUndoScope = JSON.stringify([library.directory, note.id]);
+  const lastRemovedBlock = removedBlocks[blockUndoScope]?.at(-1);
+  const canUndoBlockDeletion = !!lastRemovedBlock && !!primaryPane && state.open && showingNotes &&
+    !readOnly && !state.theoryMaps?.noteViewOpen && !settingsSection && !workspace.switching &&
+    !library.busy && library.status !== "loading";
+  const undoBlockDeletion = useCallback(() => {
+    if (!canUndoBlockDeletion || !lastRemovedBlock || controller.getSnapshot().busy) return;
+    const current = ensureTheoryMaps(controller.getSnapshot().notebook);
+    const next = restoreRemovedResearchBlock(current, note.id, lastRemovedBlock);
+    setRemovedBlocks((history) => ({
+      ...history,
+      [blockUndoScope]: (history[blockUndoScope] ?? []).slice(0, -1),
+    }));
+    setBlockUndoError(next === current ? blockUndoScope : null);
+    saveFocus.current?.focus({ preventScroll: true });
+    if (next !== current) onChange(next);
+  }, [blockUndoScope, canUndoBlockDeletion, controller, lastRemovedBlock, note.id, onChange]);
+
+  useEffect(() => {
+    if (!canUndoBlockDeletion || activeReadingPane?.id !== "primary") return;
+    const shortcut = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey ||
+          event.key.toLowerCase() !== "z" || event.defaultPrevented ||
+          event.repeat || event.isComposing || event.keyCode === 229) return;
+      const editor = saveFocus.current;
+      const active = document.activeElement;
+      if (!editor || !(active instanceof HTMLElement) || !editor.contains(active) ||
+          active.isContentEditable || active.closest('input, textarea, select, [role="textbox"], [popover], [role="dialog"], [role="alertdialog"]') ||
+          document.querySelector('dialog[open]:not([data-testid="research-notebook"]), [role="alertdialog"][aria-modal="true"]')) return;
+      event.preventDefault();
+      undoBlockDeletion();
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [activeReadingPane?.id, canUndoBlockDeletion, undoBlockDeletion]);
+
   useEffect(() => {
     if (!state.open || !showingNotes || settingsSection || !note.id) return;
     const save = (event: KeyboardEvent) => {
@@ -969,11 +1023,12 @@ export default function ResearchNotebook({
     if (!element) return;
     insertedBlockRef.current = null;
     element.scrollIntoView({ block: "nearest" });
-    element
-      .querySelector<HTMLElement>(
-        ".research-editable-text, textarea, .research-formula-edit-button, input, .research-example-start",
-      )
-      ?.focus({ preventScroll: true });
+    const focusTarget = element.querySelector<HTMLElement>(
+      ".research-editable-text, textarea, .research-formula-edit-button, input, .research-example-start",
+    ) ?? element.querySelector<HTMLElement>(
+      ":scope > .research-callout > .research-callout-body > .research-note-blocks > .research-note-insert-tail .research-block-insert-trigger",
+    );
+    focusTarget?.focus({ preventScroll: true });
   }, [note?.blocks, drawers.given, drawers.conclusion]);
 
   const openContent = (ref: TheoryReference, headingId?: string, keepFilters = false, atom?: ResearchNoteAtomAddress) => {
@@ -1004,12 +1059,12 @@ export default function ResearchNotebook({
       setExampleTabs((current) => ({
         ...current,
         ...Object.fromEntries(
-          path.map((owner) => [owner.exampleBlockId, owner.tabId]),
+          path.flatMap(owner => "exampleBlockId" in owner ? [[owner.exampleBlockId, owner.tabId]] : []),
         ),
       }));
     const section = location?.path.length
       ? targetNote.blocks.find(
-          (block) => block.id === location.path[0].exampleBlockId,
+          (block) => block.id === researchContainerId(location.path[0]),
         )?.section
       : location?.block.section;
     if (section) setDrawers((current) => ({ ...current, [section]: true }));
@@ -1154,9 +1209,8 @@ export default function ResearchNotebook({
     adjacentBlockId?: string,
     position: BlockInsertPosition = "above",
     targetArea?: TheoryContentArea,
-    targetContainer?: ResearchExampleContainer,
-    provider?: string,
-    noteEmbed?: ResearchNoteEmbedBlock,
+    targetContainer?: ResearchBlockContainer,
+    { provider, calloutFormat, noteEmbed }: BlockInsertOptions & { noteEmbed?: ResearchNoteEmbedBlock } = {},
   ) => {
     if (type === "evidence" && !citation) return;
     if (type === 'noteEmbed' && !noteEmbed) {
@@ -1200,6 +1254,12 @@ export default function ResearchNotebook({
         ? { id: crypto.randomUUID(), type: "external" as const, ...external }
         : createResearchContentBlock(type, citation));
     if (!block) return;
+    if (block.type === "callout" && calloutFormat) {
+      block.title = calloutFormat.title;
+      if (calloutFormat.subtitle) block.subtitle = { ...calloutFormat.subtitle };
+      block.text = calloutFormat.text;
+      block.appearance = { ...calloutFormat.appearance };
+    }
     const section = container
       ? undefined
       : (targetArea ?? adjacent?.block.section);
@@ -1235,19 +1295,23 @@ export default function ResearchNotebook({
         ),
     );
   };
-  const canConvertBlock = (block: ResearchNotebookBlock) =>
-    !flattenResearchBlocks([block]).some(
+  const blockConversionIssue = (block: ResearchNotebookBlock) => {
+    const contents = flattenResearchBlocks([block]);
+    if (contents.some(item => item.type === "callout" && item.blocks?.length))
+      return t("请先移出提示块内的内容，再更改类型");
+    if (contents.some(
       (child) =>
         child.type === 'noteEmbed' || child.type === "formula" &&
         (listFormulaConsumers(state, { noteId: note.id, formulaId: child.id })
           .length > 0 ||
           child.parts?.some((part) => part.type === "symbol" && part.source)),
-    );
+    )) return t("该公式仍存在来源关联，解除关联后才能更改类型");
+  };
 
   const changeBlockType = (blockId: string, type: ResearchContentType) => {
     const current = findResearchBlock(note.blocks, blockId)?.block;
     if (!current || researchContentType(current) === type) return;
-    if (!canConvertBlock(current)) return;
+    if (blockConversionIssue(current)) return;
     const evidence = citation && {
       runId: citation.runId,
       runTitle: citation.runTitle,
@@ -1295,7 +1359,7 @@ export default function ResearchNotebook({
     ownerNoteId: string,
     blockId: string | undefined,
     blocks: MediaBlock[],
-    container?: ResearchExampleContainer,
+    container?: ResearchBlockContainer,
   ) => {
     let current = latestState.current;
     const owner = current.notes.find((item) => item.id === ownerNoteId);
@@ -1304,17 +1368,7 @@ export default function ResearchNotebook({
       ? findResearchBlock(owner.blocks, blockId)
       : undefined;
     if (blockId && !location) return;
-    if (container) {
-      const parent = findResearchBlock(
-        owner.blocks,
-        container.exampleBlockId,
-      )?.block;
-      if (
-        parent?.type !== "examples" ||
-        !parent.tabs.some((tab) => tab.id === container.tabId)
-      )
-        return;
-    }
+    if (container && !getResearchBlockContainer(owner.blocks, container)) return;
     const beforeId = location?.siblings[location.index + 1]?.id;
     for (const block of blocks)
       current = insertResearchBlock(
@@ -1340,20 +1394,11 @@ export default function ResearchNotebook({
     const abort = new AbortController();
     mediaImportOperation.current = abort;
     const noteId = note.id;
-    const tab = target?.closest<HTMLElement>(
-      '[data-research-drop-area="example"]',
-    );
-    const container =
-      tab?.dataset.researchExampleBlockId && tab.dataset.researchExampleTabId
-        ? {
-            exampleBlockId: tab.dataset.researchExampleBlockId,
-            tabId: tab.dataset.researchExampleTabId,
-          }
-        : undefined;
+    const zone = target?.closest<HTMLElement>("[data-research-drop-area]");
+    const container = zone ? researchBlockDropContainer(zone) : undefined;
     const nearestBlockId =
       target?.closest<HTMLElement>("[data-block-id]")?.dataset.blockId;
-    const blockId =
-      nearestBlockId === container?.exampleBlockId ? undefined : nearestBlockId;
+    const blockId = container && nearestBlockId === researchContainerId(container) ? undefined : nearestBlockId;
     const directory = library.directory;
     const imported: MediaBlock[] = [];
     setImportError("");
@@ -1407,9 +1452,40 @@ export default function ResearchNotebook({
     focusOnCancel?: HTMLElement,
   ) => {
     if (containsReferencedFormula([block])) return;
+    const removeBlock = () => {
+      const snapshot = controller.getSnapshot();
+      if (snapshot.busy || snapshot.directory !== library.directory) return;
+      const current = ensureTheoryMaps(snapshot.notebook);
+      const currentNote = current.notes.find((item) => item.id === note.id);
+      const location = currentNote && findResearchBlock(currentNote.blocks, block.id);
+      if (!location) return;
+      const next = removeResearchBlock(current, note.id, block.id);
+      if (next === current) return;
+      const { siblings, index, container } = location;
+      const deletion = {
+        block: location.block,
+        container,
+        index,
+        previousId: siblings[index - 1]?.id,
+        nextId: siblings[index + 1]?.id,
+      };
+      setBlockUndoError(null);
+      setRemovedBlocks((history) => ({
+        ...history,
+        [blockUndoScope]: [...(history[blockUndoScope] ?? []).slice(-49), deletion],
+      }));
+      saveFocus.current?.focus({ preventScroll: true });
+      onChange(next);
+    };
+    if (block.type === "formula") {
+      removeBlock();
+      return;
+    }
     const summary =
       block.type === "examples"
         ? t`标签页组及其中的 ${block.tabs.length} 个标签和全部内容`
+        : block.type === "callout" && block.blocks?.length
+          ? t`提示块及其中的 ${block.blocks.length} 个子内容块`
         : block.type === "evidence"
           ? t`回放证据“${block.runTitle}”`
           : block.type === "list"
@@ -1423,8 +1499,7 @@ export default function ResearchNotebook({
         description: t`确定删除${summary}吗？`,
         focusOnCancel,
       },
-      () =>
-        onChange(removeResearchBlock(latestState.current, note.id, block.id)),
+      removeBlock,
     );
   };
   const commitText = (
@@ -1464,8 +1539,12 @@ export default function ResearchNotebook({
     noteId: note.id,
     blocks: note.blocks,
     onMove: (blockIds, target) => {
+      const current = latestState.current;
+      const next = moveResearchBlocks(current, note.id, blockIds, target);
+      if (next === current) return false;
       if (target.area === "derivation") revealDerivation();
-      onChange(moveResearchBlocks(state, note.id, blockIds, target));
+      onChange(next);
+      return true;
     },
     onRevealArea: (area) =>
       setDrawers((current) =>
@@ -1579,9 +1658,10 @@ export default function ResearchNotebook({
     }
   };
 
+  const activeContainer = blockDrag.indicator?.target.container;
   const renderBlock = (
     block: ResearchNotebookBlock,
-    container?: ResearchExampleContainer,
+    container?: ResearchBlockContainer,
   ): ReactNode => (
     <section
       className={
@@ -1596,6 +1676,7 @@ export default function ResearchNotebook({
       }
       key={block.id}
       data-block-id={block.id}
+      data-block-actions-active={blockControlsSelection === JSON.stringify([library.directory, note.id, block.id]) || undefined}
       data-block-selected={
         blockDrag.selectedIds.includes(block.id) || undefined
       }
@@ -1617,9 +1698,9 @@ export default function ResearchNotebook({
               : undefined
           }
           canInsertEvidence={!!citation}
-          canChangeType={canConvertBlock(block)}
-          onInsert={(type, position, provider) =>
-            addBlock(type, block.id, position, undefined, undefined, provider)
+          conversionIssue={blockConversionIssue(block)}
+          onInsert={(type, position, options) =>
+            addBlock(type, block.id, position, undefined, undefined, options)
           }
           onChangeType={(type) => changeBlockType(block.id, type)}
           onCopyMarkdown={() => copyBlockMarkdown(block.id)}
@@ -1659,10 +1740,30 @@ export default function ResearchNotebook({
         <ResearchCallout
           block={block}
           onComplete={() =>
-            blockInsertionMenus.current.get(block.id)?.insertBelow()
+            calloutInsertionMenus.current.get(block.id)?.insertBelow()
           }
           readOnly={readOnly}
           onPatch={(patch) => patchBlock(block.id, patch)}
+          activeDropTarget={activeContainer && "calloutBlockId" in activeContainer && activeContainer.calloutBlockId === block.id}
+          renderBlocks={blocks => (blocks.length > 0 || !readOnly) &&
+            <div className={"research-note-blocks" + (readOnly ? "" : " research-note-blocks-with-controls")}>
+              {blocks.map(child => renderBlock(child, { calloutBlockId: block.id }))}
+              {!readOnly && <div className="research-note-insert-tail">
+                <ResearchBlockInsert
+                  ref={handle => {
+                    if (handle) calloutInsertionMenus.current.set(block.id, handle);
+                    else calloutInsertionMenus.current.delete(block.id);
+                  }}
+                  atEnd
+                  canInsertEvidence={!!citation}
+                  insertionLabel={t("在提示块中插入")}
+                  onInsert={(type, _position, options) =>
+                    addBlock(type, undefined, "above", undefined, { calloutBlockId: block.id }, options)
+                  }
+                />
+              </div>}
+            </div>
+          }
         />
       )}
       {block.type === "media" && (
@@ -1708,8 +1809,8 @@ export default function ResearchNotebook({
             setExampleTabs((current) => ({ ...current, [block.id]: tabId }))
           }
           dropTabId={
-            blockDrag.indicator?.target.container?.exampleBlockId === block.id
-              ? blockDrag.indicator.target.container.tabId
+            activeContainer && "exampleBlockId" in activeContainer && activeContainer.exampleBlockId === block.id
+              ? activeContainer.tabId
               : undefined
           }
           canRemoveTab={(tab) => !containsReferencedFormula(tab.blocks)}
@@ -1725,14 +1826,14 @@ export default function ResearchNotebook({
                     atEnd
                     canInsertEvidence={!!citation}
                     insertionLabel={t("在标签页中插入")}
-                    onInsert={(type, _position, provider) =>
+                    onInsert={(type, _position, options) =>
                       addBlock(
                         type,
                         undefined,
                         "above",
                         undefined,
                         owner,
-                        provider,
+                        options,
                       )
                     }
                   />
@@ -1862,8 +1963,8 @@ export default function ResearchNotebook({
               atEnd
               canInsertEvidence={!!citation}
               insertionLabel={t`在${t(theoryAreaLabels[area])}中插入`}
-              onInsert={(type, _position, provider) =>
-                addBlock(type, undefined, "above", area, undefined, provider)
+              onInsert={(type, _position, options) =>
+                addBlock(type, undefined, "above", area, undefined, options)
               }
             />
           )}
@@ -1936,6 +2037,13 @@ export default function ResearchNotebook({
             </button>
             {!readOnly && !state.theoryMaps?.noteViewOpen && (
               <>
+                {canUndoBlockDeletion && (
+                  <button type="button" data-ui="icon-action"
+                    aria-label={t("撤销删除内容块")} title={t("撤销删除内容块 · Ctrl/Cmd+Z")}
+                    onClick={undoBlockDeletion}>
+                    <Undo2 size={15} />
+                  </button>
+                )}
                 <button
                   type="button"
                   data-ui="icon-action"
@@ -2017,6 +2125,10 @@ export default function ResearchNotebook({
         },
         ...(!readOnly
           ? [
+              ...(canUndoBlockDeletion ? [{
+                id: "undo-block-deletion", label: t("撤销删除内容块"),
+                icon: <Undo2 size={15} />, onSelect: undoBlockDeletion,
+              }] : []),
               {
                 id: "action-6", label: t("批量选择内容块"),
                 icon: <ListChecks size={15} />,
@@ -2535,6 +2647,7 @@ export default function ResearchNotebook({
                             tabIndex={-1}
                             className={`research-notebook-editor${readOnly ? " is-readonly" : ""}`}
                             aria-label={t("研究笔记编辑器")}
+                            onClickCapture={event => selectBlockActions(event.target)}
                             data-reading-pane-id="primary"
                             data-reading-note-id={note.id}
                             data-note-library={getNoteLibrary(note)}
@@ -2544,9 +2657,10 @@ export default function ResearchNotebook({
                             onPointerDownCapture={() =>
                               activateReadingPane("primary")
                             }
-                            onFocusCapture={() =>
-                              activateReadingPane("primary")
-                            }
+                            onFocusCapture={event => {
+                              selectBlockActions(event.target);
+                              activateReadingPane("primary");
+                            }}
                           >
                             <div
                               ref={setNoteHeader}
@@ -2696,6 +2810,12 @@ export default function ResearchNotebook({
                                     </p>
                                   )}
                                 {!readOnly &&
+                                  blockUndoError === blockUndoScope && (
+                                    <p role="alert" className="research-media-error">
+                                      {t("原位置或关联内容已变化，无法恢复这次删除。")}
+                                    </p>
+                                  )}
+                                {!readOnly &&
                                   blockConversionError?.noteId === note.id && (
                                     <p
                                       role="alert"
@@ -2842,7 +2962,7 @@ export default function ResearchNotebook({
                                               onInsert={(
                                                 type,
                                                 _position,
-                                                provider,
+                                                options,
                                               ) =>
                                                 addBlock(
                                                   type,
@@ -2852,7 +2972,7 @@ export default function ResearchNotebook({
                                                     ? "derivation"
                                                     : undefined,
                                                   undefined,
-                                                  provider,
+                                                  options,
                                                 )
                                               }
                                             />
@@ -2968,6 +3088,19 @@ export default function ResearchNotebook({
                               onOpenNote={(id, blockId, source, atom) =>
                                 openLinkedNote(pane.id, id, blockId, source, atom)
                               }
+                              onPatchBlock={(noteId, blockId, patch) => {
+                                const current = latestState.current;
+                                const currentNote = current.notes.find(item => item.id === noteId);
+                                if (!currentNote) return;
+                                onChange(updateResearchNote(current, noteId, {
+                                  blocks: updateResearchBlockTree(currentNote.blocks, blockId, block => ({ ...block, ...patch }) as ResearchNotebookBlock),
+                                }));
+                              }}
+                              onPatchTitle={(noteId, title) => {
+                                const current = latestState.current;
+                                if (!current.notes.some(item => item.id === noteId)) return;
+                                onChange(updateResearchNote(current, noteId, { title }));
+                              }}
                               onContentRef={(element) => {
                                 if (element)
                                   readingContents.current.set(pane.id, element);
@@ -3069,7 +3202,7 @@ export default function ResearchNotebook({
         {noteEmbedInsertion && noteEmbedInsertion.noteId === note.id && !readOnly && <ResearchNoteEmbedPicker state={state} ownerNoteId={note.id} blockId={noteEmbedInsertion.blockId} targetContainer={noteEmbedInsertion.container ?? (noteEmbedInsertion.adjacentBlockId ? findResearchBlock(note.blocks, noteEmbedInsertion.adjacentBlockId)?.container : undefined)} onClose={() => setNoteEmbedInsertion(null)} onSelect={selection => {
           const pending = noteEmbedInsertion;
           setNoteEmbedInsertion(null);
-          void addBlock('noteEmbed', pending.adjacentBlockId, pending.position, pending.area, pending.container, undefined, selection);
+          void addBlock('noteEmbed', pending.adjacentBlockId, pending.position, pending.area, pending.container, { noteEmbed: selection });
         }} />}
         {pendingDeleteNote && (
           <div

@@ -118,7 +118,7 @@ export function filterResearchNotes(
           : block.type === "examples"
             ? [block.title, ...block.tabs.map(tab => tab.title)].join(" ")
           : block.type === "callout"
-            ? [block.title, block.text].join(" ")
+            ? [block.title, block.subtitle?.text, block.text].join(" ")
             : block.type === "list"
               ? block.items.join(" ")
               : block.type === "formula"

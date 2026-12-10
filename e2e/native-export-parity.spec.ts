@@ -21,7 +21,10 @@ async function fixture(page: Page, media = false, long = false) {
       { id: 'footnotes', type: 'paragraph', text: '带有脚注的说明[^one]。\n\n[^one]: 保留脚注分隔线与字号。' },
       { id: 'math-shapes', type: 'paragraph', text: '$\\sqrt{\\frac{x+1}{y}}$ 与 $\\xrightarrow{推导}$、$\\widehat{ABC}$、$\\left[\\begin{array}{c|c}a&b\\\\c&d\\end{array}\\right]$。' },
       { id: 'heading-b', type: 'heading', level: 3, text: '嵌套标题' },
-      { id: 'callout', type: 'callout', title: '重要结论', text: long ? '保留 Callout 样式与连续内容。'.repeat(150) : '**加粗正文**与自定义标签。', appearance: { labelBackground: '#9c4a07', labelColor: '#ffffff', borderColor: '#c46221', borderStyle: 'dashdot', borderWidth: 2 } },
+      { id: 'callout', type: 'callout', title: '重要结论', ...(long ? {
+        subtitle: { text: '连续时间 CARE', color: '#57380d', backgroundColor: '#f1e4cb' },
+        blocks: [{ id: 'callout-equation', type: 'formula', tex: '\\frac{x}{y}=1', caption: '块内公式' }],
+      } : {}), text: long ? '保留 Callout 样式与连续内容。'.repeat(150) : '**加粗正文**与自定义标签。', appearance: { labelBackground: '#9c4a07', labelColor: '#ffffff', borderColor: '#c46221', borderStyle: 'dashdot', borderWidth: 2 } },
       { id: 'tabs', type: 'examples', title: '方案比较', labelPosition: 'right', appearance: { borderColor: '#8a4119', backgroundColor: '#fff4e8', headerBackground: '#fae1c4', accentColor: '#9c4a07' }, tabs: [
         { id: 'a', title: '方案甲', blocks: [{ id: 'a-text', type: 'paragraph', text: '第一页私有内容' }] },
         { id: 'b', title: '方案乙', blocks: [{ id: 'b-text', type: 'paragraph', text: '当前标签页内容' }] },
@@ -401,8 +404,14 @@ test('paginates long styled content without losing its container or changing the
   const request = await generate(exportPage);
   const output = await rendered(page, request);
   expect(await output.locator('.publication-page').count()).toBeGreaterThan(2);
-  const content = await output.locator('.research-callout-body').allTextContents();
+  const content = await output.locator('.research-callout-body > .research-markdown').allTextContents();
   expect(content.join('')).toBe('保留 Callout 样式与连续内容。'.repeat(150));
+  await expect(output.locator('.research-callout-body .research-formula-composer .katex')).toHaveCount(1);
+  await expect(output.locator('.research-callout-body .research-formula-caption')).toHaveText('块内公式');
+  const subtitles = output.locator('.research-callout-subtitle');
+  const fragments = await output.locator('.research-callout-body').count();
+  await expect(subtitles).toHaveText(Array.from({ length: fragments }, () => '连续时间 CARE'));
+  await expect(subtitles.last()).toHaveCSS('background-color', 'rgb(241, 228, 203)');
   expect(await output.locator('.research-examples').count()).toBe(2);
   expect(await exportPage.evaluate(() => localStorage.getItem('mewiki:research-example-tab:tabs'))).toBe('b');
   await output.close();

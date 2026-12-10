@@ -4,15 +4,17 @@ import {
   flattenResearchBlocks,
   getResearchBlockContainer,
   replaceResearchBlockContainer,
+  researchContainerId,
   updateResearchBlockTree,
-  type ResearchExampleContainer,
+  type ResearchBlockContainer,
 } from "./researchBlockTree.ts";
 import { sectionInsertionBefore, type TheoryContentArea } from "./researchTheorySections.ts";
+import { noteEmbedSelectionError } from "./researchNoteEmbed.ts";
 
 export interface ResearchBlockDropTarget {
   beforeBlockId?: string;
   area?: TheoryContentArea;
-  container?: ResearchExampleContainer;
+  container?: ResearchBlockContainer;
 }
 
 export function moveResearchBlock(
@@ -24,7 +26,7 @@ export function moveResearchBlock(
   return moveResearchBlocks(state, noteId, [blockId], target);
 }
 
-/** A selected example owns its descendants; a batch always keeps document order. */
+/** A selected container owns its descendants; a batch always keeps document order. */
 export function moveResearchBlocks(
   state: ResearchNotebookState,
   noteId: string,
@@ -36,14 +38,14 @@ export function moveResearchBlocks(
   const selectedIds = new Set(blockIds);
   const selected = flattenResearchBlocks(note.blocks).filter((block) => selectedIds.has(block.id));
   if (selected.length !== selectedIds.size) return state;
-  const roots = selected.filter((block) => !findResearchBlock(note.blocks, block.id)!.path.some((container) => selectedIds.has(container.exampleBlockId)));
+  const roots = selected.filter((block) => !findResearchBlock(note.blocks, block.id)!.path.some((container) => selectedIds.has(researchContainerId(container))));
   const rootIds = new Set(roots.map((block) => block.id));
   const originalTarget = getResearchBlockContainer(note.blocks, target.container);
   if (!originalTarget) return state;
 
   if (target.container) {
-    const owner = findResearchBlock(note.blocks, target.container.exampleBlockId)!;
-    if (rootIds.has(owner.block.id) || owner.path.some((container) => rootIds.has(container.exampleBlockId))) return state;
+    const owner = findResearchBlock(note.blocks, researchContainerId(target.container))!;
+    if (rootIds.has(owner.block.id) || owner.path.some((container) => rootIds.has(researchContainerId(container)))) return state;
   }
   const beforeIndex = target.beforeBlockId === undefined ? -1 : originalTarget.findIndex((block) => block.id === target.beforeBlockId);
   if (target.beforeBlockId !== undefined && (beforeIndex < 0 || (!target.container && target.area !== undefined && (originalTarget[beforeIndex].section ?? "derivation") !== target.area))) return state;
@@ -60,6 +62,17 @@ export function moveResearchBlocks(
   const blocks = replaceResearchBlockContainer(remaining, target.container, [
     ...siblings.slice(0, index), ...moved, ...siblings.slice(index),
   ]);
+  if (target.container) {
+    const references = flattenResearchBlocks(moved).filter(block => block.type === "noteEmbed");
+    if (references.length) {
+      const notes = state.notes.map(item => item.id === note.id ? { ...note, blocks } : item);
+      if (references.some(reference => {
+        const owner = { noteId, blockId: reference.id };
+        return !noteEmbedSelectionError(state.notes, owner, reference, false) &&
+          noteEmbedSelectionError(notes, owner, reference, false);
+      })) return state;
+    }
+  }
   return updateResearchNote(state, noteId, { blocks });
 }
 

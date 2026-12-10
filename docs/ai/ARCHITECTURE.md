@@ -123,9 +123,15 @@ AI 服务设置可选保存 `reasoningEffort`。运输层按当前协议映射�
 
 `tools.ts` 的注册表同时生成 `aiTools`、系统提示和执行器；新增工具不得只改提示词。`AI_TOOLS_VERSION` 表示本地工具契约，与资料版本、插件 API、宿主 v1 分别管理。
 
+工具契约 v11 为 Callout 增加可选的 `subtitle`。`read_block` 返回文字和颜色，`read_note` 的可读正文包含副标题文字。完整块建议可用 `{text, color?, backgroundColor?}` 设置副标题或用 `null` 清除，省略整个字段则保留当前副标题。正文选区仍只授权 `text`，应用和撤回沿用现有的原生建议流程。
+
+工具契约 v12 为 Callout 子块提供稳定的容器路径。`read_note` 分页列出子块，`read_block` 返回 `childBlockIds`，授权章节的 `read_note_sections` 也列出直属子块 ID。对子块的修改必须先读取该块，删除整个 Callout 还需逐一读取其后代。向已有 Callout 插入或移动内容时，`container` 使用 `{calloutBlockId}`。父块的编辑字段仅暴露标签、传统正文及其样式，子块仍使用各自的类型契约、审阅位置和撤回记录。旧有标签页 `{exampleBlockId, tabId}` 路径兼容。
+
 `propose_note` 的创建操作将笔记分区 `library` 保存到建议中。缺省时取生成任务所在的分区。已存旧建议沿用研究记录默认值。流式预览、会话恢复与实际批准使用同一分区；批准创建后通过 `openLibraryNote` 打开新笔记。
 
 工具契约 v3 增加 `get_edit_schema`、`read_block`、`read_dictionary_entry`、`read_theory_maps` 和 `propose_edit`。`nativeSchema.ts` 定义精确字段契约，`nativeTools.ts` 共用契约生成能力说明并检查读取及引用权限，`nativeEdits.ts` 复用领域函数执行纯转换，`nativeProposals.ts` 管理目标、基线和效果。覆盖笔记属性与删除、原生块增删改和移动、标签页管理、符号及术语完整可编辑字段、理论地图及关系。旧 `propose_note`、`propose_term` 和 v1 会话保持兼容；改写优先定位原块，补充才用 append。
+
+理论地图还可包含整篇笔记卡片和单个内容块卡片。地图读取按本次授权过滤卡片和位置；修改卡片前须完整读取来源笔记，内容块卡片还须读取对应内容块。卡片使用现有地图审阅、保存和撤回路径。
 
 现有流程卡以 `flow-step-update` 写入，定位键为 `noteId`、`blockId`、`stepId`，字段为标题、编号、正文与外观。读取仍通过 `read_block`；流式草稿需要先返回完整的步骤 ID。工具收到可等价拆分的整组步骤更新时，为每张改动卡创建独立建议，组字段单独生成建议。所有建议一起校验、登记和计入当前任务预算。增删、重排和卡片几何变化仍使用整组更新。已保存的整组建议沿用原审阅方式。
 

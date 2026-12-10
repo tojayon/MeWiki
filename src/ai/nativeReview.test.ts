@@ -2,14 +2,17 @@ import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import AiNativeProposalReview from '../components/AiNativeProposalReview.tsx';
+import { AiReviewPair } from '../components/AiReviewChanges.tsx';
 import { DeleteConfirmationProvider } from '../components/DeleteConfirmation.tsx';
 import { createNotebookFixture } from '../domain/testUtils/notebook.ts';
+import { defaultCalloutAppearance } from '../domain/researchCallout.ts';
 import { defaultTabsAppearance } from '../domain/researchExamples.ts';
 import { addTheoryMapDocument } from '../domain/researchTheoryMap.ts';
 import { createTermEntry } from '../domain/researchTerms.ts';
 import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { applyNativeProposal, createNativeProposal } from './nativeProposals.ts';
 import { nativeEntity } from './nativeEdits.ts';
+import { applyAiProposalGroup } from './proposalGroup.ts';
 
 function renderReview(state: ResearchNotebookState, input: unknown, source = false, presentation: Partial<ComponentProps<typeof AiNativeProposalReview>> = {}) {
   const saved = JSON.stringify(state);
@@ -99,6 +102,89 @@ describe('native operation review', () => {
     expect(html).toContain('data-kind="add"');
     expect(html).toContain('E=mc^2');
     expect(html).not.toContain('&quot;tex&quot;');
+  });
+
+  it('reviews a nested formula inside one Callout frame and locates the decision on the formula', () => {
+    const state = nestedFixture();
+    const tabs = state.notes.find(note => note.id === 'fixture-definition')!.blocks[1];
+    if (tabs.type !== 'examples') throw new Error('Expected fixture tabs');
+    tabs.tabs[1].blocks.push({
+      id: 'condition', type: 'callout', title: '定理条件', text: '适用条件。', appearance: { ...defaultCalloutAppearance },
+      blocks: [{ id: 'condition-formula', type: 'formula', tex: 'x=1' }],
+    });
+    const { html } = renderReview(state, { action: 'block-update', noteId: 'fixture-definition', blockId: 'condition-formula', fields: { tex: 'x=2' } }, false, {
+      renderComparison: (location, before, after) => createElement('div', { 'data-decision-block': location.kind === 'block' ? location.blockId : undefined }, createElement(AiReviewPair, { before, after })),
+    });
+    expect(html).toMatch(/data-example-id="tab-b" aria-selected="true"/);
+    expect(occurrences(html, 'class="research-callout"')).toBe(1);
+    expect(html).toContain('data-review-block-id="condition" data-review-changed="false"');
+    expect(html).toContain('data-review-block-id="condition-formula" data-review-changed="true"');
+    expect(html).toContain('data-decision-block="condition-formula"');
+    expect(html).not.toContain('data-decision-block="condition"');
+    expect(html).toContain('x=1');
+    expect(html).toContain('x=2');
+  });
+
+  it('keeps the decision and focus target for a formula inserted into a new Callout', () => {
+    const state = nestedFixture(), noteId = 'fixture-definition';
+    const parent = createNativeProposal(state, 'a', { action: 'block-insert', noteId, blockType: 'callout', fields: { title: '定理条件' } });
+    const first = applyNativeProposal(state, parent, 'a').state;
+    const child = createNativeProposal(first, 'a', { action: 'block-insert', noteId, blockType: 'formula', fields: { tex: 'x=2' }, container: { calloutBlockId: parent.edit.generatedId } });
+    const result = applyNativeProposal(first, child, 'a').state;
+    for (const source of [false, true]) {
+      const html = renderToStaticMarkup(createElement(DeleteConfirmationProvider, null, createElement(AiNativeProposalReview, {
+        proposal: child, before: parent.before, after: nativeEntity(result, 'note', noteId),
+        state: result, originalState: state, source, onOpenNote() {}, operations: [parent, child],
+        renderComparison: (location, before, after) => createElement('div', { 'data-decision-block': location.kind === 'block' ? location.blockId : undefined }, createElement(AiReviewPair, { before, after })),
+      })));
+      expect(html).toContain(`data-decision-block="${parent.edit.generatedId}"`);
+      expect(html).toContain(`data-review-block-id="${child.edit.generatedId}"`);
+      expect(occurrences(html, `data-decision-block="${child.edit.generatedId}"`)).toBe(1);
+      expect(occurrences(html, 'class="research-callout"')).toBe(source ? 0 : 1);
+      expect(html).toContain('x=2');
+      expect(html).not.toContain('data-kind="remove"');
+    }
+  });
+
+  it('shows the formula of a deleted Callout once at its former location', () => {
+    const state = nestedFixture();
+    state.notes.find(note => note.id === 'fixture-definition')!.blocks.push({
+      id: 'condition', type: 'callout', title: '定理条件', text: '适用条件。', appearance: { ...defaultCalloutAppearance },
+      blocks: [{ id: 'condition-formula', type: 'formula', tex: 'x=1' }],
+    });
+    const { html } = renderReview(state, { action: 'block-delete', noteId: 'fixture-definition', blockId: 'condition' });
+    expect(occurrences(html, 'class="research-callout"')).toBe(1);
+    expect(occurrences(html, 'data-review-block-id="condition-formula"')).toBe(1);
+    expect(occurrences(html, 'class="katex"')).toBe(1);
+    expect(html).toContain('data-kind="remove"');
+    expect(html).not.toContain('data-kind="add"');
+  });
+
+  it('shows a nested formula at both positions of a moved Callout, with decisions at the destination', () => {
+    const state = nestedFixture(), noteId = 'fixture-definition';
+    state.notes.find(note => note.id === noteId)!.blocks.unshift({
+      id: 'condition', type: 'callout', title: '定理条件', text: '', appearance: { ...defaultCalloutAppearance },
+      blocks: [{ id: 'condition-formula', type: 'formula', tex: 'x=1' }],
+    });
+    const move = createNativeProposal(state, 'a', { action: 'block-move', noteId, blockId: 'condition' });
+    const update = createNativeProposal(state, 'a', { action: 'block-update', noteId, blockId: 'condition-formula', fields: { tex: 'x=2' } });
+    const result = applyAiProposalGroup(state, [move, update], 'a').state;
+    const html = renderToStaticMarkup(createElement(DeleteConfirmationProvider, null, createElement(AiNativeProposalReview, {
+      proposal: update, before: update.before, after: nativeEntity(result, 'note', noteId),
+      state: result, originalState: state, source: false, onOpenNote() {}, operations: [move, update],
+      renderComparison: (location, before, after) => createElement('div', { 'data-decision-block': location.kind === 'block' ? location.blockId : undefined }, createElement(AiReviewPair, { before, after })),
+    })));
+    const original = 'data-review-block-id="condition-formula" data-review-changed="true" data-review-block-current="false"';
+    const destination = 'data-review-block-id="condition-formula" data-review-changed="true" data-review-block-current="true"';
+    const formulaDecision = 'data-decision-block="condition-formula"';
+    expect(occurrences(html, 'class="research-callout"')).toBe(2);
+    expect(occurrences(html, original)).toBe(1);
+    expect(occurrences(html, destination)).toBe(1);
+    expect(occurrences(html, formulaDecision)).toBe(1);
+    expect(html.indexOf(original)).toBeLessThan(html.indexOf(destination));
+    expect(html.indexOf(formulaDecision)).toBeGreaterThan(html.indexOf(destination));
+    expect(html.slice(html.indexOf(formulaDecision))).toContain('x=1');
+    expect(html.slice(html.indexOf(formulaDecision))).toContain('x=2');
   });
 
   it('renders lists and tables as content on both sides', () => {

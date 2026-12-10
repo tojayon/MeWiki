@@ -12,7 +12,7 @@ function fixture(library: 'foundation' | 'research') {
   note.library = library; state.view = library === 'foundation' ? 'foundations' : 'notes'; state.activeNoteId = note.id;
   note.blocks = [
     { id: 'given-list', type: 'list', section: 'given', items: ['修改这条条件', '保留另一条条件'] },
-    { id: 'conclusion-callout', type: 'callout', section: 'conclusion', title: '结论', text: '修改这段结论', appearance: { ...defaultCalloutAppearance } },
+    { id: 'conclusion-callout', type: 'callout', section: 'conclusion', title: '结论', subtitle: { text: '连续时间模型', backgroundColor: '#e8eff8', color: '#153b6d' }, text: '修改这段结论', appearance: { ...defaultCalloutAppearance } },
   ];
   return { state, note };
 }
@@ -63,6 +63,7 @@ describe.each(['foundation', 'research'] as const)('%s AI selection parity', lib
     expect(createAiDraft(ctx, { name: 'propose_edit', arguments: JSON.stringify(args) }, 'live')).not.toBeNull();
     expect(createAiDraft(ctx, { name: 'propose_edit', arguments: JSON.stringify({ ...args, fields: { title: '不允许改变标签' } }) }, 'bad')).toBeNull();
     expect(() => executeAiTool(ctx, 'propose_edit', { ...args, fields: { text: '新结论', appearance: defaultCalloutAppearance } })).toThrow(/选区/);
+    expect(() => executeAiTool(ctx, 'propose_edit', { ...args, fields: { subtitle: null } })).toThrow(/选区/);
     executeAiTool(ctx, 'propose_edit', args);
     const { state: applied, change } = applyAiProposal(state, ctx.proposals[0], 'a');
     expect(applied.notes.find(item => item.id === note.id)!.blocks[1]).toEqual({ ...note.blocks[1], text: args.fields.text });
@@ -88,4 +89,24 @@ describe.each(['foundation', 'research'] as const)('%s AI selection parity', lib
     expect(applied.notes.find(item => item.id === note.id)!.library).toBe(library);
     expect(undoAiChange(applied, change, 'a').notes.find(item => item.id === note.id)).toEqual(note);
   });
+});
+
+it('reads, reviews and clears the optional Callout subtitle through the native contract', () => {
+  const { state, note } = fixture('research');
+  const ctx = createAiToolContext(state, 'a', [note.id]);
+  expect(executeAiTool(ctx, 'read_note', { noteId: note.id })).toMatchObject({ markdown: expect.stringContaining('连续时间模型') });
+  const blockId = 'conclusion-callout';
+  expect(executeAiTool(ctx, 'read_block', { noteId: note.id, blockId })).toMatchObject({
+    fields: { subtitle: { text: '连续时间模型', backgroundColor: '#e8eff8', color: '#153b6d' } },
+  });
+  const subtitle = { text: '离散时间模型', backgroundColor: '#f1e4cb', color: '#57380d' };
+  executeAiTool(ctx, 'propose_edit', { action: 'block-update', noteId: note.id, blockId, fields: { subtitle } });
+  const { state: applied, change } = applyAiProposal(state, ctx.proposals[0], 'a');
+  expect(applied.notes.find(item => item.id === note.id)!.blocks[1]).toMatchObject({ subtitle, text: '修改这段结论' });
+  expect(undoAiChange(applied, change, 'a').notes.find(item => item.id === note.id)).toEqual(note);
+  const clearing = createAiToolContext(applied, 'a', [note.id]);
+  executeAiTool(clearing, 'read_block', { noteId: note.id, blockId });
+  executeAiTool(clearing, 'propose_edit', { action: 'block-update', noteId: note.id, blockId, fields: { subtitle: null } });
+  const cleared = applyAiProposal(applied, clearing.proposals[0], 'a').state;
+  expect(cleared.notes.find(item => item.id === note.id)!.blocks[1]).not.toHaveProperty('subtitle');
 });

@@ -1,4 +1,4 @@
-import { findResearchBlock, getResearchBlockContainer } from '../domain/researchBlockTree.ts';
+import { findResearchBlock, getResearchBlockContainer, researchContainerId } from '../domain/researchBlockTree.ts';
 import { getResearchNoteMetadata } from '../domain/researchFrontmatter.ts';
 import type { ResearchNote } from '../domain/researchNotebook.ts';
 import { nativeFingerprint, type AiNativeEdit } from './nativeEdits.ts';
@@ -20,8 +20,8 @@ export function noteEditDependenciesUnchanged(before: ResearchNote, current: Res
     const found = findResearchBlock(note.blocks, id);
     return found && { path: found.path, type: found.block.type, section: found.block.section,
       parents: found.path.map(parent => {
-        const block = findResearchBlock(note.blocks, parent.exampleBlockId)?.block;
-        return { id: parent.exampleBlockId, type: block?.type, section: block?.section };
+        const id = researchContainerId(parent), block = findResearchBlock(note.blocks, id)?.block;
+        return { id, type: block?.type, section: block?.section };
       }) };
   };
   if (edit.action === 'block-insert') {
@@ -29,7 +29,7 @@ export function noteEditDependenciesUnchanged(before: ResearchNote, current: Res
     const siblings = getResearchBlockContainer(current.blocks, edit.container);
     if (!original || !siblings) return false;
     if (edit.container) {
-      const parentId = edit.container.exampleBlockId;
+      const parentId = researchContainerId(edit.container);
       if (!equal(location(before, parentId), location(current, parentId))) return false;
     }
     if (edit.beforeBlockId &&

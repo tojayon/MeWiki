@@ -1,6 +1,7 @@
 import { t } from '../i18n/locale.ts';
-import { findResearchBlock, type ResearchExampleContainer } from './researchBlockTree.ts';
+import { findResearchBlock, type ResearchBlockContainer } from './researchBlockTree.ts';
 import { researchTabsTitle } from './researchExamples.ts';
+import { calloutTitleText } from './researchCallout.ts';
 import { flowStepName, numberedFlowStepName } from './researchFlow.ts';
 import type { ResearchNotebookBlock } from './researchNotebook.ts';
 import { parseResearchTable } from './researchTable.ts';
@@ -16,7 +17,7 @@ export type ResearchNoteAtomKind = keyof typeof researchNoteAtomLabels;
 export interface ResearchNoteAtomAddress { blockId: string; kind: ResearchNoteAtomKind; childId?: string }
 export interface ResearchNoteAtom extends ResearchNoteAtomAddress {
   title: string;
-  path: ResearchExampleContainer[];
+  path: ResearchBlockContainer[];
   parentTitles: string[];
 }
 
@@ -34,7 +35,7 @@ export function readResearchNoteAtomAddress(value: unknown): ResearchNoteAtomAdd
   return childId === undefined ? { blockId, kind } : undefined;
 }
 
-function blockAtoms(block: ResearchNotebookBlock, path: ResearchExampleContainer[], parentTitles: string[]): ResearchNoteAtom[] {
+function blockAtoms(block: ResearchNotebookBlock, path: ResearchBlockContainer[], parentTitles: string[]): ResearchNoteAtom[] {
   const atom = (kind: ResearchNoteAtomKind, title?: string, childId?: string): ResearchNoteAtom => ({
     blockId: block.id, kind, ...(childId === undefined ? {} : { childId }),
     title: title?.replace(/\s+/g, ' ').trim().slice(0, 180) || t(researchNoteAtomLabels[kind]), path, parentTitles,
@@ -61,15 +62,20 @@ function blockAtoms(block: ResearchNotebookBlock, path: ResearchExampleContainer
         path: [...path, { exampleBlockId: block.id, tabId: tab.id }],
       }))];
     }
-    case 'diagram': case 'dataset': case 'callout': case 'bookmark': case 'citation': case 'external':
+    case 'callout': return [atom('callout', calloutTitleText(block))];
+    case 'diagram': case 'dataset': case 'bookmark': case 'citation': case 'external':
       return [atom(block.type, block.title)];
     default: return [];
   }
 }
 
-export function listResearchNoteAtoms(blocks: ResearchNotebookBlock[], path: ResearchExampleContainer[] = [], parentTitles: string[] = []): ResearchNoteAtom[] {
+export function listResearchNoteAtoms(blocks: ResearchNotebookBlock[], path: ResearchBlockContainer[] = [], parentTitles: string[] = []): ResearchNoteAtom[] {
   return blocks.flatMap(block => {
     const atoms = blockAtoms(block, path, parentTitles);
+    if (block.type === 'callout' && block.blocks?.length) return [
+      ...atoms,
+      ...listResearchNoteAtoms(block.blocks, [...path, { calloutBlockId: block.id }], [...parentTitles, atoms[0].title]),
+    ];
     if (block.type !== 'examples') return atoms;
     return [atoms[0], ...block.tabs.flatMap((tab, index) => {
       const atom = atoms[index + 1];

@@ -27,7 +27,8 @@ export function searchAiNotes(context: AiToolContext, args: Record<string, unkno
   const allowed = context.state.notes.filter(note => context.noteIds.has(note.id));
   const items = allowed.filter(note => matchesLibrary(note, args.library)).flatMap(note => {
     const blocks = flattenResearchBlocks(note.blocks).flatMap(block => {
-      const own = block.type === 'examples' ? { ...block, tabs: block.tabs.map(tab => ({ ...tab, blocks: [] })) } : block;
+      const own = block.type === 'examples' ? { ...block, tabs: block.tabs.map(tab => ({ ...tab, blocks: [] })) }
+        : block.type === 'callout' ? { ...block, blocks: undefined } : block;
       const text = readableAiNote({ ...note, title: '', blocks: [own] }, allowed, context.state.symbols);
       if (!matches(text)) return [];
       const index = lower(text).indexOf(words[0]), location = nativeBlockLocation(note, block, false);

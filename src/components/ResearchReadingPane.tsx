@@ -3,7 +3,7 @@ import { t } from "../i18n/locale.ts";
 import { useLayoutEffect, useMemo, useRef, useState, type ContextType, type ReactNode } from "react";
 import ResearchRichBlock from "./ResearchRichBlock.tsx";
 import { isResearchRichBlock } from "../domain/researchRichContent.ts";
-import { FileText, Unlink, X } from "lucide-react";
+import { Eye, FileText, Pencil, Unlink, X } from "lucide-react";
 import type { ResearchNote, ResearchNotebookBlock, ResearchNotebookState } from "../domain/researchNotebook.ts";
 import { getNoteLibrary } from "../domain/researchNoteLibraries.ts";
 import { buildResearchOutline } from "../domain/researchOutline.ts";
@@ -20,22 +20,28 @@ import ResearchExamples from "./ResearchExamples.tsx";
 import ResearchFormulaComposer from "./ResearchFormulaComposer.tsx";
 import ResearchMediaBlock from "./ResearchMediaBlock.tsx";
 import ResearchBookmarkBlock from "./ResearchBookmarkBlock.tsx";
+import ResearchNoteEmbed from './ResearchNoteEmbed.tsx';
 import { ResearchNoteEmbedContent } from './ResearchReadOnlyContent.tsx';
+import { type ResearchMediaBlock as MediaBlock } from '../domain/researchMedia.ts';
 
-export default function ResearchReadingPane({ pane, note, state, active, target, onActivate, onClose, onDetach, onOpenNote, onContentRef }: {
+export default function ResearchReadingPane({ pane, note, state, active, target, onActivate, onClose, onDetach, onOpenNote, onPatchBlock, onPatchTitle, onContentRef }: {
   pane: ReadingPane; note: ResearchNote; state: ResearchNotebookState; active: boolean;
   target?: ReadingContentTarget;
   onActivate: () => void; onClose: () => void; onDetach: () => void;
   onOpenNote: NonNullable<ContextType<typeof ResearchNoteLinkContext>>['openNote'];
+  onPatchBlock: (noteId: string, blockId: string, patch: Record<string, unknown>) => void;
+  onPatchTitle: (noteId: string, title: string) => void;
   onContentRef: (element: HTMLDivElement | null) => void;
 }) {
   useLocale();
   const content = useRef<HTMLDivElement>(null);
   const effectiveTarget = useMemo(() => target ?? (pane.blockId ? { blockId: pane.blockId, atom: pane.atom } : undefined), [target, pane.blockId, pane.atom]);
   const [tabs, setTabs] = useState<{ target: ReadingContentTarget | undefined; selected: Record<string, string> }>({ target: undefined, selected: {} });
+  const [editing, setEditing] = useState(false);
   if (effectiveTarget !== tabs.target) {
     const location = effectiveTarget && (effectiveTarget.atom ? resolveResearchNoteAtom(note.blocks, effectiveTarget.atom) : findResearchBlock(note.blocks, effectiveTarget.blockId));
-    setTabs({ target: effectiveTarget, selected: { ...tabs.selected, ...Object.fromEntries((location?.path ?? []).map(owner => [owner.exampleBlockId, owner.tabId])) } });
+    const entries = location?.path.flatMap(owner => "exampleBlockId" in owner ? [[owner.exampleBlockId, owner.tabId]] : []) ?? [];
+    setTabs({ target: effectiveTarget, selected: { ...tabs.selected, ...Object.fromEntries(entries) } });
   }
   const outline = useMemo(() => buildResearchOutline(note.blocks), [note.blocks]);
   useLayoutEffect(() => {
@@ -54,27 +60,44 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
     });
     return () => { stopWaiting?.(); animation?.cancel(); };
   }, [effectiveTarget, note.id, note.blocks, target]);
+  const patchBlock = (blockId: string, patch: Record<string, unknown>) => onPatchBlock(note.id, blockId, patch);
   const render = (block: ResearchNotebookBlock): ReactNode => <section key={block.id} className={`research-note-block is-${block.type}`} data-block-id={block.id} tabIndex={-1}>
-    {(block.type === "paragraph" || block.type === "markdown" || block.type === "heading") && <ResearchTextBlock readOnly label={t("分屏笔记正文")} value={block.type === "heading" ? `${"#".repeat(block.level)} ${block.text}` : block.text} headings={outline.filter(heading => heading.blockId === block.id)} onChange={() => {}} />}
-    {block.type === "list" && <ul className="research-note-read-list">{block.items.map((item, index) => <li key={index}><ResearchMathText text={item} /></li>)}</ul>}
-    {block.type === "callout" && <ResearchCallout block={block} readOnly onPatch={() => {}} />}
-    {block.type === "media" && <ResearchMediaBlock block={block} readOnly onPatch={() => {}} />}
-    {block.type === "bookmark" && <ResearchBookmarkBlock block={block} readOnly onPatch={() => {}} />}
-    {isResearchRichBlock(block) && <ResearchRichBlock block={block} readOnly onPatch={() => {}} />}
-    {block.type === "formula" && <ResearchFormulaComposer block={block} state={state} owner={{ noteId: note.id, formulaId: block.id }} readOnly onPatch={() => {}} onOpenFormula={address => onOpenNote(address.noteId, address.formulaId)} />}
-    {block.type === "examples" && <ResearchExamples block={block} readOnly onPatch={() => {}} selectedTabId={tabs.selected[block.id]} onSelect={tabId => setTabs(current => ({ ...current, selected: { ...current.selected, [block.id]: tabId } }))} renderBlocks={blocks => <div className="research-note-blocks">{blocks.map(render)}</div>} />}
+    {(block.type === "paragraph" || block.type === "markdown" || block.type === "heading") && <ResearchTextBlock
+      readOnly={!editing}
+      label={t("分屏笔记正文")}
+      kind={block.type === 'markdown' ? block.kind : block.type}
+      value={block.type === "heading" ? `${"#".repeat(block.level)} ${block.text}` : block.text}
+      headings={outline.filter(heading => heading.blockId === block.id)}
+      onChange={text => {
+        const level = Math.min(6, Math.max(1, text.match(/^#+/)?.[0].length ?? 1)) as 1 | 2 | 3 | 4 | 5 | 6;
+        patchBlock(block.id, block.type === 'heading' ? { level, text: text.replace(/^#+\s*/, '') } : { text });
+        return true;
+      }} />}
+    {block.type === "list" && <ResearchTextBlock readOnly={!editing} label={t("分屏笔记正文")} kind="list" value={block.items.join("\n")} onChange={text => { patchBlock(block.id, { items: text.split("\n") }); return true; }} />}
+    {block.type === "callout" && <ResearchCallout block={block} readOnly={!editing} onPatch={patch => patchBlock(block.id, patch)}
+      renderBlocks={blocks => !!blocks.length && <div className="research-note-blocks">{blocks.map(render)}</div>} />}
+    {block.type === "media" && <ResearchMediaBlock block={block} readOnly={!editing} onPatch={patch => patchBlock(block.id, patch as Partial<MediaBlock>)} />}
+    {block.type === "bookmark" && <ResearchBookmarkBlock block={block} readOnly={!editing} onPatch={patch => patchBlock(block.id, patch)} />}
+    {isResearchRichBlock(block) && <ResearchRichBlock block={block} readOnly={!editing} onPatch={patch => patchBlock(block.id, patch)} />}
+    {block.type === "formula" && <ResearchFormulaComposer block={block} state={state} owner={{ noteId: note.id, formulaId: block.id }} readOnly={!editing} onPatch={patch => patchBlock(block.id, patch)} onOpenFormula={address => onOpenNote(address.noteId, address.formulaId)} />}
+    {block.type === "examples" && <ResearchExamples block={block} readOnly={!editing} onPatch={patch => patchBlock(block.id, patch)} selectedTabId={tabs.selected[block.id]} onSelect={tabId => setTabs(current => ({ ...current, selected: { ...current.selected, [block.id]: tabId } }))} renderBlocks={blocks => <div className="research-note-blocks">{blocks.map(render)}</div>} />}
     {block.type === "evidence" && <article className="research-evidence-block"><strong>{block.runTitle}</strong><span>t = {block.time.toFixed(6)} s</span>{block.note && <ResearchMathText text={block.note} />}</article>}
-    {block.type === 'external' && <ExternalContentCard block={block} />}
-    {block.type === 'noteEmbed' && <ResearchNoteEmbedContent block={block} ownerNoteId={note.id} state={state} onOpenNote={onOpenNote} />}
+    {block.type === 'external' && <ExternalContentCard block={block} readOnly={!editing} onNote={note => patchBlock(block.id, { note })} />}
+    {block.type === 'noteEmbed' && (editing
+      ? <ResearchNoteEmbed block={block} ownerNoteId={note.id} state={state} readOnly={false} onPatch={patch => patchBlock(block.id, patch)} />
+      : <ResearchNoteEmbedContent block={block} ownerNoteId={note.id} state={state} onOpenNote={onOpenNote} />)}
   </section>;
   return <ResearchNoteLinkContext.Provider value={{ notes: state.notes, symbols: state.symbols, terms: state.terms ?? [], state, sourceNoteId: note.id, openNote: onOpenNote }}>
-    <section className="research-reading-pane is-readonly" data-reading-pane-id={pane.id} data-reading-note-id={note.id} data-note-library={getNoteLibrary(note)} data-reading-active={active} aria-label={t`阅读笔记 ${note.title || t("未命名笔记")}`} onPointerDownCapture={onActivate} onFocusCapture={onActivate}>
-      <header className="research-reading-pane-header"><FileText size={15} aria-hidden="true" /><strong title={note.title}>{note.title || t("未命名笔记")}</strong>
+    <section className={`research-reading-pane${editing ? " is-editing" : " is-readonly"}`} data-reading-pane-id={pane.id} data-reading-note-id={note.id} data-note-library={getNoteLibrary(note)} data-reading-active={active} aria-label={t`阅读笔记 ${note.title || t("未命名笔记")}`} onPointerDownCapture={onActivate} onFocusCapture={onActivate}>
+      <header className="research-reading-pane-header"><FileText size={15} aria-hidden="true" />{editing
+        ? <input className="research-reading-pane-title" aria-label={t("笔记标题")} value={note.title} onChange={event => onPatchTitle(note.id, event.target.value)} />
+        : <strong title={note.title}>{note.title || t("未命名笔记")}</strong>}
+        <button type="button" data-ui="icon-action" aria-label={editing ? t("切换为只读模式") : t("切换为编辑模式")} title={editing ? t("切换为只读模式") : t("切换为编辑模式")} aria-pressed={editing} onClick={() => setEditing(value => !value)}>{editing ? <Eye size={14} /> : <Pencil size={14} />}</button>
         {pane.parentId ? <button type="button" data-ui="icon-action" aria-label={t`解绑阅读笔记 ${note.title}`} title={t("解绑后，关闭来源笔记时保留此屏及其下游")} onClick={onDetach}><Unlink size={14} /></button> : <span className="research-reading-independent">{t("独立")}</span>}
         <button type="button" data-ui="icon-action" aria-label={t`关闭阅读笔记 ${note.title}`} title={t("关闭此屏及仍绑定的下游笔记")} onClick={onClose}><X size={15} /></button>
       </header>
       <div className="research-note-page" ref={element => { content.current = element; onContentRef(element); }}><div className="research-note-scroll"><div className="research-note-blocks">{note.blocks.map(render)}{!note.blocks.length && <p className="research-empty-note">{t("这篇笔记暂无内容。")}</p>}</div></div></div>
-      <footer className="research-reading-pane-footer">{t("只读对照")}<span>{pane.parentId ? t("随来源关闭 · 可解绑") : t("独立阅读")}</span></footer>
+      <footer className="research-reading-pane-footer">{editing ? t("编辑模式") : t("只读对照")}<span>{pane.parentId ? t("随来源关闭 · 可解绑") : t("独立阅读")}</span></footer>
     </section>
   </ResearchNoteLinkContext.Provider>;
 }

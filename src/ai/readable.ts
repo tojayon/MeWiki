@@ -10,7 +10,10 @@ export function readableAiNote(note: ResearchNote, allowedNotes: ResearchNote[],
     if (block.type === 'paragraph' || block.type === 'heading' || block.type === 'markdown') return block.text;
     if (block.type === 'external') return externalContentText(block);
     if (block.type === 'examples') return [block.title, ...block.tabs.map(tab => [tab.title, ...tab.blocks.map(render)].join('\n\n'))].filter(Boolean).join('\n\n');
-    if (block.type === 'callout') return [block.title, block.text].filter(Boolean).join('\n');
+    if (block.type === 'callout') {
+      const label = [block.title, block.subtitle?.text, block.text].filter(Boolean).join('\n');
+      return [label, ...(block.blocks ?? []).map(render)].filter(Boolean).join('\n\n');
+    }
     if (block.type === 'list') return block.items.map(item => `- ${item}`).join('\n');
     if (block.type === 'formula') return [`$$${renderedFormulaTex(block, symbols).tex}$$`, block.caption, block.conditions].filter(Boolean).join('\n');
     if (block.type === 'media') return [block.kind, block.alt, block.caption].filter(Boolean).join(' · ');

@@ -115,6 +115,10 @@ function nativeBlockSnapshot(value: unknown, ids: Set<string>, depth = 0): boole
       tabs.add(tab.id);
     }
   }
+  if (type === 'callout' && value.blocks !== undefined) {
+    if (!Array.isArray(value.blocks) || !value.blocks.every(block => nativeBlockSnapshot(block, ids, depth + 1))) return false;
+    properties.blocks = snapshotList({ type: 'object' });
+  }
   if (type === 'media') properties.legacySource = snapshotString;
   if (type === 'formula' && Array.isArray(fields.outputs)) {
     const outputs = new Set<string>();
@@ -188,7 +192,8 @@ function storedNativeProposal(value: Record<string, unknown>): boolean {
       const type = action === 'block-insert' ? edit.blockType : original?.type;
       if (typeof type !== 'string' || !(type in aiBlockFields)) return false;
       validateAiFields(edit.fields, aiBlockFields[type as keyof typeof aiBlockFields]);
-      if (action === 'block-insert' && (!record(block) || block.id !== edit.generatedId || block.type !== type || ['external', 'evidence'].includes(type) || !nativeBlockSnapshot(block, new Set<string>()))) return false;
+      if (action === 'block-insert' && (!record(block) || block.id !== edit.generatedId || block.type !== type || ['external', 'evidence'].includes(type) ||
+        (block.type === 'callout' && Array.isArray(block.blocks) && block.blocks.length > 0) || !nativeBlockSnapshot(block, new Set<string>()))) return false;
     } else if (block !== undefined) return false;
     if (action === 'flow-step-update') {
       const original = record(value.before) && Array.isArray(value.before.blocks)

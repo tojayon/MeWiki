@@ -1,5 +1,5 @@
 import type { ResearchNote, ResearchNotebookBlock } from '../domain/researchNotebook.ts';
-import { findResearchBlock } from '../domain/researchBlockTree.ts';
+import { findResearchBlock, researchContainerId } from '../domain/researchBlockTree.ts';
 import { aiScopeDigest } from './textSelection.ts';
 import type { AiProposal } from './proposals.ts';
 
@@ -32,7 +32,7 @@ export function aiSectionReview(proposal: AiProposal): { id: string | null; titl
   if (proposal.kind === 'native') {
     const { action, blockId: target, beforeBlockId, container } = proposal.edit;
     if (action === 'block-insert') {
-      blockId = container?.exampleBlockId ?? beforeBlockId ?? note.blocks.at(-1)?.id;
+      blockId = container ? researchContainerId(container) : beforeBlockId ?? note.blocks.at(-1)?.id;
       const anchor = !container && beforeBlockId ? note.blocks.findIndex(block => block.id === beforeBlockId) : -1;
       if (anchor >= 0 && note.blocks[anchor].type === 'heading') {
         if (anchor === 0) return { id: null, title: '' };
@@ -45,7 +45,8 @@ export function aiSectionReview(proposal: AiProposal): { id: string | null; titl
   else if ('blockId' in proposal) blockId = proposal.blockId;
   if (!blockId) return;
   const location = findResearchBlock(note.blocks, blockId);
-  const rootId = location?.path[0]?.exampleBlockId ?? location?.block.id;
+  const parent = location?.path[0];
+  const rootId = parent ? researchContainerId(parent) : location?.block.id;
   const section = noteSections(note).find(item => item.blocks.some(block => block.id === rootId));
   if (section) return { id: section.id, title: section.title };
 }

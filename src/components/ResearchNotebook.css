@@ -603,7 +603,7 @@
 .research-note-block.is-formula > .research-remove-block {
   top: 87px;
 }
-.research-note-block:focus-within > .research-remove-block {
+.research-note-block[data-block-actions-active="true"] > .research-remove-block {
   opacity: 1;
 }
 /* Keep actions in their slots while blur removes the live text editor. */
@@ -1326,7 +1326,7 @@
   z-index: 2;
   opacity: 0;
 }
-.research-note-block.is-formula:is(:hover, :focus-within)
+.research-note-block.is-formula[data-block-actions-active="true"]
   .research-formula-copy-button {
   opacity: 1;
 }
@@ -1365,16 +1365,10 @@
   color: var(--mewiki-ui-ink);
   background: transparent;
 }
-.research-note-block.is-formula:is(:hover, :focus-within)
+.research-note-block.is-formula[data-block-actions-active="true"]
   > .research-formula-composer
   > :is(.research-formula-settings-button, .research-formula-edit-button) {
   opacity: 1;
-}
-@media (hover: none) {
-  .research-formula-composer
-    > :is(.research-formula-copy-button, .research-formula-settings-button, .research-formula-edit-button) {
-    opacity: 1;
-  }
 }
 .research-note-block.is-formula .research-remove-block:hover {
   background: transparent;
@@ -1407,6 +1401,9 @@
   color: var(--mewiki-ui-ink);
   font-size: calc(var(--mewiki-document-unit, 1px) * 22);
 }
+.research-formula-inline-expression.is-editing {
+  height: 72px;
+}
 .research-formula-interactive-expression {
   position: relative;
   min-width: 0;
@@ -1419,12 +1416,13 @@
   outline: none;
 }
 .research-formula-editor-surface {
-  display: grid;
-  width: 100%;
-  min-width: 0;
-  gap: 4px;
+  display: contents;
 }
 .research-formula-tex-editor {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
   width: 100%;
   min-width: 0;
   color: var(--mewiki-ui-secondary);
@@ -1436,18 +1434,26 @@
   gap: 5px;
 }
 .research-formula-tex-editor textarea {
+  position: relative;
+  top: -1px;
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
   border: 1px solid var(--mewiki-ui-field-border);
   border-radius: 4px;
   padding: 8px;
+  height: 44px;
+  min-height: 44px;
   resize: vertical;
   background: var(--mewiki-ui-surface);
   color: var(--mewiki-ui-ink);
   font: calc(var(--mewiki-interface-unit, 1px) * 13)/1.6 Consolas, "Cascadia Code", monospace;
 }
 .research-formula-layout-toolbar {
+  position: absolute;
+  z-index: 2;
+  top: -3px;
+  right: 44px;
   display: flex;
   min-width: 0;
   flex-wrap: wrap;
@@ -1464,13 +1470,15 @@
   width: max-content;
   min-width: 30px;
   margin-inline: auto;
-  padding: 8px 10px;
+  padding: 4px 10px 12px;
 }
 .research-formula-math-canvas > .formula {
   display: block;
 }
 .research-formula-math-canvas .katex-display {
   margin: 0;
+  /* Keep the KaTeX glyphs on the same optical center as the read surface. */
+  transform: translateY(-0.4px);
 }
 .research-formula-math-canvas [data-formula-index] {
   border-radius: 4px;
@@ -2456,6 +2464,22 @@
     justify-content: flex-start;
     padding: 10px 0;
     font-size: calc(var(--mewiki-document-unit, 1px) * 16);
+  }
+  .research-formula-inline-expression.is-editing {
+    height: 60px;
+  }
+  .research-formula-layout-toolbar {
+    top: -5px;
+    right: 44px;
+  }
+  .research-formula-tex-editor textarea {
+    top: -3px;
+  }
+  .research-formula-math-canvas {
+    padding: 4px 10px 12px;
+  }
+  .research-formula-math-canvas .katex-display {
+    transform: translateY(0.4px);
   }
   .research-formula-edit-dialog .research-formula-preview {
     min-height: 60px;

@@ -93,13 +93,23 @@ console.table(observations);
 
 ## 提示块
 
+写定理时，可将一个提示块命名为「定理」，正文写下「假设」「结论」「证明思路」，再选择[收藏提示块格式](04-content-blocks.md#收藏提示块格式)并勾选「保留正文」。以后插入该收藏即可从同一提纲开始写。
+
+下面的提示块含有一条独立公式。在本页副本的编辑模式中，可通过框内底部的 **＋** 插入子块。试着用公式右侧的垃圾桶删除它，再按 `Ctrl/Cmd+Z` 把公式恢复到提示块内。
+
 ```mewiki-block
 {
   "id": "manual-showcase:callout",
   "type": "callout",
   "title": "阅读提示",
+  "subtitle": { "text": "内容展示", "color": "#153b6d", "backgroundColor": "#e8eff8" },
   "text": "本页的图表和附件均为虚构演示。**点击图片可以放大**，音视频需手动播放；在副本中可以修改每一种内容块。",
-  "appearance": { "labelBackground": "#153b6d", "labelColor": "#ffffff", "borderColor": "#224f82", "borderStyle": "solid", "borderWidth": 1 }
+  "appearance": { "labelBackground": "#153b6d", "labelColor": "#ffffff", "borderColor": "#224f82", "borderStyle": "solid", "borderWidth": 1 },
+  "blocks": [
+    { "id": "manual-showcase:callout-equation", "type": "formula", "tex": "x^2=1", "caption": "提示块内的独立公式", "parts": [
+      { "type": "latex", "tex": "x^2" }, { "type": "operator", "operator": "equals" }, { "type": "operator", "operator": "one" }
+    ] }
+  ]
 }
 ```
 

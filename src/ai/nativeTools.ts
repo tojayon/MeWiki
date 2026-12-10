@@ -3,7 +3,7 @@ import type { AiToolDefinition } from './types.ts';
 import { aiBlockFields, aiFlowStepFields, aiMapFields, aiNativeEditSchema, aiNoteFields, aiObject, aiRelationFields, aiString, aiSymbolFields, aiSymbolSnapshotFields, aiTermFields, validateAiFields, type AiNativeAction } from './nativeSchema.ts';
 import { createNativeProposal, type AiNativeProposal } from './nativeProposals.ts';
 import { ensureAiTheoryMaps, nativeFingerprint, runNativeEdit } from './nativeEdits.ts';
-import { findResearchBlock, flattenResearchBlocks, getResearchBlockContainer, type ResearchExampleContainer } from '../domain/researchBlockTree.ts';
+import { findResearchBlock, flattenResearchBlocks, getResearchBlockContainer, researchContainerId, type ResearchBlockContainer } from '../domain/researchBlockTree.ts';
 import { getResearchNoteMetadata } from '../domain/researchFrontmatter.ts';
 import type { TheoryMapDocument } from '../domain/researchTheoryMap.ts';
 import { readableAiNote } from './readable.ts';
@@ -66,15 +66,18 @@ function project(value: unknown, contract: unknown): unknown {
 export function projectAiFields(value: object, properties: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value).filter(([key]) => Object.hasOwn(properties, key)).map(([key, item]) => [key, project(item, properties[key])]).filter(([, item]) => item !== undefined));
 }
-export function nativeBlockLocation(note: ResearchNote, block: ResearchNotebookBlock, includeTabs = true) {
+export function nativeBlockLocation(note: ResearchNote, block: ResearchNotebookBlock, includeChildren = true) {
   const location = findResearchBlock(note.blocks, block.id)!;
   return { id: block.id, type: block.type, editableText: ['paragraph', 'heading', 'markdown'].includes(block.type),
     path: location.path.map(container => {
-      const parent = findResearchBlock(note.blocks, container.exampleBlockId)?.block;
-      return { ...container, title: parent?.type === 'examples' ? (parent.tabs.find(tab => tab.id === container.tabId)?.title ?? '').slice(0, 1000) : '' };
+      const parent = findResearchBlock(note.blocks, researchContainerId(container))?.block;
+      const title = 'calloutBlockId' in container && parent?.type === 'callout' ? parent.title
+        : 'exampleBlockId' in container && parent?.type === 'examples' ? parent.tabs.find(tab => tab.id === container.tabId)?.title : undefined;
+      return { ...container, title: (title ?? '').slice(0, 1000) };
     }),
     operations: ['block-update', 'block-delete', 'block-move', ...(block.type === 'flow' ? ['flow-step-update'] : []), ...(block.type === 'examples' ? ['tab-insert', 'tab-update', 'tab-delete', 'tab-move'] : [])],
-    ...(block.type === 'examples' ? { tabCount: block.tabs.length, ...(includeTabs ? { tabs: block.tabs.map(tab => ({ id: tab.id, title: tab.title, blockIds: tab.blocks.map(child => child.id) })) } : {}) } : {}),
+    ...(block.type === 'examples' ? { tabCount: block.tabs.length, ...(includeChildren ? { tabs: block.tabs.map(tab => ({ id: tab.id, title: tab.title, blockIds: tab.blocks.map(child => child.id) })) } : {}) } : {}),
+    ...(block.type === 'callout' ? { childCount: block.blocks?.length ?? 0, ...(includeChildren ? { childBlockIds: block.blocks?.map(child => child.id) ?? [] } : {}) } : {}),
   };
 }
 function blockFields(block: ResearchNotebookBlock) {
@@ -115,7 +118,7 @@ function nodeReference(value: unknown): { noteId: string; blockId?: string } | n
       ? { noteId: parts[0], ...(typeof parts[1] === 'string' ? { blockId: parts[1] } : {}) } : null;
   } catch { return null; }
 }
-function requireKnownResources(ctx: AiToolContext, fields: Record<string, unknown>): void {
+function requireKnownResources(ctx: AiToolContext, fields: Record<string, unknown>, args: Record<string, unknown> = {}): void {
   const allowed = knownAssets(ctx);
   const scanAssets = (value: unknown): void => {
     if (typeof value === 'string') {
@@ -144,10 +147,30 @@ function requireKnownResources(ctx: AiToolContext, fields: Record<string, unknow
   }
   for (const key of ['source', 'target']) if (fields[key] && typeof fields[key] === 'object' && 'noteId' in fields[key]) referenceReadRequired(ctx, fields[key]);
   if (Array.isArray(fields.annotations)) for (const item of fields.annotations) referenceReadRequired(ctx, item.ref);
+  if (Array.isArray(fields.cards)) for (const card of fields.cards) {
+    if (!card || typeof card !== 'object') continue;
+    const value = card as { type?: unknown; noteId?: unknown; blockId?: unknown };
+    const note = fullReadRequired(ctx, value.noteId);
+    if (value.type === 'line') blockReadRequired(ctx, note, value.blockId);
+  }
   if (fields.view && typeof fields.view === 'object') {
     const view = fields.view as { expandedNoteIds?: unknown[]; selectedNodeId?: unknown; layout?: { positions?: object } };
     view.expandedNoteIds?.forEach(noteId => fullReadRequired(ctx, noteId));
-    const readNode = (key: unknown) => referenceReadRequired(ctx, nodeReference(key) ?? fail('地图节点标识无效。'));
+    const map = args.mapId === undefined ? undefined : ensureAiTheoryMaps(ctx.state).theoryMaps!.documents.find(item => item.id === args.mapId);
+    const suppliedCards = Array.isArray(fields.cards) ? fields.cards : [];
+    const readNode = (key: unknown) => {
+      const ref = nodeReference(key);
+      if (ref) return referenceReadRequired(ctx, ref);
+      if (typeof key === 'string' && key.startsWith('map-card:')) {
+        const cardId = key.slice('map-card:'.length);
+        const card = [...suppliedCards, ...(map?.cards ?? [])].find(item => item && typeof item === 'object' && (item as { id?: unknown }).id === cardId) as { type?: unknown; noteId?: unknown; blockId?: unknown } | undefined;
+        if (!card) fail('地图卡片标识无效。');
+        const note = fullReadRequired(ctx, card.noteId);
+        if (card.type === 'line') blockReadRequired(ctx, note, card.blockId);
+        return;
+      }
+      fail('地图节点标识无效。');
+    };
     if (view.selectedNodeId) readNode(view.selectedNodeId);
     if (view.layout?.positions) Object.keys(view.layout.positions).forEach(readNode);
   }
@@ -196,6 +219,7 @@ function mapNoteIds(ctx: AiToolContext, doc: TheoryMapDocument): Set<string> {
   const ids = new Set(doc.kind === 'global' ? ctx.state.notes.filter(note => !isMeWikiManualNote(note)).map(note => note.id) : doc.noteIds);
   for (const item of doc.annotations) ids.add(item.ref.noteId);
   for (const item of doc.relations) { ids.add(item.source.noteId); ids.add(item.target.noteId); }
+  for (const card of doc.cards ?? []) ids.add(card.noteId);
   doc.view.expandedNoteIds.forEach(noteId => ids.add(noteId));
   const selected = nodeReference(doc.view.selectedNodeId); if (selected) ids.add(selected.noteId);
   for (const key of Object.keys(doc.view.layout.positions)) { const ref = nodeReference(key); if (ref) ids.add(ref.noteId); }
@@ -222,13 +246,12 @@ export function assertNativeEditAccess(ctx: AiToolContext, args: Record<string, 
     const block = action === 'block-insert' ? undefined : blockReadRequired(ctx, note!, args.blockId);
     if (action === 'block-insert' && ['external', 'evidence'].includes(args.blockType as string)) fail('外部来源内容由用户通过对应插件插入。');
     if (action === 'block-insert' || action === 'block-move') {
-      const container = args.container as ResearchExampleContainer | undefined;
+      const container = args.container as ResearchBlockContainer | undefined;
       if (container) {
-        const owner = blockReadRequired(ctx, note!, container.exampleBlockId);
-        if (owner.type !== 'examples' || !owner.tabs.some(tab => tab.id === container.tabId)) fail('目标标签页已不存在。');
+        blockReadRequired(ctx, note!, researchContainerId(container));
       } else if (action === 'block-move' || !ctx.sectionAnchors.get(note!.id)?.has(typeof args.beforeBlockId === 'string' ? args.beforeBlockId : null)) fullReadRequired(ctx, note!.id);
       const siblings = getResearchBlockContainer(note!.blocks, container) ?? fail('目标内容容器无效。');
-      if (args.beforeBlockId !== undefined && !siblings.some(item => item.id === args.beforeBlockId)) fail('排序目标不在指定标签页或根层中。');
+      if (args.beforeBlockId !== undefined && !siblings.some(item => item.id === args.beforeBlockId)) fail('排序目标不在指定容器中。');
       if (args.beforeBlockId !== undefined) blockReadRequired(ctx, note!, args.beforeBlockId);
     }
     if (action.startsWith('tab-')) {
@@ -238,7 +261,7 @@ export function assertNativeEditAccess(ctx: AiToolContext, args: Record<string, 
       if (args.beforeTabId !== undefined && !block.tabs.some(tab => tab.id === args.beforeTabId)) fail('排序目标不在此标签页容器中。');
       if (action === 'tab-delete') for (const child of flattenResearchBlocks(tab!.blocks)) blockReadRequired(ctx, note!, child.id);
     }
-    if (action === 'block-delete' && block?.type === 'examples') for (const child of flattenResearchBlocks(block.tabs.flatMap(tab => tab.blocks))) blockReadRequired(ctx, note!, child.id);
+    if (action === 'block-delete' && block) for (const child of flattenResearchBlocks([block]).slice(1)) blockReadRequired(ctx, note!, child.id);
     if (current?.type === 'noteEmbed' && fields.blockIds && !fields.sourceNoteId) requireKnownResources(ctx, { sourceNoteId: current.sourceNoteId, blockIds: fields.blockIds });
   }
   if (action.startsWith('symbol-') || action.startsWith('term-')) {
@@ -260,7 +283,7 @@ export function assertNativeEditAccess(ctx: AiToolContext, args: Record<string, 
     const relation = target.theory?.relations.find(relation => relation.id === args.relationId);
     if (relation) { referenceReadRequired(ctx, relation.source); referenceReadRequired(ctx, relation.target); }
   }
-  requireKnownResources(ctx, fields);
+  requireKnownResources(ctx, fields, args);
 }
 
 /** Convert a complete replacement of existing card fields to independently reviewable proposals. */
@@ -308,7 +331,7 @@ function readAiTerm(ctx: AiToolContext, term: ResearchTermEntry) {
 
 export const readAiNoteSections: AiExecutableTool = {
   name: 'read_note_sections',
-  description: '先读取笔记的大纲，再按 sectionId 读取该章节直属内容块和原生字段。sectionId=null 读取开头正文。用 nextOffset 翻页，子章节单独读。draft=true 查看当前编辑任务的待审草稿。',
+  description: '先读取笔记的大纲，再按 sectionId 读取该章节直属内容块和原生字段。根据标签页和 Callout 返回的子块 ID 用 read_block 读取子块。sectionId=null 读取开头正文。用 nextOffset 翻页，子章节单独读。draft=true 查看当前编辑任务的待审草稿。',
   parameters: aiObject({ noteId: aiString, sectionId: { anyOf: [aiString, { type: 'null' }] }, offset: { type: 'integer', minimum: 0 }, draft: { type: 'boolean' } }, ['noteId']),
   execute: (ctx, args) => {
     const original = nativeReadNote(ctx, args.noteId);
@@ -336,11 +359,13 @@ export const readAiNoteSections: AiExecutableTool = {
     const section = sections.find(item => item.id === args.sectionId);
     if (!section) return fail('目标章节已不存在。');
     if (offset > section.blocks.length) return fail('章节分页位置无效。');
-    const page: { id: string; type: string; fields: unknown; tabs?: unknown; readBlockRequired: boolean }[] = [];
+    const page: { id: string; type: string; fields: unknown; tabs?: unknown; childBlockIds?: string[]; readBlockRequired: boolean }[] = [];
     let size = 0;
     for (const block of section.blocks.slice(offset, offset + 12)) {
       const tabs = block.type === 'examples' ? block.tabs.map(tab => ({ id: tab.id, title: tab.title, blockIds: tab.blocks.map(child => child.id) })) : undefined;
-      let entry: typeof page[number] = { id: block.id, type: block.type, fields: blockFields(block), ...(tabs ? { tabs } : {}), readBlockRequired: false };
+      const childBlockIds = block.type === 'callout' ? block.blocks?.map(child => child.id) ?? [] : undefined;
+      let entry: typeof page[number] = { id: block.id, type: block.type, fields: blockFields(block), ...(tabs ? { tabs } : {}),
+        ...(childBlockIds ? { childBlockIds } : {}), readBlockRequired: false };
       let length = JSON.stringify(entry).length;
       if (length > 16000) {
         entry = { id: block.id, type: block.type, fields: {}, readBlockRequired: true };
@@ -350,7 +375,9 @@ export const readAiNoteSections: AiExecutableTool = {
       size += length; page.push(entry);
     }
     const end = offset + page.length;
-    const readable = readableAiNote({ ...note, title: '', blocks: section.blocks.slice(offset, end).filter((_, index) => !page[index]?.readBlockRequired && page[index]?.type !== 'examples') }, [], ctx.state.symbols);
+    const shown = section.blocks.slice(offset, end).filter((_, index) => !page[index]?.readBlockRequired && page[index]?.type !== 'examples')
+      .map(block => block.type === 'callout' ? { ...block, blocks: undefined } : block);
+    const readable = readableAiNote({ ...note, title: '', blocks: shown }, [], ctx.state.symbols);
     const result = budgetAiRead(ctx, { noteId: note.id, sectionId: section.id, title: section.title, ...draftStatus, blocks: page, symbolConventions: aiSymbolConventions(readable, ctx.state.symbols),
       nextOffset: end < section.blocks.length ? end : null });
     ctx.sourceIds.add(note.id);
@@ -376,9 +403,9 @@ export function aiSectionWasRead(ctx: AiToolContext, noteId: string, rootBlocks:
 export const nativeAiTools: AiExecutableTool[] = [
   { name: 'get_edit_schema', description: '读取原生操作的精确字段契约。action 指定操作，内容块更新/插入还应传 blockType。fields 只接受返回的属性；省略属性保留原值，数组整体替换，空字符串清除可选文字。', parameters: aiObject({ action: aiNativeEditSchema.properties.action, blockType: aiNativeEditSchema.properties.blockType }, ['action']), execute: (_ctx, args) => {
     const action = id(args.action) as AiNativeAction;
-    return { action, ...nativeEditContract(action, args.blockType), notes: '稳定 ID 由读取结果提供。examples 是标签页容器，子块可单独编辑；新增或改名标签用 tab-*。修改已有流程卡的标题、编号、正文或样式时，每张卡使用一次 flow-step-update，stepId 取自 read_block 的 steps。增删步骤、调整布局或连线用 block-update。符号槽位使用 x1/x2/x3。新标签页及新词条子项 ID 可省略，由程序生成。' };
+    return { action, ...nativeEditContract(action, args.blockType), notes: '稳定 ID 由读取结果提供。examples 是标签页容器，子块可单独编辑；新增或改名标签用 tab-*。Callout 子块单独读取和编辑，插入或移入时用 container: {calloutBlockId} 指定提示块。修改已有流程卡的标题、编号、正文或样式时，每张卡使用一次 flow-step-update，stepId 取自 read_block 的 steps。增删步骤、调整布局或连线用 block-update。符号槽位使用 x1/x2/x3。新标签页及新词条子项 ID 可省略，由程序生成。' };
   } },
-  { name: 'read_block', description: '读取授权笔记中一个内容块的完整可编辑字段、所属标签页路径和操作列表。修改、删除、移动块或标签页前先调用；不读取附件原件和插件私有数据。', parameters: aiObject({ noteId: aiString, blockId: aiString }, ['noteId', 'blockId']), execute: (ctx, args) => {
+  { name: 'read_block', description: '读取授权笔记中一个内容块的完整可编辑字段、容器路径、子块 ID 和操作列表。修改、删除或移动前先读取。删除容器需要逐个读取子块。不读取附件原件和插件私有数据。', parameters: aiObject({ noteId: aiString, blockId: aiString }, ['noteId', 'blockId']), execute: (ctx, args) => {
     const note = nativeReadNote(ctx, args.noteId), block = findResearchBlock(note.blocks, id(args.blockId))?.block ?? fail('目标内容块已不存在。');
     const readable = readableAiNote({ ...note, title: '', blocks: [block] }, ctx.state.notes.filter(item => ctx.noteIds.has(item.id)), ctx.state.symbols).slice(0, 12000);
     const result = budgetAiRead(ctx, { noteId: note.id, ...nativeBlockLocation(note, block), fields: blockFields(block),
@@ -401,21 +428,24 @@ export const nativeAiTools: AiExecutableTool[] = [
     ctx.readDictionaryIds.add(`${args.kind}:${entryId}`);
     return result;
   } },
-  { name: 'read_theory_maps', description: '浏览理论地图，或传 mapId 读取一张地图。列表用 offset 分页。仅返回本次授权笔记相关的成员与关系；只有完整范围均获授权并读取原文后才能修改地图，全局地图要求全库范围。', parameters: aiObject({ mapId: aiString, offset: { type: 'integer', minimum: 0 } }), execute: (ctx, args) => {
+  { name: 'read_theory_maps', description: '浏览理论地图，或传 mapId 读取一张地图。列表用 offset 分页。仅返回本次授权且已读取来源的成员、关系和笔记卡片；只有完整范围均获授权并读取原文后才能修改地图，全局地图要求全库范围。', parameters: aiObject({ mapId: aiString, offset: { type: 'integer', minimum: 0 } }), execute: (ctx, args) => {
     const documents = ensureAiTheoryMaps(ctx.state).theoryMaps!.documents;
     const fullScope = ctx.state.notes.every(note => isMeWikiManualNote(note) || ctx.noteIds.has(note.id));
     const readableMap = (doc: TheoryMapDocument) => fullScope || !!ctx.support?.references.some(reference => reference.kind === 'map' && reference.id === doc.id) || [...mapNoteIds(ctx, doc)].some(noteId => ctx.noteIds.has(noteId));
     const scoped = (doc: typeof documents[number]) => {
       const selected = nodeReference(doc.view.selectedNodeId);
+      const cards = (doc.cards ?? []).filter(card => ctx.noteIds.has(card.noteId) && ctx.readFullNoteIds.has(card.noteId) && (card.type !== 'line' || ctx.readBlockIds.has(blockKey(card.noteId, card.blockId))));
+      const visibleCardIds = new Set(cards.map(card => card.id));
       return { id: doc.id, kind: doc.kind, createdAt: doc.createdAt, updatedAt: doc.updatedAt,
         ...projectAiFields(doc, aiMapFields),
+        cards,
         noteIds: (doc.kind === 'global' ? ctx.state.notes.map(note => note.id) : doc.noteIds).filter(noteId => ctx.noteIds.has(noteId)),
         annotations: doc.annotations.filter(item => ctx.noteIds.has(item.ref.noteId)).map(item => projectAiFields(item, (aiMapFields.annotations.items as { properties: Record<string, unknown> }).properties)),
         relations: doc.relations.filter(item => ctx.noteIds.has(item.source.noteId) && ctx.noteIds.has(item.target.noteId)).map(item => ({ id: item.id, ...projectAiFields(item, aiRelationFields) })),
         scopeComplete: [...mapNoteIds(ctx, doc)].every(noteId => ctx.noteIds.has(noteId)),
         view: { expandedNoteIds: doc.view.expandedNoteIds.filter(noteId => ctx.noteIds.has(noteId)), showAllBlocks: doc.view.showAllBlocks,
           ...(selected && ctx.noteIds.has(selected.noteId) ? { selectedNodeId: doc.view.selectedNodeId } : {}),
-          layout: { positions: Object.fromEntries(Object.entries(doc.view.layout.positions).filter(([key]) => { const ref = nodeReference(key); return ref && ctx.noteIds.has(ref.noteId); }).map(([key, point]) => [key, { x: point.x, y: point.y }])), ...(doc.view.layout.viewport ? { viewport: { x: doc.view.layout.viewport.x, y: doc.view.layout.viewport.y, zoom: doc.view.layout.viewport.zoom } } : {}) } },
+          layout: { positions: Object.fromEntries(Object.entries(doc.view.layout.positions).filter(([key]) => { const ref = nodeReference(key); return ref ? ctx.noteIds.has(ref.noteId) : key.startsWith('map-card:') && visibleCardIds.has(key.slice('map-card:'.length)); }).map(([key, point]) => [key, { x: point.x, y: point.y }])), ...(doc.view.layout.viewport ? { viewport: { x: doc.view.layout.viewport.x, y: doc.view.layout.viewport.y, zoom: doc.view.layout.viewport.zoom } } : {}) } },
       };
     };
     if (!args.mapId) {

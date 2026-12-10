@@ -67,7 +67,7 @@ export const publicationPagination = String.raw`(async ({ options:o, title }) =>
     node.remove(); if (current.childElementCount) fresh();
     if (!place(node)) { node.remove(); throw contentError(node, '一项内容超出页面，请增大画幅、缩小字号或拆分超宽表格、公式及图片。'); }
   };
-  const repeated = node => node.nodeType === Node.ELEMENT_NODE && node.matches('.research-callout-border,.research-callout-label,.research-examples-header,.research-examples-label,.research-code-toolbar,thead');
+  const repeated = node => node.nodeType === Node.ELEMENT_NODE && node.matches('.research-callout-border,.research-callout-label,.research-callout-title-row,.research-examples-header,.research-examples-label,.research-code-toolbar,thead');
   const flow = '.research-flow-publication';
   const indivisible = node => node.nodeType === Node.ELEMENT_NODE && (node.matches(flow + ',.katex,img,br,svg,video,audio,tr') || !node.childNodes.length);
   const weight = node => repeated(node) ? 0 : node.nodeType === Node.TEXT_NODE ? [...node.textContent].length : indivisible(node) ? 1 : [...node.childNodes].reduce((sum, child) => sum + weight(child), 0);

@@ -100,6 +100,7 @@ export function migrateResearchMediaNotebook(value: unknown): unknown {
       if (image) { changed = true; return { ...image, ...(block.section ? { section: block.section } : {}) }; }
     }
     if (block.type === "examples") return { ...block, tabs: block.tabs.map(tab => ({ ...tab, blocks: migrate(tab.blocks) })) };
+    if (block.type === "callout" && Array.isArray(block.blocks)) return { ...block, blocks: migrate(block.blocks) };
     return block;
   });
   const notes = notebook.notes?.map(note => ({ ...note, blocks: migrate(note.blocks) }));

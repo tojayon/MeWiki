@@ -3,7 +3,6 @@ import { t, localizeError } from "../i18n/locale.ts";
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { X, Check, Copy, Pencil, Settings } from "lucide-react";
 import katex from "katex";
-import { useDeleteConfirmation } from "./useDeleteConfirmation.ts";
 import { Formula } from "./Formula.tsx";
 import { formulaPartsToTex, type FormulaLayout, type FormulaOperator, type FormulaPart } from "../domain/researchDictionary.ts";
 import { insertFormulaPart, removeFormulaPart } from "../domain/formulaEditing.ts";
@@ -90,7 +89,6 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
   useLocale();
   const parts = block.parts ?? [];
   const [isEditing, setIsEditing] = useState(false);
-  const confirmDelete = useDeleteConfirmation();
   const [texDraft, setTexDraft] = useState(block.tex);
   const [position, setPosition] = useState(parts.length);
   const [selection, setSelection] = useState<FormulaRange | null>(null);
@@ -227,23 +225,20 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
     commit(parts, position, nextLayout, selection);
   };
   const insertStructure = (part: FormulaPart) => {
-    const base = selection ? [...parts.slice(0, selection.start), ...parts.slice(selection.end)] : parts;
-    const result = insertFormulaPart(base, selection?.start ?? position, part);
+    const current = currentFormula.current;
+    const result = insertFormulaPart(current.parts, current.selection?.start ?? current.position, part);
     commit(result.parts, result.caret);
   };
   const removeAt = (index: number) => {
     if (!parts[index]) return;
     const result = removeFormulaPart(parts, index);
-    const count = parts.length - result.parts.length;
-    confirmDelete({ title: t("删除公式内容"), description: count > 1 ? t`确定删除所选公式结构及其中的 ${count} 个公式项吗？` : t("确定删除选中的公式项吗？") }, () => {
-      const current = latestEdit.current;
-      if (JSON.stringify(current.parts) !== JSON.stringify(parts)) {
-        setError("公式内容已变更，请重新选择要删除的公式项。");
-        surfaceRef.current?.focus();
-        return;
-      }
-      current.commit(result.parts, result.caret);
-    });
+    const current = latestEdit.current;
+    if (JSON.stringify(current.parts) !== JSON.stringify(parts)) {
+      setError("公式内容已变更，请重新选择要删除的公式项。");
+      surfaceRef.current?.focus();
+      return;
+    }
+    current.commit(result.parts, result.caret);
   };
   const save = (part: FormulaEditablePart) => {
     const session = activeSession.current, current = currentFormula.current;
@@ -306,13 +301,11 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
     if (!selected) return;
     const range = { ...selected };
     const expected = fingerprint;
-    confirmDelete({ title: cut ? t("剪切公式内容") : t("删除公式内容"), description: t`${cut ? t("所选内容已复制。确定从公式中剪切") : t("确定删除")}选中的 ${range.end - range.start} 个公式项吗？` }, () => {
-      const current = latestEdit.current;
-      if (current.fingerprint !== expected) { setError("公式内容已变更，请重新选择公式项。"); surfaceRef.current?.focus(); return; }
-      const result = replaceFormulaSelection(current.parts, range, [], { state: current.state, owner: current.owner, layout: current.layout });
-      if (result.error) { setError(result.error); surfaceRef.current?.focus(); return; }
-      if (current.commit(result.parts, result.caret)) setTransferStatus(cut ? "已剪切所选内容，可粘贴或撤销" : "已删除所选内容，可撤销");
-    });
+    const current = latestEdit.current;
+    if (current.fingerprint !== expected) { setError("公式内容已变更，请重新选择公式项。"); surfaceRef.current?.focus(); return; }
+    const result = replaceFormulaSelection(current.parts, range, [], { state: current.state, owner: current.owner, layout: current.layout });
+    if (result.error) { setError(result.error); surfaceRef.current?.focus(); return; }
+    if (current.commit(result.parts, result.caret)) setTransferStatus(cut ? "已剪切所选内容，可粘贴或撤销" : "已删除所选内容，可撤销");
   };
   const pasteSelection = (clipboard: DataTransfer) => {
     const customType = Array.from(clipboard.types).find((type) => type.toLowerCase() === FORMULA_CLIPBOARD_MIME);
@@ -411,7 +404,7 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
         onClick={() => { close(); closeInspection(); setSettingsOpen((value) => !value); }}><Settings size={13} /></button>}
       {!readOnly && isEditing && error && <p className="research-formula-error" role="alert">{localizeError(error)}</p>}
       {!readOnly && isEditing && transferStatus && <p className="research-formula-transfer-status" role="status">{transferStatus}</p>}
-      {!readOnly && isEditing && <p className="research-formula-caret-hint" title={block.parts === undefined ? undefined : t("单击选择单项，拖动选择多项；拖动已选内容移动，双击编辑。Ctrl/Cmd+C/X/V 复制、剪切和粘贴；Ctrl/Cmd+V 也可导入 TeX，Ctrl/Cmd+Z 撤销。")}>{block.parts === undefined ? t("Ctrl/Cmd+Enter 保存并插入下一块 · Esc 取消") : t("回车插入 · Ctrl/Cmd+Enter 下一块 · 单击或拖动选择 · Ctrl/Cmd+V 粘贴 TeX")}</p>}
+      {!readOnly && isEditing && <p className="research-formula-caret-hint visually-hidden" title={block.parts === undefined ? undefined : t("单击选择单项，拖动选择多项；拖动已选内容移动，双击编辑。Ctrl/Cmd+C/X/V 复制、剪切和粘贴；Ctrl/Cmd+V 也可导入 TeX，Ctrl/Cmd+Z 撤销。")}>{block.parts === undefined ? t("Ctrl/Cmd+Enter 保存并插入下一块 · Esc 取消") : t("回车插入 · Ctrl/Cmd+Enter 下一块 · 单击或拖动选择 · Ctrl/Cmd+V 粘贴 TeX")}</p>}
       {block.caption?.trim() && <p className="research-formula-caption">{block.caption}</p>}
       {block.showExplanation && (!readOnly || block.conditions?.trim()) && (
         <div className="research-formula-explanation">

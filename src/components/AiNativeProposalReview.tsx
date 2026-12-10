@@ -2,7 +2,7 @@ import { Fragment, lazy, Suspense, useState, type ReactNode } from 'react';
 import type { AiNativeProposal } from '../ai/nativeProposals.ts';
 import type { AiProposal } from '../ai/proposals.ts';
 import type { AiReviewLocation } from '../ai/reviewDecisions.ts';
-import { flattenResearchBlocks } from '../domain/researchBlockTree.ts';
+import { findResearchBlock, flattenResearchBlocks } from '../domain/researchBlockTree.ts';
 import { aiDiffRanges, diffAiText } from '../ai/diff.ts';
 import { isTextBlock } from '../ai/reviewContent.ts';
 import { nativeFingerprint, type AiNativeEntity } from '../ai/nativeEdits.ts';
@@ -24,7 +24,7 @@ import ResearchMarkdown from './ResearchMarkdown.tsx';
 import ResearchMathText from './ResearchMathText.tsx';
 import ResearchReadOnlyContent from './ResearchReadOnlyContent.tsx';
 import ResearchExamples from './ResearchExamples.tsx';
-import { ResearchCalloutFrame } from './ResearchCallout.tsx';
+import ResearchCallout, { ResearchCalloutFrame } from './ResearchCallout.tsx';
 import ResearchStaticFlow, { type FlowTextField } from './ResearchStaticFlow.tsx';
 import { AiReviewPair, RenderedChange, RenderedTextDiff, TextDiff, type AiReviewComparison, type AiReviewPresentation } from './AiReviewChanges.tsx';
 import './AiNativeProposalReview.css';
@@ -32,7 +32,7 @@ import './AiNativeProposalReview.css';
 const ResearchFlowBlockView = lazy(() => import('./ResearchFlowBlock.tsx'));
 
 function fieldLabel(field: string) {
-  const labels: Record<string, string> = { title: t('标题'), name: t('名称'), meaning: t('定义'), englishName: t('英文名称'), englishAbbreviation: t('英文缩写'), chineseAbbreviation: t('中文缩写'),
+  const labels: Record<string, string> = { title: t('标题'), subtitle: t('副标题'), name: t('名称'), meaning: t('定义'), englishName: t('英文名称'), englishAbbreviation: t('英文缩写'), chineseAbbreviation: t('中文缩写'),
     aliases: t('别名'), aliasEntries: t('别名'), atoms: t('原子词汇'), tags: t('标签'), scope: t('适用范围'), unit: t('单位'), status: t('状态'), symbolId: t('关联符号'),
     notation: t('符号模板'), slots: t('索引槽位'), category: t('分类'), library: t('笔记分区'), researchType: t('研究类型'), basisNoteIds: t('依据笔记'), reviewStatus: t('核对状态'),
     createdAt: t('创建时间'), updatedAt: t('修改时间'), reviewedAt: t('核对时间'), frontmatter: t('自定义属性'), noteIds: t('笔记'), annotations: t('角色标记'), relations: t('理论关系'), view: t('地图布局'),
@@ -259,6 +259,30 @@ export default function AiNativeProposalReview({ proposal, before, after, state,
     const location: AiReviewLocation = { kind: 'block', blockId: pair.id };
     const decisionsHere = !!b || !afterBlockIds.has(pair.id);
     const compare = (before: ReactNode, after: ReactNode, presentation?: AiReviewPresentation) => renderComparison && decisionsHere ? renderComparison(location, before, after, presentation) : presentation ? presentation.render(undefined, content => content) : <AiReviewPair before={before} after={after} />;
+    const singleCallout = !a && b?.type === 'callout' ? b : !b && a?.type === 'callout' ? a : undefined;
+    if (singleCallout?.blocks?.length) {
+      const oldLocation = b && previous && movedBlocks.has(b.id) ? findResearchBlock(previous.blocks, b.id)?.block : undefined;
+      const beforeChildren = b ? oldLocation?.type === 'callout' ? oldLocation.blocks ?? [] : [] : singleCallout.blocks;
+      const children = renderBlocks(beforeChildren, b ? singleCallout.blocks : [], previous, current, viewState, showMoves);
+      const content = source ? <><pre>{JSON.stringify({ ...singleCallout, blocks: undefined }, null, 2)}</pre>{children}</>
+        : inNote(<ResearchCallout block={singleCallout} readOnly onPatch={() => {}} renderBlocks={() => children} />, b ? current! : previous!, b ? viewState : originalState);
+      return <div key={pair.key} className="mewiki-ai-review-block" data-review-block-id={pair.id} data-review-changed="true" data-review-block-current={!!b}>
+        {decisionsHere && (renderActions ? renderActions(location) : renderComparison && compare(undefined, undefined))}
+        <RenderedChange kind={b ? 'add' : 'remove'} added={!!b}>{content}</RenderedChange>
+      </div>;
+    }
+    if (a?.type === 'callout' && b?.type === 'callout' && (a.blocks?.length || b.blocks?.length)) {
+      const before = { ...a, blocks: undefined }, after = { ...b, blocks: undefined };
+      const ownChanged = nativeFingerprint(before) !== nativeFingerprint(after) || !!hasReview?.(location);
+      const children = renderBlocks(a.blocks ?? [], b.blocks ?? [], previous, current, viewState, showMoves);
+      return <div key={pair.key} className="mewiki-ai-review-block" data-review-block-id={pair.id} data-review-changed={ownChanged} data-review-block-current="true">
+        {!renderComparison && decisionsHere && renderActions?.(location)}
+        {ownChanged ? <>{compare(
+          <RenderedChange kind="remove">{source ? <pre>{JSON.stringify(before, null, 2)}</pre> : renderBlock(before, previous!, originalState)}</RenderedChange>,
+          <RenderedChange kind="add">{source ? <pre>{JSON.stringify(after, null, 2)}</pre> : renderBlock(after, current!, viewState)}</RenderedChange>,
+        )}{children}</> : inNote(<ResearchCallout block={b} readOnly onPatch={() => {}} renderBlocks={() => children} />, current!, viewState)}
+      </div>;
+    }
     const stepIds = new Set(edits.filter(edit => edit.action === 'flow-step-update' && edit.blockId === pair.id).map(edit => edit.stepId));
     if (stepIds.size && a?.type === 'flow' && b?.type === 'flow') {
       const nextSteps = new Map(b.steps.map(step => [step.id, step]));
@@ -270,7 +294,7 @@ export default function AiNativeProposalReview({ proposal, before, after, state,
         return { ...step, ...Object.fromEntries(Object.keys(aiFlowStepFields).map(key => [key, original[key as keyof typeof aiFlowStepFields]])) };
       }) };
       const groupChanged = nativeFingerprint(a) !== nativeFingerprint(groupAfter);
-      return <div key={pair.key} className="mewiki-ai-review-block" data-review-block-id={pair.id} data-review-changed={changed}>
+      return <div key={pair.key} className="mewiki-ai-review-block" data-review-block-id={pair.id} data-review-changed={changed} data-review-block-current="true">
         {inNote(<Suspense fallback={null}><ResearchFlowBlockView block={a} readOnly staticView={false} onPatch={() => {}}
           renderStepReview={step => {
             if (!stepIds.has(step.id)) return null;
@@ -286,7 +310,7 @@ export default function AiNativeProposalReview({ proposal, before, after, state,
             inNote(<FlowReviewSide before={a} after={groupAfter} kind="add" />, current!, viewState)))}
       </div>;
     }
-    return <div key={pair.key} className="mewiki-ai-review-block" data-review-block-id={pair.id} data-review-changed={changed}>
+    return <div key={pair.key} className="mewiki-ai-review-block" data-review-block-id={pair.id} data-review-changed={changed} data-review-block-current={!!b}>
       {!renderComparison && (b || !afterBlockIds.has(pair.id)) && renderActions?.(location)}
       {flowDiff && flowSettings(a) !== flowSettings(b) && <p className="mewiki-ai-review-flow-settings">{t('流程结构或设置有变更，可切换到源码差异查看。')}</p>}
       {nested ? a && b ? tabs : compare(a && <RenderedChange kind="remove">{tabs}</RenderedChange>, b && <RenderedChange kind="add" added>{tabs}</RenderedChange>)
@@ -306,7 +330,8 @@ export default function AiNativeProposalReview({ proposal, before, after, state,
     const pairs = pairEntries(previous?.tabs ?? [], current?.tabs ?? [], tab => tab.id);
     const display = { ...block, tabs: pairs.map(pair => (pair.after ?? pair.before)!) };
     const movedTabs = new Set(edits.filter(edit => edit.action === 'tab-move' && edit.blockId === block.id).map(edit => edit.tabId));
-    const moveDestination = [...edits].reverse().find(edit => edit.action === 'block-move' && edit.container?.exampleBlockId === block.id)?.container?.tabId;
+    const destination = [...edits].reverse().find(edit => edit.action === 'block-move' && edit.container && 'exampleBlockId' in edit.container && edit.container.exampleBlockId === block.id)?.container;
+    const moveDestination = destination && 'exampleBlockId' in destination ? destination.tabId : undefined;
     const initialTab = moveDestination ?? pairs.find(pair => nativeFingerprint(pair.before) !== nativeFingerprint(pair.after))?.id ?? pairs[0]?.id;
     return <div className="mewiki-ai-native-tabs-review">
       {previous && current && <Fields before={{ ...previous, title: researchTabsTitle(previous) }} after={{ ...current, title: researchTabsTitle(current) }} keys={['title', 'labelPosition', 'appearance', 'section']} {...fieldProps} blockId={block.id} />}

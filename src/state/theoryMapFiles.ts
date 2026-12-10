@@ -53,6 +53,34 @@ const schema = {
           uniqueItems: true,
           items: { type: "string", minLength: 1 },
         },
+        cards: {
+          type: "array",
+          items: {
+            anyOf: [
+              {
+                type: "object",
+                required: ["id", "type", "noteId"],
+                additionalProperties: false,
+                properties: {
+                  id: { type: "string", minLength: 1 },
+                  type: { const: "note" },
+                  noteId: { type: "string", minLength: 1 },
+                },
+              },
+              {
+                type: "object",
+                required: ["id", "type", "noteId", "blockId"],
+                additionalProperties: false,
+                properties: {
+                  id: { type: "string", minLength: 1 },
+                  type: { const: "line" },
+                  noteId: { type: "string", minLength: 1 },
+                  blockId: { type: "string", minLength: 1 },
+                },
+              },
+            ],
+          },
+        },
         annotations: {
           type: "array",
           items: {

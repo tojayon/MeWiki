@@ -14,6 +14,7 @@ async function setup(page: Page, narrow = false, includeFoundation = false) {
     ] },
     { ...createResearchNote('参考笔记乙'), id: 'tabs-second', blocks: [
       { id: 'tabs-formula', type: 'formula', tex: '', caption: '矩阵示例公式', parts: [{ type: 'symbol', entryId: 'example-matrix', bindings: {} }] },
+      { id: 'tabs-note-text', type: 'paragraph', text: '右侧可编辑正文。' },
     ] },
   ];
   if (includeFoundation) {
@@ -111,6 +112,25 @@ test('switches and closes primary notes and formula destinations from the right 
   await expect(workspace.locator('[data-block-id="tabs-formula"]')).toHaveCount(1);
   await expect(workspace.locator('.is-formula-target')).toHaveCount(0);
   await expect(tabs.getByRole('button', { name: '线性映射矩阵', exact: true })).toBeVisible();
+});
+
+test('edits a note opened from a reference link in the right reading pane', async ({ page }) => {
+  const workspace = await setup(page);
+  await workspace.getByRole('link', { name: '参考笔记乙', exact: true }).click();
+  const pane = workspace.locator('.research-reading-pane[data-reading-note-id="tabs-second"]');
+  await expect(pane).toBeVisible();
+  await pane.getByRole('button', { name: '切换为编辑模式', exact: true }).click();
+  await pane.getByRole('textbox', { name: '笔记标题', exact: true }).fill('右侧编辑的标题');
+  const formula = pane.locator('[data-block-id="tabs-formula"]');
+  await expect(formula.getByRole('button', { name: '编辑公式', exact: true })).toBeVisible();
+  const textBlock = pane.locator('[data-block-id="tabs-note-text"]');
+  await textBlock.getByRole('textbox', { name: '分屏笔记正文', exact: true }).click();
+  const editor = textBlock.locator('[contenteditable="true"]');
+  await editor.fill('右侧笔记已修改。');
+  await editor.press('Escape');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mewiki:research-notebook')!).notes.find((note: { id: string }) => note.id === 'tabs-second').blocks.find((block: { id: string }) => block.id === 'tabs-note-text').text)).toBe('右侧笔记已修改。');
+  await expect(pane.getByRole('textbox', { name: '笔记标题', exact: true })).toHaveValue('右侧编辑的标题');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mewiki:research-notebook')!).notes.find((note: { id: string }) => note.id === 'tabs-second').title)).toBe('右侧编辑的标题');
 });
 
 test('closes the last tab and allows the same note to be opened again', async ({ page }) => {

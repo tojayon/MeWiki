@@ -3,6 +3,7 @@ import type { ResearchNotebookBlock } from '../domain/researchNotebook.ts';
 import { formulaOperators } from '../domain/researchDictionary.ts';
 import { flowGroupRegionMinHeight, flowStepExpansionLimit, flowLabelWidth, flowLimits, flowPorts, flowPortMin, flowPortMax, flowSplitMin, flowSplitMax, flowStepMinShare, flowWireAlignmentSides, flowWireAxes, flowWireOffsetLimit, flowWireSegmentLimit } from '../domain/researchFlow.ts';
 import { researchMarkdownKinds } from '../domain/researchMarkdown.ts';
+import { calloutSubtitleMaxLength } from '../domain/researchCallout.ts';
 
 export const aiString = { type: 'string', maxLength: 40000 };
 const short = { type: 'string', maxLength: 1000 };
@@ -18,6 +19,10 @@ const reference = aiObject({ noteId: short, blockId: short }, ['noteId']);
 const position = aiObject({ x: number, y: number }, ['x', 'y']);
 const layout = aiObject({ positions: { type: 'object', additionalProperties: position }, viewport: aiObject({ x: number, y: number, zoom: number }, ['x', 'y', 'zoom']) }, ['positions']);
 const annotation = aiObject({ ref: reference, role: enumeration(['foundation', 'assumption', 'model', 'unclassified']) }, ['ref', 'role']);
+const mapCard = { anyOf: [
+  aiObject({ id: short, type: { const: 'note' }, noteId: short }, ['id', 'type', 'noteId']),
+  aiObject({ id: short, type: { const: 'line' }, noteId: short, blockId: short }, ['id', 'type', 'noteId', 'blockId']),
+] };
 const formulaSource = aiObject({ noteId: short, formulaId: short, outputId: short }, ['noteId', 'formulaId', 'outputId']);
 const formulaPart = { anyOf: [
   aiObject({ type: { const: 'symbol' }, entryId: short, bindings, source: formulaSource }, ['type', 'entryId', 'bindings']),
@@ -61,9 +66,10 @@ export const aiBlockFields = {
     showExplanation: { ...boolean, description: '设为 true 时，非空的 conditions 会以笔记正文样式显示在公式下方。' },
     parts: array(formulaPart), outputs: array(aiObject({ id: short, entryId: short, bindings }, ['entryId', 'bindings'])), layout: enumeration(['centered', 'aligned']), section,
   },
-  callout: { title: short, text: aiString, appearance: aiObject({
-    ...colors(['labelBackground', 'labelColor', 'borderColor']), borderStyle: frameAppearance.borderStyle, borderWidth: frameAppearance.borderWidth,
-  }), section },
+  callout: { title: short, text: aiString, subtitle: {
+    description: '完整的副标题标签。设置时提供文字、背景色和文字色，省略颜色采用默认配色。设为 null 清除。',
+    anyOf: [aiObject({ text: { ...short, maxLength: calloutSubtitleMaxLength }, ...colors(['backgroundColor', 'color']) }, ['text']), { type: 'null' }],
+  }, appearance: calloutAppearance, section },
   examples: { title: short, labelPosition: enumeration(['left', 'center', 'right']), appearance: aiObject(colors(['borderColor', 'backgroundColor', 'headerBackground', 'labelBackground', 'labelColor', 'accentColor'])), section },
   media: { kind: enumeration(['image', 'audio', 'video', 'pdf', 'file']), source, caption: aiString, alt: short, display: aiObject({ align: enumeration(['left', 'center', 'right']), widthPercent: { type: 'number', minimum: 25, maximum: 100 } }), poster: source, playback: aiObject({ rate: { type: 'number', minimum: 0.25, maximum: 4 }, loop: boolean }), document: aiObject({ page: { type: 'integer', minimum: 1 } }), section },
   bookmark: { title: short, description: aiString, siteName: short, url: short, section },
@@ -116,14 +122,17 @@ export const aiTermFields = {
   aliasEntries: array(aiObject({ id: short, name: short }, ['name'])), atoms: array(aiObject({ id: short, text: short, meaning: aiString }, ['text', 'meaning'])),
   tags: strings, scope: aiString, status: enumeration(['active', 'deprecated']),
 };
-export const aiMapFields = { title: short, noteIds: strings, annotations: array(annotation), view: aiObject({ expandedNoteIds: strings, showAllBlocks: boolean, selectedNodeId: short, layout }) };
+export const aiMapFields = { title: short, noteIds: strings, annotations: array(annotation), cards: array(mapCard), view: aiObject({ expandedNoteIds: strings, showAllBlocks: boolean, selectedNodeId: short, layout }) };
 export const aiRelationFields = { source: reference, target: reference, kind: enumeration(['derivation', 'assumption', 'adaptation']), description: aiString };
 export const aiNativeActions = ['note-update', 'note-delete', 'block-insert', 'block-update', 'block-delete', 'block-move', 'flow-step-update', 'tab-insert', 'tab-update', 'tab-delete', 'tab-move', 'symbol-save', 'symbol-delete', 'term-save', 'term-delete', 'map-create', 'map-update', 'map-delete', 'relation-save', 'relation-delete'] as const;
 export type AiNativeAction = typeof aiNativeActions[number];
 export const aiNativeEditSchema = aiObject({
   action: enumeration(aiNativeActions), noteId: short, blockId: short, blockType: enumeration(Object.keys(aiBlockFields)), tabId: short, stepId: short,
   entryId: short, mapId: short, relationId: short, title: short, beforeBlockId: short, beforeTabId: short,
-  container: aiObject({ exampleBlockId: short, tabId: short }, ['exampleBlockId', 'tabId']),
+  container: { anyOf: [
+    aiObject({ exampleBlockId: short, tabId: short }, ['exampleBlockId', 'tabId']),
+    aiObject({ calloutBlockId: short }, ['calloutBlockId']),
+  ] },
   fields: { type: 'object', maxProperties: 30 },
 }, ['action']);
 const validators = new Map<string, ReturnType<typeof compileAiFieldValidator>>();

@@ -4,6 +4,7 @@ import { deleteResearchNote, normalizeResearchNotebook, updateResearchNote } fro
 import {
   activeTheoryMapDocument,
   addTheoryMapDocument,
+  addTheoryMapCard,
   buildResearchTheoryGraph,
   copyTheoryMapDocument,
   deleteTheoryMapDocument,
@@ -12,6 +13,7 @@ import {
   patchTheoryMapView,
   saveNoteViewAsMap,
   saveTheoryRelation,
+  removeTheoryMapCard,
   theoryReferenceKey,
   updateTheoryMapDocument,
 } from "./researchTheoryMap.ts";
@@ -63,6 +65,40 @@ describe("independent theory map documents", () => {
     const state = ensureTheoryMaps(createResearchNotebook());
     const doc = activeTheoryMapDocument(state);
     expect(updateTheoryMapDocument(state, structuredClone(doc))).toBe(state);
+  });
+  it("stores whole-note and single-block cards on the active map and restores them", () => {
+    let state = addTheoryMapDocument(
+      ensureTheoryMaps(createResearchNotebook()),
+      "白板",
+      ["fixture-summary"],
+    );
+    state = addTheoryMapCard(state, {
+      id: "whole-note-card",
+      type: "note",
+      noteId: "fixture-summary",
+    });
+    state = addTheoryMapCard(state, {
+      id: "single-line-card",
+      type: "line",
+      noteId: "fixture-summary",
+      blockId: "fixture-summary:text",
+    });
+
+    const restored = normalizeResearchNotebook(state);
+    expect(activeTheoryMapDocument(restored).cards).toEqual([
+      { id: "whole-note-card", type: "note", noteId: "fixture-summary" },
+      {
+        id: "single-line-card",
+        type: "line",
+        noteId: "fixture-summary",
+        blockId: "fixture-summary:text",
+      },
+    ]);
+
+    const removed = removeTheoryMapCard(restored, "single-line-card");
+    expect(activeTheoryMapDocument(removed).cards).toEqual([
+      { id: "whole-note-card", type: "note", noteId: "fixture-summary" },
+    ]);
   });
   it("stores only explicit map role overrides instead of freezing every inherited note role", () => {
     let state = addTheoryMapDocument(

@@ -42,7 +42,6 @@ export default function ResearchReadOnlyContent({ block, note, state, onOpenNote
   if (block.type === 'paragraph' || block.type === 'markdown' || block.type === 'heading') return <ResearchTextBlock readOnly label={t("引用内容正文")} value={block.type === 'heading' ? `${'#'.repeat(block.level)} ${block.text}` : block.text} kind={block.type === 'markdown' ? block.kind : block.type} headings={headings} onChange={() => {}} />;
   if (block.type === 'list') return <ul className="research-note-read-list">{block.items.map((item, index) => <li key={index}><ResearchMathText text={item} /></li>)}</ul>;
   if (block.type === 'formula') return <ResearchFormulaComposer block={block} state={state} owner={{ noteId: note.id, formulaId: block.id }} readOnly onPatch={() => {}} onOpenFormula={address => onOpenNote(address.noteId, address.formulaId)} />;
-  if (block.type === 'callout') return <ResearchCallout block={block} readOnly onPatch={() => {}} />;
   if (block.type === 'media') return <ResearchMediaBlock block={block} readOnly onPatch={() => {}} />;
   if (block.type === 'bookmark') return <ResearchBookmarkBlock block={block} readOnly onPatch={() => {}} />;
   if (isResearchRichBlock(block)) return <ResearchRichBlock block={block} readOnly staticView={staticView} onPatch={() => {}} />;
@@ -51,6 +50,7 @@ export default function ResearchReadOnlyContent({ block, note, state, onOpenNote
   const renderChildren = renderBlocks ?? (blocks => <div className="research-reference-blocks">{blocks.map(child => <div className="research-reference-item" key={child.id} data-referenced-block-id={child.id}>
     <ResearchReadOnlyContent block={child} note={note} state={state} onOpenNote={onOpenNote} headings={buildResearchOutline(note.blocks).filter(heading => heading.blockId === child.id)} selectedTabs={selectedTabs} onSelectTab={onSelectTab} path={path} staticView={staticView} allTabs={allTabs} />
   </div>)}</div>);
+  if (block.type === 'callout') return <ResearchCallout block={block} readOnly onPatch={() => {}} renderBlocks={blocks => blocks.length ? renderChildren(blocks) : null} />;
   if (staticView && allTabs) return <>{block.tabs.map(tab => <ResearchExamples key={tab.id} block={block} readOnly staticView selectedTabId={tab.id} renderBlocks={renderChildren} />)}</>;
   return <ResearchExamples block={block} readOnly staticView={staticView} onPatch={() => {}} selectedTabId={selectedTabs?.[block.id] ?? tabs[block.id]} onSelect={tabId => {
     setTabs(current => ({ ...current, [block.id]: tabId })); onSelectTab?.(block.id, tabId);

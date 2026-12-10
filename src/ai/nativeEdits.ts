@@ -1,5 +1,5 @@
 import { createResearchContentBlock, deleteResearchNote, insertResearchBlock, normalizeResearchBlock, removeResearchBlock, updateResearchNote, type ResearchNote, type ResearchNotebookBlock, type ResearchNotebookState } from '../domain/researchNotebook.ts';
-import { findResearchBlock, flattenResearchBlocks, getResearchBlockContainer, updateResearchBlockTree, type ResearchExampleContainer } from '../domain/researchBlockTree.ts';
+import { findResearchBlock, flattenResearchBlocks, getResearchBlockContainer, updateResearchBlockTree, type ResearchBlockContainer } from '../domain/researchBlockTree.ts';
 import { moveResearchBlock } from '../domain/researchBlockMovement.ts';
 import { addSymbolEntry, createSymbolEntry, deleteSymbolEntry, symbolEntryError, updateSymbolEntry, type ResearchSymbolEntry } from '../domain/researchDictionary.ts';
 import { addTermEntry, createTermEntry, deleteTermEntry, dictionaryReferenceId, dictionaryReferenceKind, researchTermAliases, termEntryError, termReferenceSelection, updateTermEntry, type ResearchTermEntry } from '../domain/researchTerms.ts';
@@ -23,7 +23,7 @@ export type AiNativeEntity = ResearchNote | ResearchSymbolEntry | ResearchTermEn
 export interface AiNativeEdit {
   action: AiNativeAction; noteId?: string; blockId?: string; blockType?: ResearchNotebookBlock['type']; tabId?: string; stepId?: string;
   entryId?: string; mapId?: string; relationId?: string; title?: string; beforeBlockId?: string; beforeTabId?: string;
-  container?: ResearchExampleContainer; fields: Record<string, unknown>; generatedId: string; generatedAt?: string; block?: ResearchNotebookBlock;
+  container?: ResearchBlockContainer; fields: Record<string, unknown>; generatedId: string; generatedAt?: string; block?: ResearchNotebookBlock;
 }
 export type AiNativeEffect = { collection: 'notes' | 'symbols' | 'terms'; id: string; before: AiNativeEntity | null; after: AiNativeEntity | null; index: number }
   | { collection: 'theoryMaps' | 'theoryMap'; before: ResearchNotebookState['theoryMaps'] | ResearchNotebookState['theoryMap'] | null; after: ResearchNotebookState['theoryMaps'] | ResearchNotebookState['theoryMap'] | null };
@@ -223,8 +223,9 @@ export function runNativeEdit(state: ResearchNotebookState, edit: AiNativeEdit):
     }
     case 'block-insert': {
       const note = noteFor(state, edit);
-      if (!edit.block || !getResearchBlockContainer(note.blocks, edit.container)) fail('目标标签页或插入内容无效。');
+      if (!edit.block || !getResearchBlockContainer(note.blocks, edit.container)) fail('目标内容容器或插入内容无效。');
       if (edit.block.id !== edit.generatedId || edit.block.type !== edit.blockType || ['external', 'evidence'].includes(edit.block.type)) fail('AI 插入内容标识无效。');
+      if (edit.block.type === 'callout' && edit.block.blocks?.length) fail('提示块子内容需要单独插入。');
       const next = insertResearchBlock(state, note.id, checkedBlock(state, edit.block, note.id), edit.beforeBlockId, edit.container);
       if (next === state) fail('插入位置无效或内容 ID 已存在。');
       return next;
@@ -236,7 +237,10 @@ export function runNativeEdit(state: ResearchNotebookState, edit: AiNativeEdit):
         ...(block.type === 'formula' && typeof fields.tex === 'string' && fields.parts === undefined ? { parts: undefined } : {}),
         ...('appearance' in fields && 'appearance' in block ? { appearance: { ...(block.appearance ?? {}), ...fields.appearance as object } } : {}),
       } as ResearchNotebookBlock, note.id);
-      return updateResearchNote(state, note.id, { blocks: updateResearchBlockTree(note.blocks, block.id, () => candidate) });
+      const updated = block.type === 'callout' && candidate.type === 'callout' && block.blocks
+        ? { ...candidate, blocks: block.blocks }
+        : candidate;
+      return updateResearchNote(state, note.id, { blocks: updateResearchBlockTree(note.blocks, block.id, () => updated) });
     }
     case 'flow-step-update': {
       const note = noteFor(state, edit), block = blockFor(state, edit);

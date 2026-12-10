@@ -59,6 +59,26 @@ describe("formula caret editing", () => {
     expect(() => render(incompatible.tex)).not.toThrow();
   });
 
+  it("lines up outer relations without turning them into saved formula parts", () => {
+    const newline = { type: "lineBreak" } as const;
+    const point = { type: "alignmentPoint" } as const;
+    const parts: FormulaPart[] = [
+      op("fractionStart"), op("one"), op("equals"), op("two"), op("fractionDivide"), op("one"), op("groupClose"), op("lessThan"), op("two"), newline,
+      op("one"), op("equals"), point, op("two"), newline,
+      newline, op("one"), op("equals"), op("two"),
+    ];
+    const model = buildFormulaEditModel(parts, state.symbols);
+    expect(model.cells.map(({ row, start, end }) => [row, start, end])).toEqual([
+      [0, 0, 7], [0, 7, 9], [1, 10, 12], [1, 13, 14], [2, 15, 15], [3, 16, 17], [3, 17, 19],
+    ]);
+    const saved = formulaPartsToTex(parts, state.symbols).tex;
+    const shown = formulaPartsToTex(parts, state.symbols, "aligned", { alignUnmarkedRows: true }).tex;
+    expect(saved.match(/&/g)).toHaveLength(1);
+    expect(shown).toBe("\\begin{aligned}\\frac{1=2}{1}&<2\\\\1=&2\\\\\\\\1&=2\\end{aligned}");
+    expect(() => render(model.tex)).not.toThrow();
+    expect(() => render(shown)).not.toThrow();
+  });
+
   it("renders and exposes scripts at the start of a row or alignment cell", () => {
     for (const separator of ["lineBreak", "alignmentPoint"] as const) {
       for (const script of ["superscriptStart", "subscriptStart"] as const) {

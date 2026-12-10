@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { normalizeResearchNotebook, parseResearchMarkdown, removeResearchBlock, serializeResearchMarkdown, type ResearchNotebookState, type ResearchFormulaBlock } from "./researchNotebook.ts";
 import { deleteSymbolEntry, type FormulaPart } from "./researchDictionary.ts";
 import { formulaSourceError, formulaMetadataError, listFormulaConsumers, listFormulaOutputs, resolveFormulaSource, sourceIndexMapping } from "./researchFormulaLinks.ts";
+import { defaultCalloutAppearance } from "./researchCallout.ts";
 
 const symbol = (entryId: string, loop = "p"): Extract<FormulaPart, { type: "symbol" }> => ({ type: "symbol", entryId, bindings: { x1: `(${loop})` } });
 const source = { noteId: "model", formulaId: "gain", outputId: "gain-result" };
@@ -81,6 +82,19 @@ describe("formula result and derivation links", () => {
     expect(formulaMetadataError(state, { noteId: "model", formulaId: "gain" }, formula(state, 0).outputs!)).toBeNull();
     state.notes[1].blocks = [];
     expect(removeResearchBlock(state, "model", "gain").notes[0].blocks).toHaveLength(0);
+  });
+
+  it("protects the containing Callout when another note consumes its formula result", () => {
+    const state = fixture();
+    state.notes[0].blocks = [{ type: "callout", id: "theorem", title: "定理", text: "", appearance: defaultCalloutAppearance, blocks: state.notes[0].blocks }];
+    expect(resolveFormulaSource(state, source)?.formula.id).toBe("gain");
+    expect(removeResearchBlock(state, "model", "gain")).toBe(state);
+    expect(removeResearchBlock(state, "model", "theorem")).toBe(state);
+
+    const note = { ...state.notes[0], createdAt: "2026-12-08T00:00:00.000Z", updatedAt: "2026-12-08T00:00:00.000Z" };
+    const exported = serializeResearchMarkdown(note, state.symbols, state.notes);
+    const restored = parseResearchMarkdown(exported).blocks[0];
+    expect(restored).toMatchObject({ type: "callout", blocks: [{ id: "gain", outputs: [{ id: "gain-result" }] }] });
   });
 
   it("validates results against the dictionary and protects symbols declared only as outputs", () => {
