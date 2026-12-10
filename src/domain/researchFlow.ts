@@ -353,6 +353,19 @@ function normalizeFlowLabelOffset(value: unknown): FlowLabelOffset {
   return { x, y };
 }
 
+export function normalizeFlowEdgePresentation(value: unknown): Omit<ResearchFlowEdge, "id" | "source" | "sourcePort" | "target" | "targetPort"> {
+  const { label, labelWidth, routeShift, routeShifts, labelOffset } = record(value);
+  if (!bounded(label, flowLimits.label)) throw new Error("流程连线或连接点无效。");
+  if (labelWidth !== undefined && (typeof labelWidth !== "number" || !Number.isInteger(labelWidth) ||
+      labelWidth < flowLabelWidth.min || labelWidth > flowLabelWidth.max))
+    throw new Error("流程连线标签宽度无效。");
+  return { label,
+    ...(labelWidth === undefined ? {} : { labelWidth }),
+    ...(routeShift === undefined ? {} : { routeShift: normalizeFlowRouteShift(routeShift) }),
+    ...(routeShifts === undefined ? {} : { routeShifts: normalizeFlowRouteShifts(routeShifts) }),
+    ...(labelOffset === undefined ? {} : { labelOffset: normalizeFlowLabelOffset(labelOffset) }) };
+}
+
 export function normalizeResearchFlow(value: unknown): ResearchFlowBlock {
   const { id, type, title, steps, edges, layout, groupHeight, autoLayout, layoutLocked, appearance } = record(value);
   if (type !== "flow" || typeof id !== "string" || !id.trim() || !bounded(title, flowLimits.title) ||
@@ -379,20 +392,13 @@ export function normalizeResearchFlow(value: unknown): ResearchFlowBlock {
 
   const edgeIds = new Set<string>();
   const normalizedEdges = edges.map(item => {
-    const { id, source, target, sourcePort, targetPort, label, labelWidth, routeShift, routeShifts, labelOffset } = record(item);
+    const { id, source, target, sourcePort, targetPort } = record(item);
     if (!identifier(id) || edgeIds.has(id) || !identifier(source) || !identifier(target) ||
         source === target || !stepIds.has(source) || !stepIds.has(target) ||
-        !port(sourcePort) || !port(targetPort) || !bounded(label, flowLimits.label))
+        !port(sourcePort) || !port(targetPort))
       throw new Error("流程连线或连接点无效。");
-    if (labelWidth !== undefined && (typeof labelWidth !== "number" || !Number.isInteger(labelWidth) ||
-        labelWidth < flowLabelWidth.min || labelWidth > flowLabelWidth.max))
-      throw new Error("流程连线标签宽度无效。");
     edgeIds.add(id);
-    return { id, source, sourcePort, target, targetPort, label,
-      ...(labelWidth === undefined ? {} : { labelWidth }),
-      ...(routeShift === undefined ? {} : { routeShift: normalizeFlowRouteShift(routeShift) }),
-      ...(routeShifts === undefined ? {} : { routeShifts: normalizeFlowRouteShifts(routeShifts) }),
-      ...(labelOffset === undefined ? {} : { labelOffset: normalizeFlowLabelOffset(labelOffset) }) };
+    return { id, source, sourcePort, target, targetPort, ...normalizeFlowEdgePresentation(item) };
   });
   return { id, type, title, steps: normalizedSteps, edges: normalizedEdges,
     ...(groupHeight === undefined ? {} : { groupHeight }),

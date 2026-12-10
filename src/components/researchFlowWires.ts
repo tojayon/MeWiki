@@ -187,7 +187,9 @@ function moveSegment(base: FlowWireBase, points: FlowPoint[], shift: FlowRouteSh
   const length = end[along] - start[along];
   const requested = alignTo ? alignmentPosition(points, segment, axis, alignTo) : start[across] + shift.offset;
   if (!length || requested === undefined) return;
-  const position = across === "x" ? nearest(requested, 4, width - 4) : nearest(requested, ...verticalBounds);
+  const position = across === "x"
+    ? (Number.isFinite(width) ? nearest(requested, 4, width - 4) : requested)
+    : nearest(requested, ...verticalBounds);
   if (position === start[across] || (alignTo && position !== requested)) return;
   const stub = Math.sign(length) * Math.min(16, Math.abs(length) / 3);
   // Keep port stubs and existing collinear reversals orthogonal when a segment moves sideways.

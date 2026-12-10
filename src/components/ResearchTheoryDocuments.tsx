@@ -20,6 +20,7 @@ import {
   Upload,
 } from "lucide-react";
 import type { ResearchNotebookState } from "../domain/researchNotebook.ts";
+import type { TheoryCardAppearance } from "../domain/theoryMapCardAppearance.ts";
 import {
   activeTheoryMapDocument,
   addTheoryMapDocument,
@@ -143,6 +144,7 @@ export default function ResearchTheoryDocuments({
   useLocale();
   const files = useTheoryMapFiles(state, onChange);
   const [mapTools, setMapTools] = useState<HTMLDivElement | null>(null);
+  const [copiedCardStyle, setCopiedCardStyle] = useState<TheoryCardAppearance>();
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<TheoryMapDocument | "new" | null>(null);
   const [pendingDelete, setPendingDelete] = useState<TheoryMapDocument | null>(
@@ -383,6 +385,8 @@ export default function ResearchTheoryDocuments({
           {windowActions}
         </div>
         <ResearchTheoryMap
+          copiedCardStyle={copiedCardStyle}
+          onCopyCardStyle={setCopiedCardStyle}
           state={state}
           onChange={onChange}
           readOnly={readOnly}

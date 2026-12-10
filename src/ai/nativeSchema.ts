@@ -4,6 +4,8 @@ import { formulaOperators } from '../domain/researchDictionary.ts';
 import { flowGroupRegionMinHeight, flowStepExpansionLimit, flowLabelWidth, flowLimits, flowPorts, flowPortMin, flowPortMax, flowSplitMin, flowSplitMax, flowStepMinShare, flowWireAlignmentSides, flowWireAxes, flowWireOffsetLimit, flowWireSegmentLimit } from '../domain/researchFlow.ts';
 import { researchMarkdownKinds } from '../domain/researchMarkdown.ts';
 import { calloutSubtitleMaxLength } from '../domain/researchCallout.ts';
+import { theoryMapCardPresentationFields } from '../domain/theoryMapCardAppearance.ts';
+import { theoryMapCardEdgesSchema } from '../domain/theoryMapCardEdges.ts';
 
 export const aiString = { type: 'string', maxLength: 40000 };
 const short = { type: 'string', maxLength: 1000 };
@@ -20,8 +22,10 @@ const position = aiObject({ x: number, y: number }, ['x', 'y']);
 const layout = aiObject({ positions: { type: 'object', additionalProperties: position }, viewport: aiObject({ x: number, y: number, zoom: number }, ['x', 'y', 'zoom']) }, ['positions']);
 const annotation = aiObject({ ref: reference, role: enumeration(['foundation', 'assumption', 'model', 'unclassified']) }, ['ref', 'role']);
 const mapCard = { anyOf: [
-  aiObject({ id: short, type: { const: 'note' }, noteId: short }, ['id', 'type', 'noteId']),
-  aiObject({ id: short, type: { const: 'line' }, noteId: short, blockId: short }, ['id', 'type', 'noteId', 'blockId']),
+  aiObject({ id: short, type: { const: 'note' }, noteId: short, ...theoryMapCardPresentationFields }, ['id', 'type', 'noteId']),
+  aiObject({ id: short, type: { const: 'line' }, noteId: short, blockId: short, blockIds: { ...array(short, 200), minItems: 1 }, ...theoryMapCardPresentationFields }, ['id', 'type', 'noteId', 'blockId']),
+  aiObject({ id: short, type: { const: 'symbol' }, symbolId: short, ...theoryMapCardPresentationFields }, ['id', 'type', 'symbolId']),
+  aiObject({ id: short, type: { const: 'term' }, termId: short, ...theoryMapCardPresentationFields }, ['id', 'type', 'termId']),
 ] };
 const formulaSource = aiObject({ noteId: short, formulaId: short, outputId: short }, ['noteId', 'formulaId', 'outputId']);
 const formulaPart = { anyOf: [
@@ -122,7 +126,7 @@ export const aiTermFields = {
   aliasEntries: array(aiObject({ id: short, name: short }, ['name'])), atoms: array(aiObject({ id: short, text: short, meaning: aiString }, ['text', 'meaning'])),
   tags: strings, scope: aiString, status: enumeration(['active', 'deprecated']),
 };
-export const aiMapFields = { title: short, noteIds: strings, annotations: array(annotation), cards: array(mapCard), view: aiObject({ expandedNoteIds: strings, showAllBlocks: boolean, selectedNodeId: short, layout }) };
+export const aiMapFields = { title: short, noteIds: strings, annotations: array(annotation), cards: array(mapCard), cardEdges: theoryMapCardEdgesSchema, view: aiObject({ expandedNoteIds: strings, showAllBlocks: boolean, selectedNodeId: short, layout }) };
 export const aiRelationFields = { source: reference, target: reference, kind: enumeration(['derivation', 'assumption', 'adaptation']), description: aiString };
 export const aiNativeActions = ['note-update', 'note-delete', 'block-insert', 'block-update', 'block-delete', 'block-move', 'flow-step-update', 'tab-insert', 'tab-update', 'tab-delete', 'tab-move', 'symbol-save', 'symbol-delete', 'term-save', 'term-delete', 'map-create', 'map-update', 'map-delete', 'relation-save', 'relation-delete'] as const;
 export type AiNativeAction = typeof aiNativeActions[number];

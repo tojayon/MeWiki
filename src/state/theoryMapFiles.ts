@@ -1,4 +1,6 @@
 import Ajv from "ajv";
+import { theoryMapCardPresentationFields } from "../domain/theoryMapCardAppearance.ts";
+import { theoryMapCardEdgesSchema } from "../domain/theoryMapCardEdges.ts";
 import type { ResearchNotebookState } from "../domain/researchNotebook.ts";
 import {
   ensureTheoryMaps,
@@ -64,6 +66,7 @@ const schema = {
                 properties: {
                   id: { type: "string", minLength: 1 },
                   type: { const: "note" },
+                  ...theoryMapCardPresentationFields,
                   noteId: { type: "string", minLength: 1 },
                 },
               },
@@ -74,13 +77,43 @@ const schema = {
                 properties: {
                   id: { type: "string", minLength: 1 },
                   type: { const: "line" },
+                  ...theoryMapCardPresentationFields,
                   noteId: { type: "string", minLength: 1 },
                   blockId: { type: "string", minLength: 1 },
+                  blockIds: {
+                    type: "array",
+                    minItems: 1,
+                    uniqueItems: true,
+                    items: { type: "string", minLength: 1 },
+                  },
+                },
+              },
+              {
+                type: "object",
+                required: ["id", "type", "symbolId"],
+                additionalProperties: false,
+                properties: {
+                  id: { type: "string", minLength: 1 },
+                  type: { const: "symbol" },
+                  ...theoryMapCardPresentationFields,
+                  symbolId: { type: "string", minLength: 1 },
+                },
+              },
+              {
+                type: "object",
+                required: ["id", "type", "termId"],
+                additionalProperties: false,
+                properties: {
+                  id: { type: "string", minLength: 1 },
+                  type: { const: "term" },
+                  ...theoryMapCardPresentationFields,
+                  termId: { type: "string", minLength: 1 },
                 },
               },
             ],
           },
         },
+        cardEdges: theoryMapCardEdgesSchema,
         annotations: {
           type: "array",
           items: {

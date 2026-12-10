@@ -12,6 +12,9 @@ import {
 import { findResearchBlock, flattenResearchBlocks } from "./researchBlockTree.ts";
 import { researchTabsTitle } from "./researchExamples.ts";
 import { noteEmbedBlockLabel } from './researchNoteEmbed.ts';
+import { normalizeTheoryCardAppearance, normalizeTheoryCardSize, type TheoryCardAppearance, type TheoryCardSize } from './theoryMapCardAppearance.ts';
+import type { ResearchFlowEdge } from './researchFlow.ts';
+import { anyMatchingCardEdge, normalizeTheoryMapCardEdges, theoryMapCardEdgeLimit } from './theoryMapCardEdges.ts';
 
 export interface TheoryReference {
   noteId: string;
@@ -45,9 +48,15 @@ export interface TheoryDocumentView {
   selectedNodeId?: string;
   layout: TheoryLayout;
 }
-export type TheoryMapCard =
+export type TheoryMapCard = (
   | { id: string; type: "note"; noteId: string }
-  | { id: string; type: "line"; noteId: string; blockId: string };
+  | { id: string; type: "line"; noteId: string; blockId: string; blockIds?: string[] }
+  | { id: string; type: "symbol"; symbolId: string }
+  | { id: string; type: "term"; termId: string }
+) & { size?: TheoryCardSize; appearance?: TheoryCardAppearance };
+export type TheoryMapContentCard = Extract<TheoryMapCard, { type: "line" }>;
+export const theoryMapCardBlockIds = (card: TheoryMapContentCard) =>
+  card.blockIds ?? [card.blockId];
 export interface TheoryMapDocument extends TheoryKnowledge {
   id: string;
   title: string;
@@ -56,6 +65,7 @@ export interface TheoryMapDocument extends TheoryKnowledge {
   updatedAt: string;
   noteIds: string[];
   cards?: TheoryMapCard[];
+  cardEdges?: ResearchFlowEdge[];
   view: TheoryDocumentView;
 }
 export interface TheoryMapWorkspace {
@@ -356,24 +366,50 @@ export function normalizeTheoryMapDocument(
       !card ||
       typeof card.id !== "string" ||
       !card.id ||
-      typeof card.noteId !== "string" ||
-      !card.noteId ||
       cards.some((existing) => existing.id === card.id)
     )
       continue;
-    if (card.type === "note")
-      cards.push({ id: card.id, type: "note", noteId: card.noteId });
+    const size = normalizeTheoryCardSize(card.size);
+    const appearance = normalizeTheoryCardAppearance(card.appearance);
+    const presentation = { ...(size ? { size } : {}), ...(appearance ? { appearance } : {}) };
+    if (
+      card.type === "note" &&
+      typeof card.noteId === "string" &&
+      card.noteId
+    )
+      cards.push({ id: card.id, type: "note", noteId: card.noteId, ...presentation });
     else if (
       card.type === "line" &&
-      typeof card.blockId === "string" &&
-      card.blockId
-    )
+      typeof card.noteId === "string" &&
+      card.noteId
+    ) {
+      const blockIds = uniqueStrings(card.blockIds);
+      const blockId =
+        typeof card.blockId === "string" && card.blockId
+          ? card.blockId
+          : blockIds[0];
+      if (!blockId) continue;
+      const selectedIds = uniqueStrings([blockId, ...blockIds]);
       cards.push({
         id: card.id,
         type: "line",
         noteId: card.noteId,
-        blockId: card.blockId,
+        blockId,
+        ...(selectedIds.length > 1 ? { blockIds: selectedIds } : {}),
+        ...presentation,
       });
+    } else if (
+      card.type === "symbol" &&
+      typeof card.symbolId === "string" &&
+      card.symbolId
+    )
+      cards.push({ id: card.id, type: "symbol", symbolId: card.symbolId, ...presentation });
+    else if (
+      card.type === "term" &&
+      typeof card.termId === "string" &&
+      card.termId
+    )
+      cards.push({ id: card.id, type: "term", termId: card.termId, ...presentation });
   }
   return {
     id: item.id,
@@ -389,6 +425,9 @@ export function normalizeTheoryMapDocument(
         : new Date().toISOString(),
     noteIds: uniqueStrings(item.noteIds),
     ...(Array.isArray(item.cards) ? { cards } : {}),
+    ...(Array.isArray(item.cardEdges) ? {
+      cardEdges: normalizeTheoryMapCardEdges(item.cardEdges, new Set(cards.map(card => card.id))),
+    } : {}),
     ...normalizeTheoryKnowledge(item),
     view: {
       expandedNoteIds: normalized.expandedNoteIds,
@@ -723,6 +762,29 @@ export function addTheoryMapCard(
   });
 }
 
+export function updateTheoryMapCard(
+  state: ResearchNotebookState,
+  id: string,
+  patch: Pick<TheoryMapCard, "appearance" | "size">,
+  position?: { x: number; y: number },
+): ResearchNotebookState {
+  if (state.view !== "maps") return state;
+  const doc = activeTheoryMapDocument(state);
+  if (!doc.cards?.some(card => card.id === id)) return state;
+  const view = position ? {
+    ...doc.view,
+    layout: {
+      ...doc.view.layout,
+      positions: { ...doc.view.layout.positions, [`map-card:${id}`]: position },
+    },
+  } : doc.view;
+  return updateTheoryMapDocument(state, {
+    ...doc,
+    cards: doc.cards.map(card => card.id === id ? { ...card, ...patch } : card),
+    view,
+  });
+}
+
 export function removeTheoryMapCard(
   state: ResearchNotebookState,
   id: string,
@@ -732,7 +794,29 @@ export function removeTheoryMapCard(
   return updateTheoryMapDocument(state, {
     ...doc,
     cards: doc.cards.filter((card) => card.id !== id),
+    cardEdges: doc.cardEdges?.filter(edge => edge.source !== id && edge.target !== id),
   });
+}
+
+export function saveTheoryMapCardEdge(state: ResearchNotebookState, edge: ResearchFlowEdge): ResearchNotebookState {
+  if (state.view !== "maps") return state;
+  const doc = activeTheoryMapDocument(state);
+  const edges = doc.cardEdges ?? [];
+  const index = edges.findIndex(item => item.id === edge.id);
+  if (anyMatchingCardEdge(edges, edge) || (index < 0 && edges.length >= theoryMapCardEdgeLimit)) return state;
+  const [normalized] = normalizeTheoryMapCardEdges([edge], new Set(doc.cards?.map(card => card.id)));
+  if (!normalized) return state;
+  return updateTheoryMapDocument(state, {
+    ...doc,
+    cardEdges: index < 0 ? [...edges, normalized] : edges.map(item => item.id === edge.id ? normalized : item),
+  });
+}
+
+export function removeTheoryMapCardEdge(state: ResearchNotebookState, id: string): ResearchNotebookState {
+  if (state.view !== "maps") return state;
+  const doc = activeTheoryMapDocument(state);
+  if (!doc.cardEdges?.some(edge => edge.id === id)) return state;
+  return updateTheoryMapDocument(state, { ...doc, cardEdges: doc.cardEdges.filter(edge => edge.id !== id) });
 }
 
 export function patchTheoryMapView(

@@ -77,6 +77,68 @@
   min-width: 0;
   min-height: 0;
   background: var(--mewiki-ui-sidebar);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--mewiki-ui-muted) 18%, transparent) 0.7px,
+    transparent 0.8px
+  );
+  background-size: 18px 18px;
+}
+.theory-map-floating-toolbar {
+  position: absolute;
+  z-index: 8;
+  top: 12px;
+  left: 12px;
+}
+.theory-map-insert-trigger {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid var(--mewiki-ui-border);
+  border-radius: 4px;
+  background: var(--mewiki-ui-surface);
+  color: var(--mewiki-ui-ink);
+  box-shadow: 0 3px 12px rgb(25 42 62 / 12%);
+  cursor: pointer;
+}
+.theory-map-insert-trigger[aria-expanded="true"] {
+  color: var(--mewiki-ui-accent);
+}
+.theory-map-insert-panel {
+  position: absolute;
+  top: 42px;
+  left: 0;
+  display: grid;
+  width: max-content;
+  min-width: 208px;
+  gap: 2px;
+  padding: 5px;
+  border: 1px solid var(--mewiki-ui-border);
+  border-radius: 4px;
+  background: var(--mewiki-ui-surface);
+  box-shadow: 0 12px 28px rgb(25 42 62 / 16%);
+}
+.theory-map-insert-option {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 9px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--mewiki-ui-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
+  text-align: left;
+}
+.theory-map-insert-option:hover {
+  background: var(--mewiki-ui-surface-muted);
+}
+.theory-map-insert-option svg {
+  flex: none;
+  color: var(--mewiki-ui-muted);
 }
 .theory-map-canvas .react-flow {
   --xy-node-border-radius: 4px;
@@ -163,70 +225,90 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.theory-board-node { width: min(360px, 72vw); }
+.theory-board-node.is-note { width: min(420px, 72vw); }
+.theory-board-node.is-line { width: min(300px, 72vw); }
+.theory-board-node:is(.is-symbol, .is-term) { width: min(264px, 72vw); }
 .theory-board-card {
-  width: 360px;
-  max-width: min(440px, 72vw);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
   box-sizing: border-box;
   overflow: hidden;
-  border: 1px solid var(--mewiki-ui-field-border);
   border-radius: 4px;
-  background: var(--mewiki-ui-surface);
   color: var(--mewiki-ui-ink);
   box-shadow: 0 3px 12px rgb(25 42 62 / 9%);
 }
-.theory-board-card.is-note {
-  width: 420px;
-}
-.theory-board-card.is-line {
-  width: 300px;
-  border-left: 4px solid var(--mewiki-ui-warning);
-  background: var(--mewiki-ui-surface-muted);
-}
-.theory-board-card.is-selected {
-  border-color: var(--mewiki-ui-accent);
-}
 .theory-board-card.is-missing {
-  border-style: dashed;
-  border-color: var(--mewiki-ui-danger-solid);
+  outline: 1px dashed var(--mewiki-ui-danger-solid);
 }
-.theory-board-card-header {
-  display: flex;
-  min-height: 32px;
-  box-sizing: border-box;
-  align-items: center;
-  justify-content: space-between;
-  padding: 3px 6px 3px 12px;
-  border-bottom: 1px solid var(--mewiki-ui-border);
-  color: var(--mewiki-ui-secondary);
-  font-size: calc(var(--mewiki-interface-unit, 1px) * 10);
-  font-weight: 650;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+.theory-card-resize-edge::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
 }
-.theory-board-card-title,
-.theory-board-card-source {
+.react-flow__resize-control.theory-card-resize-handle {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.react-flow__handle.theory-card-port {
+  z-index: 3;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--mewiki-ui-accent);
+  background: var(--mewiki-ui-surface);
+}
+.react-flow__handle-top.theory-card-port { top: -11px; }
+.react-flow__handle-right.theory-card-port { right: -11px; }
+.react-flow__handle-bottom.theory-card-port { bottom: -11px; }
+.react-flow__handle-left.theory-card-port { left: -11px; }
+.react-flow__edge-card.selected .react-flow__edgeupdater {
+  fill: var(--mewiki-ui-surface);
+  stroke: var(--mewiki-ui-accent);
+  stroke-width: 1.5;
+}
+.react-flow__handle.theory-card-port[data-visible="false"] {
+  opacity: 0;
+  pointer-events: none;
+}
+.react-flow__handle.theory-card-port:is(.connectingfrom, .valid) {
+  background: var(--mewiki-ui-accent);
+}
+.theory-card-wire-hit {
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  touch-action: none;
+}
+.theory-card-wire-hit[data-axis="horizontal"] { cursor: ns-resize; }
+.theory-card-wire-hit[data-axis="vertical"] { cursor: ew-resize; }
+.theory-card-edge-label-host > .research-flow-edge-label {
+  transform: translate(-50%, -50%);
+  max-width: 600px;
+}
+.theory-card-edge-label-host > :is(button.research-flow-edge-label, .research-flow-link-editor) { pointer-events: auto; }
+.theory-board-card-actions {
   display: flex;
-  width: 100%;
   align-items: center;
-  gap: 6px;
-  border: 0;
-  background: transparent;
-  color: var(--mewiki-ui-ink);
-  cursor: pointer;
-  font: inherit;
-  text-align: left;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--mewiki-ui-border);
+  border-radius: 4px;
+  background: var(--mewiki-ui-surface);
+  box-shadow: 0 3px 12px var(--mewiki-ui-shadow);
+}
+.theory-board-card-actions > button:disabled {
+  color: var(--mewiki-ui-muted);
 }
 .theory-board-card-title {
-  justify-content: space-between;
+  flex: 0 0 auto;
   padding: 10px 12px 6px;
   font-weight: 650;
+  overflow-wrap: anywhere;
 }
-.theory-board-card-source {
-  justify-content: flex-end;
-  padding: 8px 12px 10px;
-  color: var(--mewiki-ui-secondary);
-  font-size: calc(var(--mewiki-interface-unit, 1px) * 10);
-}
+.theory-board-card.is-line .theory-board-line-content { padding-bottom: 12px; }
 .theory-board-card button:disabled {
   color: var(--mewiki-ui-danger-solid);
   cursor: default;
@@ -251,12 +333,96 @@
 .theory-board-line-content > :last-child {
   margin-bottom: 0;
 }
-.theory-map-card-form .research-selection-field {
-  display: block;
-  margin-top: 5px;
+.theory-board-line-item + .theory-board-line-item {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--mewiki-ui-border);
 }
-.theory-map-card-form .research-selection-trigger {
-  width: 100%;
+.theory-board-dictionary-content {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+  min-height: 0;
+  overflow: auto;
+}
+.theory-board-card.is-sized :is(.theory-board-card-body, .theory-board-line-content, .theory-board-dictionary-content) {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+.theory-board-dictionary-content .theory-board-card-title {
+  padding: 0;
+}
+.theory-board-dictionary-content small {
+  color: var(--mewiki-ui-secondary);
+}
+.device-record-modal.theory-card-style-dialog { width: min(520px, calc(100vw - 24px)); }
+.theory-card-style-form {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
+}
+.theory-card-style-form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.theory-card-style-form legend { padding: 0; margin-bottom: 6px; font-weight: 650; }
+.theory-card-presets button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 4px 4px 0;
+  padding: 4px 7px;
+  border: 1px solid var(--mewiki-ui-border);
+  border-radius: 4px;
+  background: var(--mewiki-ui-surface);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.theory-card-presets button:hover { background: var(--mewiki-ui-hover); }
+.theory-card-presets button > span { width: 17px; height: 13px; border-radius: 2px; box-sizing: border-box; }
+.theory-card-style-preview {
+  display: grid;
+  place-items: center;
+  min-height: 65px;
+  padding: 10px;
+  border-radius: 4px;
+  background: radial-gradient(var(--mewiki-ui-border) 0.7px, transparent 0.9px) 0 0 / 12px 12px var(--mewiki-ui-canvas);
+}
+.theory-card-style-preview > div { padding: 7px 20px; border-radius: 4px; }
+.theory-card-style-background, .theory-card-style-background > label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.theory-card-style-background > label:nth-child(2) { flex: 1; }
+.theory-card-style-background input[type="range"] { flex: 1; min-width: 0; accent-color: var(--mewiki-ui-accent); }
+.theory-card-style-background output { min-width: 4ch; text-align: right; }
+.theory-card-border-grid {
+  display: grid;
+  grid-template-columns: minmax(3.8em, auto) minmax(64px, 1fr) minmax(44px, .7fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+.theory-card-border-grid > span { color: var(--mewiki-ui-muted); }
+.theory-card-border-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
+.theory-card-style-form :is(input[type="color"], input[type="number"], select) {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 29px;
+  padding: 2px 4px;
+  border: 1px solid var(--mewiki-ui-field-border);
+  border-radius: 4px;
+  background: var(--mewiki-ui-surface);
+  color: inherit;
+  font: inherit;
+}
+.theory-card-style-form input[type="color"] { width: 32px; }
+.theory-card-style-form .theory-document-confirm-actions { padding: 0; }
+@media (max-width: 440px) {
+  .theory-card-style-background { flex-wrap: wrap; }
 }
 .theory-node-formula {
   min-height: 42px;

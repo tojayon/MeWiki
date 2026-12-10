@@ -2,14 +2,15 @@ import { useLocale } from "../i18n/react.ts";
 import { useResolvedAppearance } from "../state/appearance.ts";
 import { t, localizeError } from "../i18n/locale.ts";
 import ExternalContentCard from '../integrations/ExternalContentCard.tsx';
-import ResearchSelectionField from './ResearchSelectionField.tsx';
-import { researchNoteChoice } from './researchChoices.ts';
-import { noteEmbedBlockLabel } from '../domain/researchNoteEmbed.ts';
+import ResearchSelectionField, { ResearchSelectionPopup } from './ResearchSelectionField.tsx';
+import { researchNoteChoice, researchSymbolChoice, researchTermChoice } from './researchChoices.ts';
+import { noteEmbedBlockLabel, resolveNoteEmbed } from '../domain/researchNoteEmbed.ts';
 import ResearchRichBlock from "./ResearchRichBlock.tsx";
 import { isResearchRichBlock } from "../domain/researchRichContent.ts";
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -17,17 +18,24 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useDeleteConfirmation } from "./useDeleteConfirmation.ts";
+import { ResearchNoteContentPicker } from "./ResearchNoteEmbedPicker.tsx";
 import {
   BaseEdge,
+  ConnectionLineType,
+  ConnectionMode,
   EdgeLabelRenderer,
   Handle,
   MarkerType,
+  NodeResizer,
+  NodeToolbar,
   Position,
   ReactFlow,
   ReactFlowProvider,
   useNodesInitialized,
   useNodesState,
   useReactFlow,
+  useStore,
+  type Connection,
   type Edge,
   type EdgeProps,
   type Node,
@@ -37,6 +45,9 @@ import {
 import dagre from "@dagrejs/dagre";
 import {
   ArrowUpRight,
+  BookOpen,
+  ClipboardPaste,
+  Copy,
   Check,
   ChevronDown,
   ChevronRight,
@@ -47,7 +58,10 @@ import {
   LayoutGrid,
   Link2,
   ListPlus,
+  Plus,
+  Sigma,
   ListTree,
+  Palette,
   Pencil,
   Scan,
   Trash2,
@@ -62,13 +76,13 @@ import UiInfo from './UiInfo.tsx';
 import ResearchExamples from "./ResearchExamples.tsx";
 import ResearchReadOnlyContent from "./ResearchReadOnlyContent.tsx";
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
+import { resolveSymbolEntry } from "../domain/researchDictionary.ts";
 import {
   FormulaReadSurface,
   FormulaSymbolPopover,
 } from "./ResearchFormulaRelations.tsx";
 import {
   renderedFormulaTex,
-  type ResearchNote,
   type ResearchNotebookState,
 } from "../domain/researchNotebook.ts";
 import { getNoteReviewStatus } from "../domain/researchNoteOrganization.ts";
@@ -82,10 +96,14 @@ import {
   saveNoteViewAsMap,
   removeTheoryRelation,
   removeTheoryMapCard,
+  removeTheoryMapCardEdge,
   researchTheoryCatalogue,
   resolveTheoryReference,
   saveTheoryRelation,
+  saveTheoryMapCardEdge,
   theoryLayoutKey,
+  theoryMapCardBlockIds,
+  updateTheoryMapCard,
   theoryReferenceKey,
   theoryRelationError,
   theoryRelationKinds,
@@ -97,7 +115,14 @@ import {
   type TheoryReference,
   type TheoryRelation,
 } from "../domain/researchTheoryMap.ts";
+import { defaultTheoryCardAppearance, theoryCardSizeLimits, type TheoryCardAppearance, type TheoryCardSize } from "../domain/theoryMapCardAppearance.ts";
+import TheoryMapCardStyle from "./TheoryMapCardStyle.tsx";
+import { theoryMapCardCss } from "./theoryMapCardCss.ts";
 import TheoryMapDialog from "./TheoryMapDialog.tsx";
+import TheoryMapCardEdge, { TheoryMapCardPorts, type CardFlowEdge } from "./TheoryMapCardEdge.tsx";
+import { flowPorts, type ResearchFlowEdge } from "../domain/researchFlow.ts";
+import { anyMatchingCardEdge } from "../domain/theoryMapCardEdges.ts";
+import { flowWires, type FlowRect } from "./researchFlowWires.ts";
 import "@xyflow/react/dist/style.css";
 import "./ResearchTheoryMap.css";
 
@@ -105,17 +130,20 @@ type FlowNode = Node<
   {
     content?: TheoryGraphNode;
     card?: TheoryMapCard;
-    note?: ResearchNote;
     state?: ResearchNotebookState;
     tex?: string;
     onSelect: () => void;
     onExpand: () => void;
     onRemove?: () => void;
+    onStyle?: () => void;
+    onCopyStyle?: () => void;
+    onPasteStyle?: () => void;
+    onResize?: (rect: TheoryCardSize & { x: number; y: number }) => void;
     onOpenContent?: (ref: TheoryReference) => void;
   },
   "theory"
 >;
-type FlowEdge = Edge<
+type TheoryFlowEdge = Edge<
   {
     content: TheoryGraphEdge;
     index: number;
@@ -125,105 +153,16 @@ type FlowEdge = Edge<
   },
   "theory"
 >;
-function AddMapCardDialog({
-  state,
-  type,
-  onAdd,
-  onClose,
-}: {
-  state: ResearchNotebookState;
-  type: "note" | "line";
-  onAdd: (card: TheoryMapCard) => void;
-  onClose: () => void;
-}) {
-  useLocale();
-  const [noteId, setNoteId] = useState(state.notes[0]?.id ?? "");
-  const [lineId, setLineId] = useState("");
-  const catalogue = researchTheoryCatalogue(state);
-  const lineChoices = catalogue.flatMap((node) => {
-    const note = state.notes.find((item) => item.id === node.ref.noteId);
-    return note && node.ref.blockId
-      ? [
-          researchNoteChoice(note, {
-            id: node.id,
-            label: `${note.title} · ${node.title}`,
-            detail: node.block?.type,
-          }),
-        ]
-      : [];
-  });
-  const title = type === "note" ? t("添加整篇笔记卡片") : t("添加笔记行卡片");
-  return (
-    <TheoryMapDialog title={title} onClose={onClose}>
-      <form
-        className="theory-document-form theory-map-card-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (type === "note" && noteId)
-            onAdd({ id: crypto.randomUUID(), type: "note", noteId });
-          if (type === "line" && lineId) {
-            const node = catalogue.find((item) => item.id === lineId);
-            if (node?.ref.blockId)
-              onAdd({
-                id: crypto.randomUUID(),
-                type: "line",
-                noteId: node.ref.noteId,
-                blockId: node.ref.blockId,
-              });
-          }
-        }}
-      >
-        {type === "note" ? (
-          <label>
-            {t("选择笔记")}
-            <select
-              aria-label={t("选择笔记")}
-              value={noteId}
-              onChange={(event) => setNoteId(event.target.value)}
-              required
-            >
-              {state.notes.map((note) => (
-                <option key={note.id} value={note.id}>
-                  {note.title}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : (
-          <label>
-            {t("选择笔记内容行")}
-            <ResearchSelectionField
-              label={t("选择笔记内容行")}
-              choices={lineChoices}
-              value={lineId}
-              onChange={setLineId}
-              emptyLabel={t("选择一个内容块")}
-              storageKey="mewiki:selection-folds:地图内容行"
-            />
-          </label>
-        )}
-        {state.notes.length === 0 && (
-          <p className="theory-map-empty">{t("当前没有可添加的笔记。")}</p>
-        )}
-        <div className="theory-document-form-actions">
-          <button
-            type="submit"
-            data-ui="icon-action"
-            aria-label={t("添加到画布")}
-            title={t("添加到画布")}
-            disabled={
-              state.notes.length === 0 ||
-              (type === "line" && (!lineId || lineChoices.length === 0))
-            }
-          >
-            <Check size={18} />
-          </button>
-        </div>
-      </form>
-    </TheoryMapDialog>
-  );
+type FlowEdge = TheoryFlowEdge | CardFlowEdge;
+const mapCardPrefix = "map-card:";
+const mapCardEdgePrefix = "card-edge:";
+function cardEndpoints(connection: Connection | FlowEdge) {
+  const source = connection.source.startsWith(mapCardPrefix) && connection.source.slice(mapCardPrefix.length);
+  const target = connection.target.startsWith(mapCardPrefix) && connection.target.slice(mapCardPrefix.length);
+  const sourcePort = flowPorts.find(port => port === connection.sourceHandle);
+  const targetPort = flowPorts.find(port => port === connection.targetHandle);
+  if (source && target && source !== target && sourcePort && targetPort) return { source, target, sourcePort, targetPort };
 }
-
 const colors = {
   derivation: "var(--mewiki-ui-accent)",
   assumption: "var(--mewiki-ui-warning)",
@@ -232,8 +171,18 @@ const colors = {
 const relationLabel = (kind: TheoryRelation["kind"]) =>
   t(theoryRelationKinds.find((item) => item.value === kind)!.label);
 
+const cardOptions = {
+  note: { label: "整篇笔记卡片", action: "添加整篇笔记卡片", icon: FileText },
+  line: { label: "笔记行卡片", action: "添加笔记行卡片", icon: ListPlus },
+  symbol: { label: "符号卡片", action: "添加符号卡片", icon: Sigma },
+  term: { label: "术语卡片", action: "添加术语卡片", icon: BookOpen },
+} as const;
+type CardType = TheoryMapCard["type"];
+const cardTypes = Object.keys(cardOptions) as CardType[];
+
 function TheoryNode({ data, selected }: NodeProps<FlowNode>) {
   useLocale();
+  const connecting = useStore(store => store.connection.inProgress || !!store.connectionClickStartHandle);
   const formulaRef = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState({ width: 284, truncated: false });
   useLayoutEffect(() => {
@@ -260,43 +209,69 @@ function TheoryNode({ data, selected }: NodeProps<FlowNode>) {
   if (data.card) {
     const card = data.card;
     const state = data.state;
-    const note = state?.notes.find((item) => item.id === card.noteId);
-    const content =
-      card.type === "line" && state
-        ? resolveTheoryReference(state, {
-            noteId: card.noteId,
-            blockId: card.blockId,
-          })
+    const note =
+      (card.type === "note" || card.type === "line")
+        ? state?.notes.find((item) => item.id === card.noteId)
         : undefined;
-    return (
+    const symbol =
+      card.type === "symbol"
+        ? state?.symbols.find((item) => item.id === card.symbolId)
+        : undefined;
+    const term =
+      card.type === "term"
+        ? state?.terms?.find((item) => item.id === card.termId)
+        : undefined;
+    const content = card.type === "line" && state
+      ? resolveNoteEmbed(state.notes, { sourceNoteId: card.noteId, blockIds: theoryMapCardBlockIds(card) }).items
+      : [];
+    const sourceName = note?.title ?? symbol?.name ?? term?.name;
+    const openSource = () => {
+      if (card.type === "note" || card.type === "line") {
+        data.onOpenContent?.({ noteId: card.noteId, blockId: content.find(item => item.block)?.id });
+      } else {
+        window.dispatchEvent(new CustomEvent("research-dictionary-open", {
+          detail: { kind: card.type, id: card.type === "symbol" ? card.symbolId : card.termId },
+        }));
+      }
+    };
+    const missing =
+      (card.type === "note" || card.type === "line")
+        ? !note || content.some((item) => !item.block)
+        : card.type === "symbol"
+          ? !symbol
+          : !term;
+    return <>
+      <TheoryMapCardPorts editable={!!data.onResize} visible={selected || connecting} />
+      {data.onResize && <NodeResizer
+        {...theoryCardSizeLimits}
+        isVisible={selected}
+        color="var(--mewiki-ui-focus)"
+        handleClassName="theory-card-resize-handle"
+        lineClassName="theory-card-resize-edge"
+        onResizeEnd={(_event, rect) => data.onResize?.(rect)}
+      />}
+      {(sourceName || data.onStyle) && (
+        <NodeToolbar isVisible={selected} position={Position.Top} align="end" offset={20}
+          className="theory-board-card-actions nodrag nopan" role="toolbar" aria-label={t("卡片操作")}
+          onClick={event => event.stopPropagation()}>
+          {sourceName && <button type="button" data-ui="icon-action" aria-label={t`打开来源：${sourceName}`}
+            title={t`打开来源：${sourceName}`} onClick={openSource}><ArrowUpRight size={15} aria-hidden="true" /></button>}
+          {data.onStyle && <>
+            <button type="button" data-ui="icon-action" aria-label={t("卡片样式")} title={t("卡片样式")} onClick={data.onStyle}><Palette size={14} /></button>
+            <button type="button" data-ui="icon-action" aria-label={t("复制样式")} title={t("复制样式")} onClick={data.onCopyStyle}><Copy size={14} /></button>
+            <button type="button" data-ui="icon-action" aria-label={t("粘贴样式")} title={t("粘贴样式")} disabled={!data.onPasteStyle} onClick={data.onPasteStyle}><ClipboardPaste size={14} /></button>
+            <button type="button" data-ui="icon-action" aria-label={t("移除画布卡片")} title={t("移除卡片")} onClick={data.onRemove}><Trash2 size={14} /></button>
+          </>}
+        </NodeToolbar>
+      )}
       <article
-        className={`theory-board-card is-${card.type}${selected ? " is-selected" : ""}${!note || (card.type === "line" && content?.missing) ? " is-missing" : ""}`}
-        aria-label={card.type === "note" ? t("整篇笔记卡片") : t("笔记行卡片")}
+        className={`theory-board-card is-${card.type}${card.size ? " is-sized" : ""}${missing ? " is-missing" : ""}`}
+        aria-label={t(cardOptions[card.type].label)}
+        style={{ ...theoryMapCardCss(card.appearance ?? defaultTheoryCardAppearance(card.type === "line")), minHeight: theoryCardSizeLimits.minHeight }}
       >
-        <header className="theory-board-card-header">
-          <span>{card.type === "note" ? t("整篇笔记") : t("笔记内容行")}</span>
-          <button
-            type="button"
-            data-ui="icon-action"
-            className="nodrag"
-            aria-label={t("移除画布卡片")}
-            title={t("移除卡片")}
-            onClick={data.onRemove}
-          >
-            <Trash2 size={14} />
-          </button>
-        </header>
         {card.type === "note" ? (
           <>
-            <button
-              type="button"
-              className="theory-board-card-title nodrag"
-              onClick={() => data.onOpenContent?.({ noteId: card.noteId })}
-              disabled={!note}
-            >
-              {note?.title ?? t("来源笔记已移除")}
-              <ArrowUpRight size={13} />
-            </button>
+            <strong className="theory-board-card-title">{note?.title ?? t("来源笔记已移除")}</strong>
             {note && state && (
               <ResearchNoteLinkContext.Provider
                 value={{
@@ -331,58 +306,78 @@ function TheoryNode({ data, selected }: NodeProps<FlowNode>) {
               </ResearchNoteLinkContext.Provider>
             )}
           </>
-        ) : (
-          <>
-            <div className="theory-board-line-content">
-              {note && content?.block && state ? (
-                <ResearchNoteLinkContext.Provider
-                  value={{
-                    notes: state.notes,
-                    symbols: state.symbols,
-                    terms: state.terms ?? [],
-                    state,
-                    sourceNoteId: note.id,
-                    openNote: (noteId, blockId) =>
-                      data.onOpenContent?.({
-                        noteId,
-                        ...(blockId ? { blockId } : {}),
-                      }),
-                  }}
-                >
-                  <ResearchReadOnlyContent
-                    block={content.block}
-                    note={note}
-                    state={state}
-                    onOpenNote={(noteId, blockId) =>
-                      data.onOpenContent?.({
-                        noteId,
-                        ...(blockId ? { blockId } : {}),
-                      })
-                    }
-                  />
-                </ResearchNoteLinkContext.Provider>
-              ) : (
-                <p>{t("来源内容已移除")}</p>
-              )}
+        ) : card.type === "line" ? (
+          <div className="theory-board-line-content nowheel">
+            {note && content.length > 0 && state ? (
+              <ResearchNoteLinkContext.Provider
+                value={{
+                  notes: state.notes,
+                  symbols: state.symbols,
+                  terms: state.terms ?? [],
+                  state,
+                  sourceNoteId: note.id,
+                  openNote: (noteId, blockId) =>
+                    data.onOpenContent?.({
+                      noteId,
+                      ...(blockId ? { blockId } : {}),
+                    }),
+                }}
+              >
+                {content.map((item) =>
+                  item.block ? (
+                    <div className="theory-board-line-item" key={item.id}>
+                      <ResearchReadOnlyContent
+                        block={item.block}
+                        note={note}
+                        state={state}
+                        onOpenNote={(noteId, blockId) =>
+                          data.onOpenContent?.({
+                            noteId,
+                            ...(blockId ? { blockId } : {}),
+                          })
+                        }
+                      />
+                    </div>
+                  ) : <p key={item.id}>{t("来源内容已移除")}</p>,
+                )}
+              </ResearchNoteLinkContext.Provider>
+            ) : (
+              <p>{t("来源内容已移除")}</p>
+            )}
+          </div>
+        ) : card.type === "symbol" ? (
+          symbol ? (
+            <div className="theory-board-dictionary-content nowheel">
+              <strong className="theory-board-card-title">{symbol.name}</strong>
+              <Formula
+                tex={resolveSymbolEntry(
+                  symbol,
+                  Object.fromEntries(
+                    symbol.slots.map((slot) => [slot.key, slot.defaultValue]),
+                  ),
+                ).tex}
+                block
+              />
+              <ResearchMathText text={symbol.meaning} />
             </div>
-            <button
-              type="button"
-              className="theory-board-card-source nodrag"
-              onClick={() =>
-                data.onOpenContent?.({
-                  noteId: card.noteId,
-                  ...(card.type === "line" ? { blockId: card.blockId } : {}),
-                })
-              }
-              disabled={!note}
-            >
-              {note?.title ?? t("来源笔记已移除")}
-              <ArrowUpRight size={12} />
-            </button>
-          </>
+          ) : <p className="theory-board-dictionary-content">{t("来源词条已移除")}</p>
+        ) : (
+          term ? (
+            <div className="theory-board-dictionary-content nowheel">
+              <strong className="theory-board-card-title">{term.name}</strong>
+              {(term.englishName || term.englishAbbreviation) && (
+                <small>
+                  {[term.englishName, term.englishAbbreviation]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </small>
+              )}
+              <ResearchMathText text={term.meaning} />
+            </div>
+          ) : <p className="theory-board-dictionary-content">{t("来源词条已移除")}</p>
         )}
       </article>
-    );
+    </>;
   }
   const node = data.content!;
   const noteNode = !node.ref.blockId;
@@ -469,7 +464,7 @@ function TheoryEdge({
   data,
   markerEnd,
   style,
-}: EdgeProps<FlowEdge>) {
+}: EdgeProps<TheoryFlowEdge>) {
   useLocale();
   if (!data) return null;
   const bend = (data.index - (data.count - 1) / 2) * 44;
@@ -507,7 +502,7 @@ function TheoryEdge({
   );
 }
 const nodeTypes = { theory: TheoryNode };
-const edgeTypes = { theory: TheoryEdge };
+const edgeTypes = { theory: TheoryEdge, card: TheoryMapCardEdge };
 
 type TheoryNodeSize = { width: number; height: number };
 function arrange(
@@ -894,12 +889,16 @@ function TheoryMapCanvas({
   readOnly,
   onOpenContent,
   toolbarContainer,
+  copiedCardStyle,
+  onCopyCardStyle,
 }: {
   state: ResearchNotebookState;
   onChange: (state: ResearchNotebookState) => void;
   readOnly: boolean;
   onOpenContent: (ref: TheoryReference) => void;
   toolbarContainer?: HTMLElement | null;
+  copiedCardStyle?: TheoryCardAppearance;
+  onCopyCardStyle?: (appearance: TheoryCardAppearance) => void;
 }) {
   useLocale();
   const appearance = useResolvedAppearance();
@@ -931,6 +930,7 @@ function TheoryMapCanvas({
         : [],
     [state],
   );
+  const savedCardEdges = useMemo(() => state.view === "maps" ? activeTheoryMapDocument(state).cardEdges ?? [] : [], [state]);
   const key = theoryLayoutKey(map, state.activeNoteId);
   const flow = useReactFlow<FlowNode, FlowEdge>();
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -948,11 +948,11 @@ function TheoryMapCanvas({
   const onNodesChange = useCallback(
     (changes: NodeChange<FlowNode>[]) => {
       applyNodesChange(changes);
-      if (!changes.some((change) => change.type === "dimensions")) return;
+      if (!changes.some((change) => change.type === "dimensions" && !change.id.startsWith("map-card:"))) return;
       setNodeSizes((previous) => {
         let next = previous;
         for (const change of changes) {
-          if (change.type !== "dimensions" || !change.dimensions) continue;
+          if (change.type !== "dimensions" || !change.dimensions || change.id.startsWith("map-card:")) continue;
           const { width, height } = change.dimensions;
           if (
             previous[change.id]?.width === width &&
@@ -969,15 +969,48 @@ function TheoryMapCanvas({
   );
   const [editor, setEditor] = useState<TheoryRelation | null>(null);
   const [edgeId, setEdgeId] = useState<string | null>(null);
+  const [activeCardEdge, setActiveCardEdge] = useState<string>();
+  const [editingCardEdge, setEditingCardEdge] = useState<string>();
   const [message, setMessage] = useState("");
   const [showLegend, setShowLegend] = useState(false);
+  const [insertPanelOpen, setInsertPanelOpen] = useState(false);
+  const insertToolbarRef = useRef<HTMLDivElement>(null);
+  const [insertButton, setInsertButton] = useState<HTMLButtonElement | null>(null);
   const [saveAsTitle, setSaveAsTitle] = useState<string | null>(null);
-  const [addCardType, setAddCardType] = useState<"note" | "line" | null>(null);
+  const [addCardType, setAddCardType] = useState<CardType | null>(null);
+  const [styleCardId, setStyleCardId] = useState<string>();
+  const styleCard = mapCards.find(card => card.id === styleCardId);
+  const cardPickerId = useId();
+  useEffect(() => {
+    if (!insertPanelOpen) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (
+        insertToolbarRef.current &&
+        !event.composedPath().includes(insertToolbarRef.current)
+      )
+        setInsertPanelOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setInsertPanelOpen(false);
+      insertButton?.focus({ preventScroll: true });
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [insertButton, insertPanelOpen]);
   const selectNode = useCallback(
     (id: string) => {
       focusTarget.current = null;
       setEditor(null);
       setEdgeId(null);
+      setActiveCardEdge(undefined);
+      setEditingCardEdge(undefined);
       patch({ selectedNodeId: id });
     },
     [patch],
@@ -1021,16 +1054,25 @@ function TheoryMapCanvas({
     const currentMap = getResearchTheoryMap(next);
     const layout = currentMap.layouts[key] ?? { positions: {} };
     const cardNodeId = `map-card:${card.id}`;
+    const footprint = card.size ?? { width: card.type === "note" ? 420 : card.type === "line" ? 300 : 264, height: 360 };
+    const gap = 48;
+    const obstacles = flow.getNodes().filter(node => node.data.card).sort((a, b) => a.position.y - b.position.y);
+    const position = { ...center };
+    for (const node of obstacles) {
+      const width = node.width ?? node.measured?.width ?? 420;
+      const height = node.height ?? node.measured?.height ?? 360;
+      if (position.x < node.position.x + width + gap && position.x + footprint.width > node.position.x - gap &&
+        position.y < node.position.y + height + gap && position.y + footprint.height > node.position.y - gap) {
+        position.y = node.position.y + height + gap;
+      }
+    }
     const positioned = patchTheoryMapView(next, {
       layouts: {
         [key]: {
           ...layout,
           positions: {
             ...layout.positions,
-            [cardNodeId]: {
-              x: center.x + mapCards.length * 48,
-              y: center.y + mapCards.length * 48,
-            },
+            [cardNodeId]: position,
           },
         },
       },
@@ -1051,6 +1093,40 @@ function TheoryMapCanvas({
       }),
     );
   }, [key, publish]);
+  const applyCardStyle = useCallback((id: string, appearance: TheoryCardAppearance | undefined) => {
+    publish(updateTheoryMapCard(stateRef.current, id, { appearance }));
+  }, [publish]);
+  const resizeCard = useCallback((id: string, { x, y, width, height }: TheoryCardSize & { x: number; y: number }) => {
+    publish(updateTheoryMapCard(stateRef.current, id, { size: { width, height } }, { x, y }));
+  }, [publish]);
+  const editCardEdge = (id: string) => {
+    setActiveCardEdge(id);
+    if (!readOnly) setEditingCardEdge(id);
+    setEdgeId(null);
+    setEditor(null);
+    const latest = stateRef.current;
+    if (getResearchTheoryMap(latest).selectedNodeId) patch({ selectedNodeId: undefined });
+    setNodes(current => current.some(node => node.selected && node.data.card)
+      ? current.map(node => node.selected && node.data.card ? { ...node, selected: false } : node)
+      : current);
+  };
+  const connectCards = (connection: Connection, previous?: ResearchFlowEdge) => {
+    const endpoints = cardEndpoints(connection);
+    if (readOnly || !endpoints) return;
+    const edge = previous
+      ? { ...previous, ...endpoints, routeShift: undefined, routeShifts: undefined }
+      : { id: crypto.randomUUID(), ...endpoints, label: "" };
+    const latest = stateRef.current;
+    const next = saveTheoryMapCardEdge(latest, edge);
+    if (next === latest) return;
+    publish(next);
+    editCardEdge(edge.id);
+  };
+  const patchCardEdge = (id: string, change: Partial<ResearchFlowEdge>) => {
+    const latest = stateRef.current;
+    const connection = activeTheoryMapDocument(latest).cardEdges?.find(edge => edge.id === id);
+    if (connection) publish(saveTheoryMapCardEdge(latest, { ...connection, ...change }));
+  };
   useEffect(() => {
     setNodes((previous) => {
       const measured = new Map(previous.map((node) => [node.id, node]));
@@ -1079,24 +1155,37 @@ function TheoryMapCanvas({
       const cards = mapCards.map((card, index) => {
         const id = `map-card:${card.id}`;
         const saved = map.layouts[key]?.positions[id];
-        const note = state.notes.find((item) => item.id === card.noteId);
+        const previous = measured.get(id);
+        const size = previous?.resizing ? previous : card.size;
         return {
-          ...measured.get(id),
+          ...previous,
           id,
           type: "theory" as const,
-          position: saved ?? { x: graphRight + 100, y: 80 + index * 48 },
-          selected: false,
+          className: `theory-board-node is-${card.type}`,
+          position: previous?.resizing ? previous.position : saved ?? { x: graphRight + 100, y: 80 + index * 48 },
+          width: size?.width,
+          height: size?.height,
+          draggable: !readOnly,
+          connectable: !readOnly,
           data: {
             card,
-            note,
             state,
             onSelect: () => {},
             onExpand: () => {},
-            onRemove: () => removeCard(card.id),
+            onRemove: readOnly ? undefined : () => removeCard(card.id),
+            onStyle: readOnly ? undefined : () => setStyleCardId(card.id),
+            onCopyStyle: readOnly ? undefined : () => {
+              onCopyCardStyle?.(card.appearance ?? defaultTheoryCardAppearance(card.type === "line"));
+              setMessage(t("已复制卡片样式"));
+            },
+            onPasteStyle: readOnly || !copiedCardStyle ? undefined : () => {
+              applyCardStyle(card.id, copiedCardStyle);
+              setMessage(t("已粘贴卡片样式"));
+            },
+            onResize: readOnly ? undefined : (rect: TheoryCardSize & { x: number; y: number }) => resizeCard(card.id, rect),
             onOpenContent,
           },
-          ariaLabel:
-            card.type === "note" ? t("整篇笔记卡片") : t("笔记行卡片"),
+          ariaLabel: t(cardOptions[card.type].label),
         };
       });
       return [...graphNodes, ...cards];
@@ -1113,12 +1202,17 @@ function TheoryMapCanvas({
     state,
     onOpenContent,
     removeCard,
+    readOnly,
+    applyCardStyle,
+    resizeCard,
+    copiedCardStyle,
+    onCopyCardStyle,
     selectNode,
     toggleNote,
     setNodes,
   ]);
   const selected = graph.nodes.find((node) => node.id === map.selectedNodeId);
-  const edges: FlowEdge[] = graph.edges.map((content) => {
+  const theoryEdges: TheoryFlowEdge[] = graph.edges.map((content) => {
     const parallel = graph.edges.filter(
       (edge) =>
         edge.source === content.source && edge.target === content.target,
@@ -1128,6 +1222,8 @@ function TheoryMapCanvas({
       source: content.source,
       target: content.target,
       type: "theory",
+      reconnectable: false,
+      focusable: false,
       data: {
         content,
         index: parallel.findIndex((edge) => edge.id === content.id),
@@ -1138,6 +1234,8 @@ function TheoryMapCanvas({
         onSelect: () => {
           setEdgeId(content.id);
           setEditor(null);
+          setActiveCardEdge(undefined);
+          setEditingCardEdge(undefined);
           patch({ selectedNodeId: undefined });
         },
       },
@@ -1154,6 +1252,49 @@ function TheoryMapCanvas({
       },
     };
   });
+  const cardWires = useMemo(() => {
+    if (!savedCardEdges.length) return new Map<string, ReturnType<typeof flowWires>[number]>();
+    const rectangles = new Map<string, FlowRect>();
+    for (const { data, position, measured, width, height } of nodes) {
+      const w = width ?? measured?.width, h = height ?? measured?.height;
+      if (data.card && w && h) rectangles.set(data.card.id, {
+        left: position.x, top: position.y, right: position.x + w, bottom: position.y + h,
+      });
+    }
+    return new Map(flowWires(savedCardEdges, rectangles).map(wire => [wire.edge.id, wire]));
+  }, [nodes, savedCardEdges]);
+  const cardNames = new Map(mapCards.map(card => [
+    card.id,
+    (card.type === "symbol" ? state.symbols.find(item => item.id === card.symbolId)?.name
+      : card.type === "term" ? state.terms?.find(item => item.id === card.termId)?.name
+        : state.notes.find(item => item.id === card.noteId)?.title) ?? t(cardOptions[card.type].label),
+  ]));
+  const cardEdges: CardFlowEdge[] = savedCardEdges.map(connection => ({
+    id: mapCardEdgePrefix + connection.id,
+    source: mapCardPrefix + connection.source,
+    target: mapCardPrefix + connection.target,
+    sourceHandle: connection.sourcePort,
+    targetHandle: connection.targetPort,
+    type: "card",
+    selected: activeCardEdge === connection.id,
+    reconnectable: !readOnly && activeCardEdge === connection.id,
+    markerEnd: { type: MarkerType.ArrowClosed, color: "var(--mewiki-ui-accent)", width: 15, height: 15 },
+    data: {
+      connection,
+      wire: cardWires.get(connection.id),
+      relation: `${cardNames.get(connection.source) ?? ""} → ${cardNames.get(connection.target) ?? ""}`,
+      readOnly,
+      editing: editingCardEdge === connection.id && !readOnly,
+      onEdit: () => editCardEdge(connection.id),
+      onClose: () => setEditingCardEdge(undefined),
+      onPatch: change => patchCardEdge(connection.id, change),
+      onRemove: () => {
+        publish(removeTheoryMapCardEdge(stateRef.current, connection.id));
+        setActiveCardEdge(undefined);
+        setEditingCardEdge(undefined);
+      },
+    },
+  }));
   const selectedEdge = graph.edges.find((edge) => edge.id === edgeId);
   const detailsOpen = !!editor || !!selected || !!selectedEdge;
   const saveLayout = (
@@ -1324,28 +1465,6 @@ function TheoryMapCanvas({
           >
             <LayoutGrid size={15} />
           </button>
-          {!readOnly && state.view === "maps" && (
-            <>
-              <button
-                type="button"
-                data-ui="icon-action"
-                aria-label={t("添加整篇笔记卡片")}
-                title={t("添加整篇笔记卡片")}
-                onClick={() => setAddCardType("note")}
-              >
-                <FileText size={15} />
-              </button>
-              <button
-                type="button"
-                data-ui="icon-action"
-                aria-label={t("添加笔记行卡片")}
-                title={t("添加笔记行卡片")}
-                onClick={() => setAddCardType("line")}
-              >
-                <ListPlus size={15} />
-              </button>
-            </>
-          )}
           {!readOnly && (
             <>
               <button
@@ -1396,18 +1515,99 @@ function TheoryMapCanvas({
       {toolbarContainer ? createPortal(toolbar, toolbarContainer) : toolbar}
       <div className="theory-map-workspace" ref={workspaceRef}>
         <div className="theory-map-canvas" ref={canvasRef}>
+          {!readOnly && state.view === "maps" && (
+            <div
+              className="theory-map-floating-toolbar nodrag nopan"
+              ref={insertToolbarRef}
+              role="toolbar"
+              aria-label={t("画布工具")}
+              data-popover-no-drag=""
+            >
+              <button
+                ref={setInsertButton}
+                type="button"
+                className="theory-map-insert-trigger nodrag nopan"
+                aria-label={t("插入到画布")}
+                title={t("插入到画布")}
+                aria-expanded={insertPanelOpen || addCardType !== null}
+                aria-controls={insertPanelOpen ? "theory-map-insert-panel" : addCardType && addCardType !== "line" ? cardPickerId : undefined}
+                onClick={() => {
+                  setAddCardType(null);
+                  setInsertPanelOpen((open) => !open);
+                }}
+              >
+                <Plus size={17} />
+              </button>
+              {insertPanelOpen && (
+                <div
+                  id="theory-map-insert-panel"
+                  className="theory-map-insert-panel nodrag nopan"
+                  role="group"
+                  aria-label={t("插入画布内容")}
+                >
+                  {cardTypes.map(type => {
+                    const { label, action, icon: Icon } = cardOptions[type];
+                    return <button
+                      key={type}
+                      type="button"
+                      className="theory-map-insert-option nodrag nopan"
+                      aria-label={t(action)}
+                      onClick={() => {
+                        setInsertPanelOpen(false);
+                        setAddCardType(type);
+                      }}
+                    >
+                      <Icon size={16} aria-hidden="true" />
+                      <span>{t(label)}</span>
+                    </button>;
+                  })}
+                </div>
+              )}
+              {addCardType && addCardType !== "line" && insertButton && (
+                <ResearchSelectionPopup
+                  id={cardPickerId}
+                  anchor={insertButton}
+                  label={t(cardOptions[addCardType].action)}
+                  searchLabel={addCardType === "note" ? t("搜索笔记") : addCardType === "symbol" ? t("搜索符号") : t("搜索术语")}
+                  placeholder={addCardType === "note" ? t("搜索标题、标签或所属库") : addCardType === "symbol" ? t("搜索名称、LaTeX、含义或标签") : t("搜索术语、英文、缩写、别名或标签")}
+                  storageKey={`mewiki:mention-${addCardType}-folds`}
+                  choices={addCardType === "note" ? state.notes.map(note => researchNoteChoice(note)) : addCardType === "symbol" ? state.symbols.map(researchSymbolChoice) : (state.terms ?? []).map(researchTermChoice)}
+                  onClose={() => setAddCardType(null)}
+                  onSelect={({ id }) => {
+                    const cardId = crypto.randomUUID();
+                    if (addCardType === "note") addCard({ id: cardId, type: "note", noteId: id });
+                    else if (addCardType === "symbol") addCard({ id: cardId, type: "symbol", symbolId: id });
+                    else addCard({ id: cardId, type: "term", termId: id });
+                  }}
+                />
+              )}
+            </div>
+          )}
           <ReactFlow<FlowNode, FlowEdge>
             key={key}
             colorMode={appearance}
             nodes={nodes}
-            edges={edges}
+            edges={[...theoryEdges, ...cardEdges]}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             onNodesChange={onNodesChange}
             onEdgeClick={(_event, edge) => {
+              if (edge.type === "card" && edge.data) {
+                editCardEdge(edge.data.connection.id);
+                return;
+              }
+              setActiveCardEdge(undefined);
+              setEditingCardEdge(undefined);
               setEdgeId(edge.id);
               setEditor(null);
               patch({ selectedNodeId: undefined });
+            }}
+            onNodeClick={(event, node) => {
+              if (!node.data.card || (event.target instanceof Element && event.target.closest(".react-flow__handle"))) return;
+              setActiveCardEdge(undefined);
+              setEditingCardEdge(undefined);
+              if (edgeId) setEdgeId(null);
+              if (map.selectedNodeId) patch({ selectedNodeId: undefined });
             }}
             onNodeDragStop={(_event, node) =>
               saveLayout({
@@ -1422,19 +1622,32 @@ function TheoryMapCanvas({
             defaultViewport={map.layouts[key]?.viewport}
             minZoom={0.1}
             maxZoom={3}
-            nodesConnectable={false}
-            edgesFocusable={false}
+            nodesConnectable={!readOnly && state.view === "maps"}
+            connectionMode={ConnectionMode.Loose}
+            connectionLineType={ConnectionLineType.SmoothStep}
+            connectionLineStyle={{ stroke: "var(--mewiki-ui-accent)", strokeWidth: 2 }}
+            reconnectRadius={6}
+            isValidConnection={connection => {
+              const endpoints = cardEndpoints(connection);
+              return !!endpoints && !anyMatchingCardEdge(savedCardEdges, { id: "", ...endpoints, label: "" });
+            }}
+            onConnect={connection => connectCards(connection)}
+            onReconnect={(edge, connection) => {
+              if (edge.type === "card" && edge.data) connectCards(connection, edge.data.connection);
+            }}
             deleteKeyCode={null}
             onPaneClick={() => {
               if (!editor) {
                 setEdgeId(null);
+                setActiveCardEdge(undefined);
+                setEditingCardEdge(undefined);
                 patch({ selectedNodeId: undefined });
               }
             }}
             proOptions={{ hideAttribution: true }}
             aria-label={t("理论关系画布")}
           />
-          {graph.nodes.length === 0 && (
+          {graph.nodes.length === 0 && mapCards.length === 0 && (
             <p className="theory-map-empty">
               {map.scope === "topic"
                 ? t("此主题暂无笔记，可在编辑模式下添加成员。")
@@ -1642,12 +1855,34 @@ function TheoryMapCanvas({
           </aside>
         )}
       </div>
-      {addCardType && !readOnly && state.view === "maps" && (
-        <AddMapCardDialog
+      {styleCard && !readOnly && (
+        <TheoryMapCardStyle
+          key={styleCard.id}
+          initial={styleCard.appearance}
+          lineCard={styleCard.type === "line"}
+          onClose={() => setStyleCardId(undefined)}
+          onSave={appearance => {
+            applyCardStyle(styleCard.id, appearance);
+            setStyleCardId(undefined);
+          }}
+        />
+      )}
+      {addCardType === "line" && !readOnly && state.view === "maps" && (
+        <ResearchNoteContentPicker
           state={state}
-          type={addCardType}
-          onAdd={addCard}
-          onClose={() => setAddCardType(null)}
+          title={t("选择笔记内容")}
+          actionLabel={t("添加到画布")}
+          testId="theory-map-note-content-picker"
+          onSelect={({ sourceNoteId, blockIds: [blockId, ...rest] }) => {
+            if (blockId) addCard({
+              id: crypto.randomUUID(), type: "line", noteId: sourceNoteId, blockId,
+              ...(rest.length ? { blockIds: [blockId, ...rest] } : {}),
+            });
+          }}
+          onClose={() => {
+            setAddCardType(null);
+            requestAnimationFrame(() => insertButton?.focus({ preventScroll: true }));
+          }}
         />
       )}
       {saveAsTitle !== null && (

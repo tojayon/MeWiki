@@ -62,7 +62,23 @@ describe("theory map file contract", () => {
           type: "line" as const,
           noteId: "fixture-definition",
           blockId: "fixture-definition:text",
+          blockIds: ["fixture-definition:text", "fixture-definition:second"],
         },
+        {
+          id: "symbol", type: "symbol" as const, symbolId: "example-matrix",
+          size: { width: 392, height: 186 },
+          appearance: {
+            fill: "#b6dbff",
+            opacity: 62,
+            borders: {
+              top: { style: "solid" as const, width: 1, color: "neutral" },
+              right: { style: "dotted" as const, width: 2, color: "#497eaf" },
+              bottom: { style: "none" as const, width: 1, color: "neutral" },
+              left: { style: "dashed" as const, width: 4, color: "accent" },
+            },
+          },
+        },
+        { id: "term", type: "term" as const, termId: "example-term" },
       ],
       relations: [
         {
@@ -73,6 +89,12 @@ describe("theory map file contract", () => {
           description: "保留来源",
         },
       ],
+      cardEdges: [{
+        id: "card-edge",
+        source: "whole", sourcePort: "right" as const,
+        target: "line", targetPort: "top" as const,
+        label: "阅读下一节", labelWidth: 120, labelOffset: { x: -4, y: 8 },
+      }],
     };
     expect(parseTheoryMapFile(serializeTheoryMapFile(doc))).toEqual(doc);
     expect(

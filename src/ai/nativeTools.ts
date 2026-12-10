@@ -5,7 +5,7 @@ import { createNativeProposal, type AiNativeProposal } from './nativeProposals.t
 import { ensureAiTheoryMaps, nativeFingerprint, runNativeEdit } from './nativeEdits.ts';
 import { findResearchBlock, flattenResearchBlocks, getResearchBlockContainer, researchContainerId, type ResearchBlockContainer } from '../domain/researchBlockTree.ts';
 import { getResearchNoteMetadata } from '../domain/researchFrontmatter.ts';
-import type { TheoryMapDocument } from '../domain/researchTheoryMap.ts';
+import { theoryMapCardBlockIds, type TheoryMapCard, type TheoryMapDocument } from '../domain/researchTheoryMap.ts';
 import { readableAiNote } from './readable.ts';
 import { isMeWikiManualNote } from '../domain/meWikiManual.ts';
 import type { ResearchNote, ResearchNotebookBlock } from '../domain/researchNotebook.ts';
@@ -110,6 +110,19 @@ function referenceReadRequired(ctx: AiToolContext, reference: unknown): void {
   const note = fullReadRequired(ctx, ref.noteId);
   if (ref.blockId !== undefined) blockReadRequired(ctx, note, ref.blockId);
 }
+function mapCardReadRequired(ctx: AiToolContext, card: TheoryMapCard): void {
+  if (card.type === 'symbol') return dictionaryReadRequired(ctx, 'symbol', card.symbolId);
+  if (card.type === 'term') return dictionaryReadRequired(ctx, 'term', card.termId);
+  const note = fullReadRequired(ctx, card.noteId);
+  if (card.type === 'line') for (const blockId of new Set([card.blockId, ...theoryMapCardBlockIds(card)]))
+    blockReadRequired(ctx, note, blockId);
+}
+function mapCardReadable(ctx: AiToolContext, card: TheoryMapCard): boolean {
+  if (card.type === 'symbol') return ctx.readDictionaryIds.has(`symbol:${card.symbolId}`);
+  if (card.type === 'term') return ctx.readDictionaryIds.has(`term:${card.termId}`);
+  return ctx.noteIds.has(card.noteId) && ctx.readFullNoteIds.has(card.noteId) &&
+    (card.type !== 'line' || [card.blockId, ...theoryMapCardBlockIds(card)].every(blockId => ctx.readBlockIds.has(blockKey(card.noteId, blockId))));
+}
 function nodeReference(value: unknown): { noteId: string; blockId?: string } | null {
   if (typeof value !== 'string') return null;
   try {
@@ -147,27 +160,20 @@ function requireKnownResources(ctx: AiToolContext, fields: Record<string, unknow
   }
   for (const key of ['source', 'target']) if (fields[key] && typeof fields[key] === 'object' && 'noteId' in fields[key]) referenceReadRequired(ctx, fields[key]);
   if (Array.isArray(fields.annotations)) for (const item of fields.annotations) referenceReadRequired(ctx, item.ref);
-  if (Array.isArray(fields.cards)) for (const card of fields.cards) {
-    if (!card || typeof card !== 'object') continue;
-    const value = card as { type?: unknown; noteId?: unknown; blockId?: unknown };
-    const note = fullReadRequired(ctx, value.noteId);
-    if (value.type === 'line') blockReadRequired(ctx, note, value.blockId);
-  }
+  const suppliedCards = Array.isArray(fields.cards) ? fields.cards as TheoryMapCard[] : undefined;
+  suppliedCards?.forEach(card => mapCardReadRequired(ctx, card));
   if (fields.view && typeof fields.view === 'object') {
     const view = fields.view as { expandedNoteIds?: unknown[]; selectedNodeId?: unknown; layout?: { positions?: object } };
     view.expandedNoteIds?.forEach(noteId => fullReadRequired(ctx, noteId));
     const map = args.mapId === undefined ? undefined : ensureAiTheoryMaps(ctx.state).theoryMaps!.documents.find(item => item.id === args.mapId);
-    const suppliedCards = Array.isArray(fields.cards) ? fields.cards : [];
     const readNode = (key: unknown) => {
       const ref = nodeReference(key);
       if (ref) return referenceReadRequired(ctx, ref);
       if (typeof key === 'string' && key.startsWith('map-card:')) {
         const cardId = key.slice('map-card:'.length);
-        const card = [...suppliedCards, ...(map?.cards ?? [])].find(item => item && typeof item === 'object' && (item as { id?: unknown }).id === cardId) as { type?: unknown; noteId?: unknown; blockId?: unknown } | undefined;
+        const card = (suppliedCards ?? map?.cards ?? []).find(item => item.id === cardId);
         if (!card) fail('地图卡片标识无效。');
-        const note = fullReadRequired(ctx, card.noteId);
-        if (card.type === 'line') blockReadRequired(ctx, note, card.blockId);
-        return;
+        return mapCardReadRequired(ctx, card);
       }
       fail('地图节点标识无效。');
     };
@@ -219,7 +225,7 @@ function mapNoteIds(ctx: AiToolContext, doc: TheoryMapDocument): Set<string> {
   const ids = new Set(doc.kind === 'global' ? ctx.state.notes.filter(note => !isMeWikiManualNote(note)).map(note => note.id) : doc.noteIds);
   for (const item of doc.annotations) ids.add(item.ref.noteId);
   for (const item of doc.relations) { ids.add(item.source.noteId); ids.add(item.target.noteId); }
-  for (const card of doc.cards ?? []) ids.add(card.noteId);
+  for (const card of doc.cards ?? []) if ('noteId' in card) ids.add(card.noteId);
   doc.view.expandedNoteIds.forEach(noteId => ids.add(noteId));
   const selected = nodeReference(doc.view.selectedNodeId); if (selected) ids.add(selected.noteId);
   for (const key of Object.keys(doc.view.layout.positions)) { const ref = nodeReference(key); if (ref) ids.add(ref.noteId); }
@@ -428,21 +434,21 @@ export const nativeAiTools: AiExecutableTool[] = [
     ctx.readDictionaryIds.add(`${args.kind}:${entryId}`);
     return result;
   } },
-  { name: 'read_theory_maps', description: '浏览理论地图，或传 mapId 读取一张地图。列表用 offset 分页。仅返回本次授权且已读取来源的成员、关系和笔记卡片；只有完整范围均获授权并读取原文后才能修改地图，全局地图要求全库范围。', parameters: aiObject({ mapId: aiString, offset: { type: 'integer', minimum: 0 } }), execute: (ctx, args) => {
+  { name: 'read_theory_maps', description: '浏览理论地图，或传 mapId 读取一张地图。列表用 offset 分页。卡片需要先读取来源笔记、所选内容块或词典条目。只有完整范围均获授权并读取原文后才能修改地图，全局地图要求全库范围。', parameters: aiObject({ mapId: aiString, offset: { type: 'integer', minimum: 0 } }), execute: (ctx, args) => {
     const documents = ensureAiTheoryMaps(ctx.state).theoryMaps!.documents;
     const fullScope = ctx.state.notes.every(note => isMeWikiManualNote(note) || ctx.noteIds.has(note.id));
     const readableMap = (doc: TheoryMapDocument) => fullScope || !!ctx.support?.references.some(reference => reference.kind === 'map' && reference.id === doc.id) || [...mapNoteIds(ctx, doc)].some(noteId => ctx.noteIds.has(noteId));
     const scoped = (doc: typeof documents[number]) => {
       const selected = nodeReference(doc.view.selectedNodeId);
-      const cards = (doc.cards ?? []).filter(card => ctx.noteIds.has(card.noteId) && ctx.readFullNoteIds.has(card.noteId) && (card.type !== 'line' || ctx.readBlockIds.has(blockKey(card.noteId, card.blockId))));
+      const cards = (doc.cards ?? []).filter(card => mapCardReadable(ctx, card));
       const visibleCardIds = new Set(cards.map(card => card.id));
+      const cardEdges = doc.cardEdges?.filter(edge => visibleCardIds.has(edge.source) && visibleCardIds.has(edge.target));
       return { id: doc.id, kind: doc.kind, createdAt: doc.createdAt, updatedAt: doc.updatedAt,
-        ...projectAiFields(doc, aiMapFields),
-        cards,
+        ...projectAiFields({ ...doc, cards, cardEdges }, aiMapFields),
         noteIds: (doc.kind === 'global' ? ctx.state.notes.map(note => note.id) : doc.noteIds).filter(noteId => ctx.noteIds.has(noteId)),
         annotations: doc.annotations.filter(item => ctx.noteIds.has(item.ref.noteId)).map(item => projectAiFields(item, (aiMapFields.annotations.items as { properties: Record<string, unknown> }).properties)),
         relations: doc.relations.filter(item => ctx.noteIds.has(item.source.noteId) && ctx.noteIds.has(item.target.noteId)).map(item => ({ id: item.id, ...projectAiFields(item, aiRelationFields) })),
-        scopeComplete: [...mapNoteIds(ctx, doc)].every(noteId => ctx.noteIds.has(noteId)),
+        scopeComplete: cards.length === (doc.cards?.length ?? 0) && [...mapNoteIds(ctx, doc)].every(noteId => ctx.noteIds.has(noteId)),
         view: { expandedNoteIds: doc.view.expandedNoteIds.filter(noteId => ctx.noteIds.has(noteId)), showAllBlocks: doc.view.showAllBlocks,
           ...(selected && ctx.noteIds.has(selected.noteId) ? { selectedNodeId: doc.view.selectedNodeId } : {}),
           layout: { positions: Object.fromEntries(Object.entries(doc.view.layout.positions).filter(([key]) => { const ref = nodeReference(key); return ref ? ctx.noteIds.has(ref.noteId) : key.startsWith('map-card:') && visibleCardIds.has(key.slice('map-card:'.length)); }).map(([key, point]) => [key, { x: point.x, y: point.y }])), ...(doc.view.layout.viewport ? { viewport: { x: doc.view.layout.viewport.x, y: doc.view.layout.viewport.y, zoom: doc.view.layout.viewport.zoom } } : {}) } },

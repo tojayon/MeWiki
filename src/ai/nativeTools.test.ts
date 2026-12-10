@@ -6,6 +6,7 @@ import { createAiSession, readAiSession, writeAiSession } from './session.ts';
 import { addTheoryMapDocument, ensureTheoryMaps, updateTheoryMapDocument } from '../domain/researchTheoryMap.ts';
 import { assertNativeEditAccess } from './nativeTools.ts';
 import { defaultCalloutAppearance } from '../domain/researchCallout.ts';
+import { defaultTheoryCardAppearance } from '../domain/theoryMapCardAppearance.ts';
 import type { ResearchCalloutBlock } from '../domain/researchCallout.ts';
 
 function calloutFixture() {
@@ -323,6 +324,74 @@ describe('native Agent tool contract and review lifecycle', () => {
       mapId: map.id,
       fields: { cards: [] },
     })).toMatchObject({ status: '等待用户审阅' });
+  });
+
+  it('requires all selected blocks and dictionary entries before editing a map with those cards', () => {
+    let state = addTheoryMapDocument(createNotebookFixture(), '画布', ['fixture-summary']);
+    state.notes.find(note => note.id === 'fixture-summary')!.blocks.push({ id: 'second', type: 'paragraph', text: '第二行' });
+    state.terms = [{ id: 'canvas-term', name: '测试术语', meaning: '定义', aliases: [] }];
+    const map = state.theoryMaps!.documents.find(item => item.id === state.theoryMaps!.activeMapId)!;
+    const cards = [
+      { id: 'lines', type: 'line', noteId: 'fixture-summary', blockId: 'fixture-summary:text', blockIds: ['fixture-summary:text', 'second'] },
+      { id: 'symbol', type: 'symbol', symbolId: 'example-matrix' },
+      { id: 'term', type: 'term', termId: 'canvas-term' },
+    ] as const;
+    state = updateTheoryMapDocument(state, {
+      ...map, cards: [{ ...cards[0], blockIds: [...cards[0].blockIds] }, cards[1], cards[2]],
+    });
+    const ctx = createAiToolContext(state, 'a', ['fixture-summary']);
+    const readMap = () => executeAiTool(ctx, 'read_theory_maps', { mapId: map.id });
+    const edit = { action: 'map-update', mapId: map.id, fields: { cards: [] } };
+    executeAiTool(ctx, 'read_note', { noteId: 'fixture-summary' });
+    executeAiTool(ctx, 'read_block', { noteId: 'fixture-summary', blockId: 'fixture-summary:text' });
+    executeAiTool(ctx, 'read_dictionary_entry', { kind: 'symbol', entryId: 'example-matrix' });
+    expect(readMap()).toMatchObject({ cards: [cards[1]], scopeComplete: false });
+    expect(() => executeAiTool(ctx, 'propose_edit', edit)).toThrow(/读取/);
+    executeAiTool(ctx, 'read_block', { noteId: 'fixture-summary', blockId: 'second' });
+    executeAiTool(ctx, 'read_dictionary_entry', { kind: 'term', entryId: 'canvas-term' });
+    expect(readMap()).toMatchObject({ cards, scopeComplete: true });
+    expect(executeAiTool(ctx, 'propose_edit', edit)).toMatchObject({ status: '等待用户审阅' });
+  });
+
+  it('projects card appearance and size through a reviewed map edit and undo', () => {
+    let state = addTheoryMapDocument(createNotebookFixture(), '样式地图');
+    const map = state.theoryMaps!.documents.find(item => item.id === state.theoryMaps!.activeMapId)!;
+    const original = { id: 'symbol', type: 'symbol' as const, symbolId: 'example-matrix' };
+    state = updateTheoryMapDocument(state, { ...map, cards: [original] });
+    const ctx = createAiToolContext(state, 'a', state.notes.map(note => note.id));
+    const appearance = { ...defaultTheoryCardAppearance(false), opacity: 50 };
+    const card = { ...original, appearance, size: { width: 360, height: 180 } };
+    executeAiTool(ctx, 'read_dictionary_entry', { kind: 'symbol', entryId: 'example-matrix' });
+    executeAiTool(ctx, 'read_theory_maps', { mapId: map.id });
+    executeAiTool(ctx, 'propose_edit', { action: 'map-update', mapId: map.id, fields: { cards: [card] } });
+    const applied = applyAiProposal(state, ctx.proposals[0], 'a');
+    const verify = createAiToolContext(applied.state, 'a', state.notes.map(note => note.id));
+    executeAiTool(verify, 'read_dictionary_entry', { kind: 'symbol', entryId: 'example-matrix' });
+    expect(executeAiTool(verify, 'read_theory_maps', { mapId: map.id })).toMatchObject({ cards: [card] });
+    const reverted = undoAiChange(applied.state, applied.change, 'a');
+    expect(reverted.theoryMaps!.documents.find(item => item.id === map.id)?.cards).toEqual([original]);
+  });
+
+  it('reads a board connection only when both endpoint cards are readable', () => {
+    let state = addTheoryMapDocument(createNotebookFixture(), '连线地图', ['fixture-summary']);
+    const map = state.theoryMaps!.documents.find(item => item.id === state.theoryMaps!.activeMapId)!;
+    const edge = { id: 'wire', source: 'first', sourcePort: 'right' as const, target: 'second', targetPort: 'left' as const, label: '对应', labelWidth: 100 };
+    state = updateTheoryMapDocument(state, {
+      ...map, cardEdges: [edge],
+      cards: [{ id: 'first', type: 'note', noteId: 'fixture-summary' }, { id: 'second', type: 'symbol', symbolId: 'example-matrix' }],
+    });
+    const ctx = createAiToolContext(state, 'a', ['fixture-summary']);
+    executeAiTool(ctx, 'read_note', { noteId: 'fixture-summary' });
+    expect(executeAiTool(ctx, 'read_theory_maps', { mapId: map.id })).toMatchObject({ cardEdges: [], scopeComplete: false });
+    executeAiTool(ctx, 'read_dictionary_entry', { kind: 'symbol', entryId: 'example-matrix' });
+    expect(executeAiTool(ctx, 'read_theory_maps', { mapId: map.id })).toMatchObject({ cardEdges: [edge], scopeComplete: true });
+    const invalid = { action: 'map-update', mapId: map.id, fields: { cardEdges: [{ ...edge, target: 'missing' }] } };
+    expect(() => executeAiTool(ctx, 'propose_edit', invalid)).toThrow(/端点/);
+    const renamed = { ...edge, label: '等价' };
+    expect(executeAiTool(ctx, 'propose_edit', { ...invalid, fields: { cardEdges: [renamed] } })).toMatchObject({ status: '等待用户审阅' });
+    const applied = applyAiProposal(state, ctx.proposals[0], 'a');
+    expect(applied.state.theoryMaps!.documents.find(item => item.id === map.id)?.cardEdges).toEqual([renamed]);
+    expect(undoAiChange(applied.state, applied.change, 'a').theoryMaps!.documents.find(item => item.id === map.id)?.cardEdges).toEqual([edge]);
   });
 
   it('cannot use one colon-delimited block address to authorize a different note and block', () => {

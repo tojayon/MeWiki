@@ -5,8 +5,8 @@ import { ChevronDown, Search, X } from 'lucide-react';
 import ResearchClassifiedList, { ResearchChoiceContent, type ResearchChoiceListHandle } from './ResearchClassifiedList.tsx';
 import { filterResearchChoices, type ResearchChoice } from './researchChoices.ts';
 
-function SelectionPopup({ label, choices, selectedId, placeholder, onSelect, onClose, anchor, id, storageKey }: {
-  label: string; choices: ResearchChoice[]; selectedId: string; placeholder: string; onSelect: (choice: ResearchChoice) => void; onClose: () => void; anchor: HTMLButtonElement; id: string; storageKey: string;
+export function ResearchSelectionPopup({ label, choices, selectedId, placeholder, searchLabel = t`搜索${label}`, onSelect, onClose, anchor, id, storageKey }: {
+  label: string; choices: ResearchChoice[]; selectedId?: string; placeholder: string; searchLabel?: string; onSelect: (choice: ResearchChoice) => void; onClose: () => void; anchor: HTMLButtonElement; id: string; storageKey: string;
 }) {
   useLocale();
   const popup = useRef<HTMLDivElement>(null), search = useRef<HTMLInputElement>(null), list = useRef<ResearchChoiceListHandle>(null);
@@ -32,7 +32,7 @@ function SelectionPopup({ label, choices, selectedId, placeholder, onSelect, onC
     onToggle={event => { if (event.newState === 'closed') onClose(); }}
     onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); onClose(); anchor.focus({ preventScroll: true }); } }}>
     <header><strong>{label}</strong><button type="button" aria-label={t`关闭${label}`} title={t("关闭")} onClick={() => { onClose(); anchor.focus({ preventScroll: true }); }}><X size={14} /></button></header>
-    <label className="research-choice-search"><Search size={14} aria-hidden="true" /><input ref={search} type="search" data-ui="search-input" aria-label={t`搜索${label}`} placeholder={placeholder} value={query}
+    <label className="research-choice-search"><Search size={14} aria-hidden="true" /><input ref={search} type="search" data-ui="search-input" aria-label={searchLabel} placeholder={placeholder} value={query}
       aria-controls={`${id}-list`} aria-activedescendant={active || undefined} onChange={event => setQuery(event.target.value)}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -55,6 +55,6 @@ export default function ResearchSelectionField({ label, choices, value, onChange
     <button ref={setAnchor} type="button" className="research-selection-trigger" aria-label={label} aria-haspopup="dialog" aria-expanded={open && !disabled} aria-controls={open ? id : undefined} title={title ?? (choice ? [choice.label, choice.detail].filter(Boolean).join(' · ') : emptyLabel)} disabled={disabled} onClick={() => setOpen(previous => !previous)}>
       <span className="research-selection-current">{choice ? <ResearchChoiceContent choice={choice} /> : <span>{emptyLabel}</span>}</span><ChevronDown size={14} aria-hidden="true" />
     </button>
-    {open && !disabled && anchor && <SelectionPopup storageKey={storageKey} id={id} label={label} choices={choices} selectedId={value} placeholder={placeholder} anchor={anchor} onSelect={choice => onChange(choice.id)} onClose={() => setOpen(false)} />}
+    {open && !disabled && anchor && <ResearchSelectionPopup storageKey={storageKey} id={id} label={label} choices={choices} selectedId={value} placeholder={placeholder} anchor={anchor} onSelect={choice => onChange(choice.id)} onClose={() => setOpen(false)} />}
   </span>;
 }

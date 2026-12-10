@@ -11,6 +11,7 @@ import { isResearchRichBlock, normalizeResearchRichBlock } from '../domain/resea
 import { normalizeMediaBlock } from '../domain/researchMedia.ts';
 import { normalizeBookmarkBlock } from '../domain/researchBookmark.ts';
 import { normalizeNoteEmbed, noteEmbedSelectionError } from '../domain/researchNoteEmbed.ts';
+import { normalizeTheoryMapCardEdges } from '../domain/theoryMapCardEdges.ts';
 import { aiBlockFields, aiFlowStepFields, aiMapFields, aiNoteFields, aiRelationFields, aiSymbolFields, aiTermFields, validateAiFields, validateAiNativeInput, type AiNativeAction } from './nativeSchema.ts';
 import { researchTextNoteLinks } from '../domain/researchNoteLinks.ts';
 import { unified } from 'unified';
@@ -332,6 +333,11 @@ export function runNativeEdit(state: ResearchNotebookState, edit: AiNativeEdit):
       if (edit.action === 'map-create') next = { ...next, theoryMaps: { ...next.theoryMaps!, documents: next.theoryMaps!.documents.map(doc => doc.id === existing.id ? { ...doc, id } : doc), activeMapId: id } };
       const document = { ...existing, ...fields, id, ...(fields.view ? { view: { ...existing.view, ...fields.view as object } } : {}) } as TheoryMapDocument;
       if (document.noteIds.some(id => !state.notes.some(note => note.id === id))) fail('地图引用的笔记已不存在。');
+      if (document.cardEdges) {
+        const edges = normalizeTheoryMapCardEdges(document.cardEdges, new Set(document.cards?.map(card => card.id)));
+        if (fields.cardEdges !== undefined && edges.length !== document.cardEdges.length) fail('卡片连线的端点无效或重复。');
+        document.cardEdges = edges;
+      }
       next = updateTheoryMapDocument(next, document);
       if (edit.action === 'map-create') {
         const stamp = edit.generatedAt ?? state.notes[0]?.createdAt ?? '2000-01-01T00:00:00.000Z';

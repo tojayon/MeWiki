@@ -2554,6 +2554,7 @@ export default function ResearchNotebook({
                   windowActions={windowActions}
                 />
                 <ResearchTheoryDocuments
+                  key={workspace.profile.id}
                   active={state.view === "maps"}
                   sidebarActive={sidebarView === "maps"}
                   state={state}

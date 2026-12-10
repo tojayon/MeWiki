@@ -13,6 +13,7 @@ import {
   patchTheoryMapView,
   saveNoteViewAsMap,
   saveTheoryRelation,
+  saveTheoryMapCardEdge,
   removeTheoryMapCard,
   theoryReferenceKey,
   updateTheoryMapDocument,
@@ -83,8 +84,15 @@ describe("independent theory map documents", () => {
       noteId: "fixture-summary",
       blockId: "fixture-summary:text",
     });
+    const edge = {
+      id: "card-edge", source: "whole-note-card", sourcePort: "right" as const,
+      target: "single-line-card", targetPort: "left" as const, label: "摘录",
+    };
+    state = saveTheoryMapCardEdge(state, edge);
+    expect(saveTheoryMapCardEdge(state, { ...edge, id: "duplicate" })).toBe(state);
 
     const restored = normalizeResearchNotebook(state);
+    expect(activeTheoryMapDocument(restored).cardEdges).toEqual([edge]);
     expect(activeTheoryMapDocument(restored).cards).toEqual([
       { id: "whole-note-card", type: "note", noteId: "fixture-summary" },
       {
@@ -96,8 +104,55 @@ describe("independent theory map documents", () => {
     ]);
 
     const removed = removeTheoryMapCard(restored, "single-line-card");
+    expect(activeTheoryMapDocument(removed).cardEdges).toEqual([]);
     expect(activeTheoryMapDocument(removed).cards).toEqual([
       { id: "whole-note-card", type: "note", noteId: "fixture-summary" },
+    ]);
+  });
+  it("keeps multi-block, symbol and term cards when normalizing a map", () => {
+    let state = addTheoryMapDocument(
+      ensureTheoryMaps(createResearchNotebook()),
+      "白板卡片",
+      ["fixture-summary"],
+    );
+    state.notes = state.notes.map((note) =>
+      note.id === "fixture-summary"
+        ? {
+            ...note,
+            blocks: [
+              ...note.blocks,
+              { id: "fixture-summary:second", type: "paragraph", text: "第二条" },
+            ],
+          }
+        : note,
+    );
+    const doc = activeTheoryMapDocument(state);
+    state = updateTheoryMapDocument(state, {
+      ...doc,
+      cards: [
+        {
+          id: "lines",
+          type: "line",
+          noteId: "fixture-summary",
+          blockId: "fixture-summary:text",
+          blockIds: ["fixture-summary:text", "fixture-summary:second"],
+        },
+        { id: "symbol", type: "symbol", symbolId: "example-matrix" },
+        { id: "term", type: "term", termId: "term-example" },
+      ],
+    });
+
+    const restored = normalizeResearchNotebook(state);
+    expect(activeTheoryMapDocument(restored).cards).toEqual([
+      {
+        id: "lines",
+        type: "line",
+        noteId: "fixture-summary",
+        blockId: "fixture-summary:text",
+        blockIds: ["fixture-summary:text", "fixture-summary:second"],
+      },
+      { id: "symbol", type: "symbol", symbolId: "example-matrix" },
+      { id: "term", type: "term", termId: "term-example" },
     ]);
   });
   it("stores only explicit map role overrides instead of freezing every inherited note role", () => {

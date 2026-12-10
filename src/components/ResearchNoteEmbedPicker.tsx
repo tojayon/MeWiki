@@ -13,10 +13,38 @@ import ResearchReadOnlyContent from './ResearchReadOnlyContent.tsx';
 import { ResearchNoteLinkContext } from './ResearchNoteLinkContext.ts';
 import './ResearchNoteEmbed.css';
 
+type NoteContentSelection = Pick<ResearchNoteEmbedBlock, 'sourceNoteId' | 'blockIds' | 'sourceTitle'>;
+
 export default function ResearchNoteEmbedPicker({ state, ownerNoteId, blockId, initial, targetContainer, onSelect, onClose }: {
   state: ResearchNotebookState; ownerNoteId: string; blockId: string; initial?: ResearchNoteEmbedBlock;
   targetContainer?: ResearchBlockContainer;
-  onSelect: (block: ResearchNoteEmbedBlock) => void; onClose: () => void;
+  onSelect: (block: ResearchNoteEmbedBlock) => void;
+  onClose: () => void;
+}) {
+  useLocale();
+  const asBlock = (selection: NoteContentSelection): ResearchNoteEmbedBlock => ({ ...selection, id: blockId, type: 'noteEmbed' });
+  return <ResearchNoteContentPicker state={state} initial={initial} onClose={onClose}
+    title={initial ? t('调整引用内容') : t('引用笔记内容')}
+    actionLabel={initial ? t('保存引用范围') : t('插入引用')}
+    testId="research-note-embed-picker"
+    validateSelection={selection => {
+      const block = asBlock(selection);
+      const notes = initial ? state.notes : insertResearchBlock(state, ownerNoteId, block, undefined, targetContainer).notes;
+      return noteEmbedSelectionError(notes, { noteId: ownerNoteId, blockId }, block);
+    }}
+    onSelect={selection => onSelect(asBlock(selection))}
+  />;
+}
+
+export function ResearchNoteContentPicker({ state, initial, title, actionLabel, testId, validateSelection, onSelect, onClose }: {
+  state: ResearchNotebookState;
+  initial?: NoteContentSelection;
+  title: string;
+  actionLabel: string;
+  testId: string;
+  validateSelection?: (selection: NoteContentSelection) => string | null;
+  onSelect: (selection: NoteContentSelection) => void;
+  onClose: () => void;
 }) {
   useLocale();
   const [query, setQuery] = useState('');
@@ -28,12 +56,8 @@ export default function ResearchNoteEmbedPicker({ state, ownerNoteId, blockId, i
   const rows = useMemo(() => source ? flattenResearchBlocks(source.blocks) : [], [source]);
   const numbers = useMemo(() => new Map(rows.map((block, index) => [block.id, index + 1])), [rows]);
   const outline = useMemo(() => source ? buildResearchOutline(source.blocks) : [], [source]);
-  const selection: ResearchNoteEmbedBlock = { id: blockId, type: 'noteEmbed', sourceNoteId: sourceId, blockIds: source ? orderedNoteEmbedIds(source, selected) : selected, ...(source ? { sourceTitle: source.title } : {}) };
-  const validate = (ids: string[]) => {
-    const candidate = { ...selection, blockIds: ids };
-    const notes = initial ? state.notes : insertResearchBlock(state, ownerNoteId, candidate, undefined, targetContainer).notes;
-    return noteEmbedSelectionError(notes, { noteId: ownerNoteId, blockId }, candidate);
-  };
+  const selection: NoteContentSelection = { sourceNoteId: sourceId, blockIds: source ? orderedNoteEmbedIds(source, selected) : selected, ...(source ? { sourceTitle: source.title } : {}) };
+  const validate = (ids: string[]) => validateSelection?.({ ...selection, blockIds: ids }) ?? null;
   const issue = validate(selected);
   const toggle = (id: string) => {
     setError('');
@@ -61,12 +85,13 @@ export default function ResearchNoteEmbedPicker({ state, ownerNoteId, blockId, i
     </div>;
   };
   const renderBlocks = (blocks: ResearchNotebookBlock[]) => <div className="research-note-blocks research-note-embed-document">{blocks.map(render)}</div>;
-  return <DeviceInspectorModal open hideHeader title={initial ? t('调整引用内容') : t('引用笔记内容')} testId="research-note-embed-picker" className="research-note-embed-picker" onClose={onClose}>
+  return <DeviceInspectorModal open hideHeader title={title} testId={testId} className="research-note-embed-picker" onClose={onClose}>
     <div className="research-note-embed-picker-toolbar" role="toolbar" aria-label={t("引用内容操作")}>
       <label className="research-note-embed-search"><Search size={16} aria-hidden="true" /><input data-ui="search-input" aria-label={t("搜索来源笔记")} placeholder={t("搜索笔记标题或标签…")} value={query} onChange={event => setQuery(event.target.value)} autoFocus /></label>
       <span className="research-note-embed-count" role="status" title={t("勾选的内容会随来源更新；新增的其他内容不会自动加入")}>{t("已选择")} {selection.blockIds.length}  {t("项")}</span>
       <button type="button" onClick={onClose}>{t("取消")}</button>
-      <button type="button" disabled={!selected.length || !!issue} onClick={() => { if (issue) { setError(issue); return; } onSelect(selection); }}>{initial ? t('保存引用范围') : t('插入引用')}</button>
+      <button type="button" disabled={!source || !selection.blockIds.length || !!issue}
+        onClick={() => onSelect(selection)}>{actionLabel}</button>
     </div>
     <div className="research-note-embed-picker-body">
       <ResearchClassifiedList className="research-note-embed-notes" choices={choices} selectedId={sourceId} activeTags={source?.tags} query={query} label={t("来源笔记")} storageKey="mewiki:note-embed-source-folds"

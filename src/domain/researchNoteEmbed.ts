@@ -25,7 +25,7 @@ export function orderedNoteEmbedIds(note: ResearchNote, ids: readonly string[]):
   const selected = new Set(ids);
   return flattenResearchBlocks(note.blocks).filter(block => selected.has(block.id) && !findResearchBlock(note.blocks, block.id)!.path.some(owner => selected.has(researchContainerId(owner)))).map(block => block.id);
 }
-export function resolveNoteEmbed(notes: readonly ResearchNote[], reference: ResearchNoteEmbedBlock) {
+export function resolveNoteEmbed(notes: readonly ResearchNote[], reference: Pick<ResearchNoteEmbedBlock, 'sourceNoteId' | 'blockIds'>) {
   const note = notes.find(item => item.id === reference.sourceNoteId);
   const currentIds = note ? orderedNoteEmbedIds(note, reference.blockIds) : [];
   const missing = reference.blockIds.filter(id => !note || !findResearchBlock(note.blocks, id));
