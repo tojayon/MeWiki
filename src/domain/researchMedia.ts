@@ -1,6 +1,6 @@
 import { unified } from "unified";
 import remarkParse from "remark-parse";
-import type { ResearchNotebookBlock } from "./researchNotebook.ts";
+import type { ResearchNotebookBlock, ResearchNotebookState } from "./researchNotebook.ts";
 import { mediaFileMime, mediaKindFromMime, mediaKindLabels, type ResearchMediaKind } from "./researchMediaFormats.ts";
 export { canonicalMediaMime, mediaFileAccept, mediaFileKind, mediaFileMime, mediaHeaderInfo, mediaKindFromMime, mediaKindLabels, mediaMimeExtensions } from "./researchMediaFormats.ts";
 export type { ResearchMediaKind } from "./researchMediaFormats.ts";
@@ -10,6 +10,31 @@ export const MEDIA_CHUNK_BYTES = 8 * 1024 * 1024;
 export const BROWSER_MEDIA_BYTES = 100_000_000;
 export const IMAGE_PREVIEW_PIXELS = 40_000_000;
 export const mediaAssetIdPattern = /^[a-f0-9]{64}$/;
+export const imageLibraryNameLimit = 512;
+export interface ResearchLibraryImage { assetId: string; name: string; originalAssetId?: string }
+
+export function addResearchLibraryImage(images: ResearchLibraryImage[], image: ResearchLibraryImage): ResearchLibraryImage[] {
+  const existingAsset = images.findIndex(item => item.assetId === image.assetId);
+  if (existingAsset >= 0) return images;
+  if (image.originalAssetId) {
+    const existingOriginal = images.findIndex(item => item.originalAssetId === image.originalAssetId);
+    if (existingOriginal >= 0) return images.map((item, index) => index === existingOriginal ? image : item);
+  }
+  return [image, ...images];
+}
+
+export function normalizeResearchImageLibrary(value: unknown): ResearchLibraryImage[] {
+  if (!Array.isArray(value)) return [];
+  const images = new Map<string, ResearchLibraryImage>();
+  for (const image of value) {
+    if (!image || typeof image.assetId !== 'string' || !mediaAssetIdPattern.test(image.assetId) ||
+        typeof image.name !== 'string' || !image.name.trim() || image.name.length > imageLibraryNameLimit ||
+        images.has(image.assetId)) continue;
+    const originalAssetId = typeof image.originalAssetId === 'string' && mediaAssetIdPattern.test(image.originalAssetId) && image.originalAssetId !== image.assetId ? image.originalAssetId : undefined;
+    images.set(image.assetId, { assetId: image.assetId, name: image.name, ...(originalAssetId ? { originalAssetId } : {}) });
+  }
+  return [...images.values()];
+}
 export interface ResearchMediaAsset {
   id: string;
   name: string;
@@ -22,12 +47,15 @@ export interface ResearchMediaAsset {
   height?: number;
   preview?: { width: number; height: number; mimeType: string };
 }
-export type ResearchMediaSource = { type: "asset"; assetId: string } | { type: "url"; url: string };
+export type ResearchMediaAssetSource = { type: "asset"; assetId: string };
+export type ResearchMediaSource = ResearchMediaAssetSource | { type: "url"; url: string };
 export interface ResearchMediaBlock {
   id: string;
   type: "media";
   kind: ResearchMediaKind;
   source?: ResearchMediaSource;
+  /** The source displays the rendered PNG. This separate asset preserves the editable Illustrator file. */
+  illustratorOriginal?: ResearchMediaAssetSource;
   caption?: string;
   alt?: string;
   /** Preserved verbatim when an old local path cannot be read by the browser. */
@@ -62,6 +90,7 @@ export function normalizeMediaBlock(value: unknown): ResearchMediaBlock {
     throw new Error("媒体来源无效，附件引用已保留，请检查资料库。");
   };
   const source = normalizeSource(block.source);
+  const original = block.kind === "image" && source?.type === "asset" ? normalizeSource(block.illustratorOriginal) : undefined;
   const poster = block.kind === "video" ? normalizeSource(block.poster) : undefined;
   const playback = block.playback && ["audio", "video"].includes(block.kind) ? {
     ...(typeof block.playback.rate === "number" && Number.isFinite(block.playback.rate) ? { rate: Math.min(4, Math.max(0.25, block.playback.rate)) } : {}),
@@ -70,6 +99,7 @@ export function normalizeMediaBlock(value: unknown): ResearchMediaBlock {
   const align = block.display?.align;
   const width = block.display?.widthPercent;
   return { id: block.id, type: "media", kind: block.kind, ...(source ? { source } : {}),
+    ...(original?.type === "asset" && source?.type === "asset" && original.assetId !== source.assetId ? { illustratorOriginal: original } : {}),
     ...(poster ? { poster } : {}), ...(playback ? { playback } : {}),
     ...(block.kind === "pdf" && block.document ? { document: { ...(Number.isSafeInteger(block.document.page) && block.document.page! > 0 ? { page: block.document.page } : {}) } } : {}),
     ...(typeof block.caption === "string" ? { caption: block.caption } : {}),
@@ -114,7 +144,8 @@ export function serializeResearchMediaMarkdown(block: ResearchMediaBlock): strin
   const escape = (text: string) => text.replace(/[\\[\]]/g, "\\$&").replace(/\r?\n/g, " ");
   const safeUrl = url.replaceAll("(", "%28").replaceAll(")", "%29");
   const media = block.kind === "image" ? `![${escape(block.alt ?? "")}](${safeUrl})` : `[${escape(block.alt || mediaKindLabels[block.kind])}](${safeUrl})`;
-  return [media, block.caption].filter(Boolean).join("\n\n");
+  const original = block.illustratorOriginal && `[Adobe Illustrator (.ai)](webbench-asset:${block.illustratorOriginal.assetId})`;
+  return [media, block.caption, original].filter(Boolean).join("\n\n");
 }
 export function researchMediaAssetIds(blocks: ResearchNotebookBlock[]): string[] {
   const ids = new Set<string>();
@@ -128,5 +159,17 @@ export function researchMediaAssetIds(blocks: ResearchNotebookBlock[]): string[]
     }
   };
   visit(blocks);
+  return [...ids];
+}
+
+export function researchLibraryMediaAssetIds(notebook: Pick<ResearchNotebookState, 'notes' | 'imageLibrary'>): string[] {
+  const ids = new Set<string>();
+  for (const image of notebook.imageLibrary ?? []) {
+    ids.add(image.assetId);
+    if (image.originalAssetId && mediaAssetIdPattern.test(image.originalAssetId)) ids.add(image.originalAssetId);
+  }
+  for (const note of notebook.notes) {
+    for (const id of researchMediaAssetIds(note.blocks)) ids.add(id);
+  }
   return [...ids];
 }

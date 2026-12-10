@@ -79,6 +79,20 @@ describe("local library HTTP boundary", () => {
     expect(await response.json()).toEqual({ directory: null, file: null });
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
+  it("stores custom bucket credentials behind the local API without returning them", async () => {
+    const base = await start();
+    const headers = { "Content-Type": "application/json", "X-WebBench-Request": "research-library" };
+    const configuration = { endpoint: "https://objects.example.test", region: "us-east-1", bucket: "private-library",
+      prefix: "mewiki/attachments", forcePathStyle: false, accessKeyId: "private-access", secretAccessKey: "private-secret" };
+    const response = await fetch(base + "/object-storage", { method: "PUT", headers, body: JSON.stringify(configuration) });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ enabled: true, hasCredentials: true, bucket: configuration.bucket });
+    const status = await fetch(base + "/object-storage");
+    const visible = await status.text();
+    expect(status.status).toBe(200);
+    expect(visible).not.toContain(configuration.accessKeyId);
+    expect(visible).not.toContain(configuration.secretAccessKey);
+  });
   it("rejects cross-origin mutations and malformed requests before touching files", async () => {
     const url = await start();
     const headers = {

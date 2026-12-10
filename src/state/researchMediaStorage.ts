@@ -1,7 +1,7 @@
 import { BROWSER_MEDIA_BYTES, IMAGE_PREVIEW_PIXELS, validateMediaFile, type ResearchMediaAsset } from "../domain/researchMedia.ts";
 import { hashMediaBlob, researchMediaClient, type MediaProgressListener } from "./researchMediaClient.ts";
 import type { ResearchNotebookState } from "../domain/researchNotebook.ts";
-import { researchMediaAssetIds } from "../domain/researchMedia.ts";
+import { researchLibraryMediaAssetIds } from "../domain/researchMedia.ts";
 import { mediaHeaderInfo, type MediaHeaderInfo } from "../domain/researchMediaFormats.ts";
 import { meWikiManualAsset, readMeWikiManualAsset } from "../domain/meWikiManualAssets.ts";
 import { isUserFontMime, MAX_USER_FONT_BYTES } from '../domain/researchFonts.ts';
@@ -108,7 +108,7 @@ export function browserFontStore(libraryId: string): BrowserMediaStore {
   return store;
 }
 export async function prepareBrowserMediaMigration(directory: string, notebook: ResearchNotebookState, sourceDirectory: string | null, libraryId = 'default'): Promise<string | undefined> {
-  const ids = researchMediaAssetIds(notebook.notes.flatMap(note => note.blocks));
+  const ids = researchLibraryMediaAssetIds(notebook);
   const fontStore = browserFontStore(libraryId);
   const fonts = !sourceDirectory && typeof indexedDB !== 'undefined' ? await fontStore.listFonts() : [];
   ids.push(...fonts.map(font => font.id).filter(id => !ids.includes(id)));

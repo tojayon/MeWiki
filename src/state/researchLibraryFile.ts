@@ -3,7 +3,7 @@ import type { ResearchNotebookState } from "../domain/researchNotebook.ts";
 import { flattenResearchBlocks } from "../domain/researchBlockTree.ts";
 import { normalizeResearchSymbolOrganization } from "../domain/researchSymbolOrganization.ts";
 import { formulaLatexError } from "../domain/formulaLatex.ts";
-import { migrateResearchMediaNotebook, normalizeMediaBlock } from "../domain/researchMedia.ts";
+import { imageLibraryNameLimit, mediaAssetIdPattern, migrateResearchMediaNotebook, normalizeMediaBlock } from "../domain/researchMedia.ts";
 import { normalizeBookmarkBlock } from "../domain/researchBookmark.ts";
 import { isResearchRichBlock, normalizeResearchRichBlock } from "../domain/researchRichContent.ts";
 import { normalizeNoteEmbed } from '../domain/researchNoteEmbed.ts';
@@ -61,6 +61,17 @@ const schema = {
     activeNoteId: string,
     activeSymbolId: string,
     activeTermId: string,
+    imageLibrary: {
+      type: 'array',
+      items: {
+        type: 'object', required: ['assetId', 'name'], additionalProperties: false,
+        properties: {
+          assetId: { type: 'string', pattern: mediaAssetIdPattern.source },
+          name: { type: 'string', pattern: '\\S', maxLength: imageLibraryNameLimit },
+          originalAssetId: { type: 'string', pattern: mediaAssetIdPattern.source },
+        },
+      },
+    },
     notes: {
       type: "array",
       items: {
@@ -407,6 +418,7 @@ export function assertResearchLibraryNotebook(
   uniqueIds(state.notes);
   uniqueIds(state.symbols);
   if (state.terms) uniqueIds(state.terms);
+  if (state.imageLibrary) uniqueIds(state.imageLibrary.map(image => ({ id: image.assetId })));
   state.terms?.forEach(term => {
     if (!term.aliasEntries) return;
     uniqueIds(term.aliasEntries);

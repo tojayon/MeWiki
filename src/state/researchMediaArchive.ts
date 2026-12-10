@@ -1,6 +1,6 @@
 import { BlobWriter, TextReader, ZipWriter } from "@zip.js/zip.js";
 import { serializeResearchMarkdown, type ResearchNotebookState } from "../domain/researchNotebook.ts";
-import { researchMediaAssetIds, mediaMimeExtensions } from "../domain/researchMedia.ts";
+import { researchLibraryMediaAssetIds, researchMediaAssetIds, mediaMimeExtensions } from "../domain/researchMedia.ts";
 import { browserMediaStore, browserFontStore } from "./researchMediaStorage.ts";
 import { createResearchLibraryFile } from "./researchLibraryFile.ts";
 import { expandNoteEmbedBlocks } from '../domain/researchNoteEmbed.ts';
@@ -59,7 +59,8 @@ type StoredMedia = NonNullable<Awaited<ReturnType<typeof browserMediaStore.get>>
 
 export async function createBrowserMediaArchive(state: ResearchNotebookState, format: "library" | "markdown", noteId?: string, sourceStore: Pick<typeof browserMediaStore, 'get'> = browserMediaStore, libraryId = 'default'): Promise<Blob> {
   const notes = format === "markdown" && noteId ? state.notes.filter(note => note.id === noteId) : state.notes;
-  const ids = researchMediaAssetIds(notes.flatMap(note => format === 'markdown' ? expandNoteEmbedBlocks(state.notes, note.blocks, note.id) : note.blocks));
+  const ids = format === 'library' ? researchLibraryMediaAssetIds(state)
+    : researchMediaAssetIds(notes.flatMap(note => expandNoteEmbedBlocks(state.notes, note.blocks, note.id)));
   const fontStore = browserFontStore(libraryId);
   const fonts = format === 'library' && typeof indexedDB !== 'undefined' ? await fontStore.listFonts() : [];
   ids.push(...fonts.map(font => font.id).filter(id => !ids.includes(id)));

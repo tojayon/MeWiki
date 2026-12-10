@@ -7,7 +7,7 @@ export const mediaMimeExtensions: Record<string, string> = {
   "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif",
   "audio/mpeg": "mp3", "audio/wav": "wav", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/webm": "weba",
   "video/mp4": "mp4", "video/webm": "webm",
-  "application/pdf": "pdf", "application/octet-stream": "bin",
+  "application/pdf": "pdf", "application/octet-stream": "bin", "application/postscript": "ai",
   "application/msword": "doc", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
   "application/vnd.ms-excel": "xls", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
   "application/vnd.ms-powerpoint": "ppt", "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
@@ -35,6 +35,12 @@ export function mediaFileMime(file: { name: string; type: string }): string {
   // Unknown formats are downloadable originals only. Never serve active formats inline.
   if (Object.hasOwn(mediaMimeExtensions, mime)) return mime;
   return /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(mime) ? "application/octet-stream" : "";
+}
+export function isIllustratorFile(file: { name: string }): boolean {
+  return /\.ai$/i.test(file.name);
+}
+export function mediaBlockFileKind(file: { name: string; type: string }): ResearchMediaKind | undefined {
+  return isIllustratorFile(file) ? "image" : mediaFileKind(file);
 }
 export function mediaFileKind(file: { name: string; type: string }): ResearchMediaKind | undefined {
   return mediaKindFromMime(mediaFileMime(file));

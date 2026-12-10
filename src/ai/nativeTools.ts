@@ -94,7 +94,7 @@ function knownAssets(ctx: AiToolContext): Set<string> {
   };
   for (const note of ctx.state.notes.filter(note => ctx.noteIds.has(note.id))) for (const block of flattenResearchBlocks(note.blocks)) {
     textAssets(blockFields(block));
-    const sources = block.type === 'media' ? [block.source, block.poster] : block.type === 'citation' ? [block.pdf] : block.type === 'dataset' ? [block.source] : [];
+    const sources = block.type === 'media' ? [block.source, block.illustratorOriginal, block.poster] : block.type === 'citation' ? [block.pdf] : block.type === 'dataset' ? [block.source] : [];
     for (const source of sources) if (source?.type === 'asset' && /^[a-f0-9]{64}$/.test(source.assetId)) result.add(source.assetId);
   }
   return result;

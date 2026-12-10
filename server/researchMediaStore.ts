@@ -33,6 +33,7 @@ import {
   canonicalMediaMime,
   mediaFileMime,
   mediaMimeExtensions,
+  researchLibraryMediaAssetIds,
   researchMediaAssetIds,
   type ResearchMediaAsset,
 } from "../src/domain/researchMedia.ts";
@@ -338,12 +339,49 @@ export class ResearchMediaStore {
     { controller: AbortController; promise: Promise<void> }
   >();
   private readonly exports = new Map<string, ExportPlan>();
-  constructor(
-    library: ResearchLibraryStore,
-    options: { remoteAddressPolicy?: (address: string) => boolean } = {},
-  ) {
+  constructor(library: ResearchLibraryStore, options: { remoteAddressPolicy?: (address: string) => boolean } = {}) {
     this.library = library;
     this.remoteAddressPolicy = options.remoteAddressPolicy ?? publicAddress;
+  }
+  private async objectStorage() {
+    return this.library.configuredObjectStorage();
+  }
+
+  private async cacheRemoteOriginal(directory: string, asset: ResearchMediaAsset) {
+    const filename = path.join(directory, "assets", `${asset.id}.${extensions[asset.mimeType]}`);
+    let corruptLocalCopy = false;
+    try {
+      const info = await regularFile(filename);
+      if (info.size === asset.size && await fileHash(filename) === asset.sha256) return filename;
+      corruptLocalCopy = true;
+    } catch (error) {
+      if (!(error instanceof ResearchLibraryError && error.status === 404)) throw error;
+    }
+    const storage = await this.objectStorage();
+    if (!storage) throw new ResearchLibraryError("附件不存在，请重新关联原文件。", 404);
+    let object;
+    try { object = await storage.get(asset.id); }
+    catch { fail("云端附件暂时不可用，请检查存储桶权限或恢复附件。", 503); }
+    if (object.size !== asset.size || object.mimeType !== asset.mimeType)
+      throw new ResearchLibraryError("云端附件与资料记录不一致。", 409);
+    const temporary = filename + "." + crypto.randomUUID() + ".tmp";
+    try {
+      await writeStream(object.stream, temporary, MAX_MEDIA_BYTES, asset.size, asset.sha256);
+      if (corruptLocalCopy) {
+        const recovery = await safeDirectory(directory, ".media-recovery", asset.id, crypto.randomUUID());
+        const backup = path.join(recovery, `original.${extensions[asset.mimeType]}`);
+        await copyFile(filename, backup);
+        if (await fileHash(filename) !== await fileHash(backup)) fail("本地附件恢复备份校验失败，已保留原文件。", 409);
+        await atomicJson(path.join(recovery, "recovery.json"), {
+          id: asset.id,
+          createdAt: new Date().toISOString(),
+          reason: "object-storage-repair",
+          files: [{ name: path.basename(filename), present: true }],
+        });
+      }
+      await replaceFile(temporary, filename);
+      return filename;
+    } finally { await rm(temporary, { force: true }); }
   }
 
   private async serial<T>(key: string, task: () => Promise<T>): Promise<T> {
@@ -377,6 +415,38 @@ export class ResearchMediaStore {
   }
   async asset(expected: string, id: string): Promise<ResearchMediaAsset> {
     return await this.assetAt(await this.directory(expected), id);
+  }
+  async assets(expected: string): Promise<ResearchMediaAsset[]> {
+    const directory = await this.directory(expected);
+    const base = path.join(directory, "assets");
+    let names: string[];
+    try {
+      const info = await lstat(base);
+      if (!info.isDirectory() || info.isSymbolicLink()) fail("附件目录无效，不能使用符号链接。", 400);
+      names = await readdir(base);
+    } catch (error) {
+      if (missing(error)) return [];
+      throw error;
+    }
+    const assets: ResearchMediaAsset[] = [];
+    for (const name of names) if (/^[a-f0-9]{64}\.json$/.test(name)) assets.push(await this.assetAt(directory, name.slice(0, -5)));
+    return assets.sort((left, right) => left.name.localeCompare(right.name));
+  }
+  async syncObjectStorage(directory: string, ids?: string[]) {
+    const resolved = await this.directory(directory);
+    const storage = await this.objectStorage();
+    if (!storage) fail("尚未启用对象存储。", 409);
+    const assets = ids ? await Promise.all(ids.map(id => this.assetAt(resolved, checkId(id)))) : await this.assets(directory);
+    let uploaded = 0;
+    for (const asset of assets) {
+      if (await storage.verify(asset.id, { size: asset.size, sha256: asset.sha256 })) continue;
+      const content = await this.contentAt(resolved, asset.id, false);
+      if ((await fileHash(content.filename)) !== asset.sha256) fail("本地附件校验失败，未同步到对象存储。", 409);
+      await storage.put(asset.id, createReadStream(content.filename), { size: asset.size, mimeType: asset.mimeType });
+      if (!(await storage.verify(asset.id, { size: asset.size, sha256: asset.sha256 }))) fail("对象存储回读校验失败。", 502);
+      uploaded++;
+    }
+    return { total: assets.length, uploaded };
   }
   async fonts(expected: string): Promise<ResearchMediaAsset[]> {
     const directory = await this.directory(expected);
@@ -415,10 +485,12 @@ export class ResearchMediaStore {
       `${asset.id}.${extensions[asset.mimeType]}`,
     );
     try {
-      const info = await regularFile(filename);
-      return (
-        info.size === asset.size && (await fileHash(filename)) === asset.sha256
-      );
+      try {
+        const info = await regularFile(filename);
+        if (info.size === asset.size && (await fileHash(filename)) === asset.sha256) return true;
+      } catch (error) { if (!(error instanceof ResearchLibraryError && error.status === 404)) throw error; }
+      const storage = await this.objectStorage();
+      return storage ? await storage.verify(asset.id, { size: asset.size, sha256: asset.sha256 }) : false;
     } catch (error) {
       if (error instanceof ResearchLibraryError && error.status === 404)
         return false;
@@ -461,11 +533,7 @@ export class ResearchMediaStore {
     asset: ResearchMediaAsset,
   ) {
     if (await this.healthyPreview(directory, asset)) return asset;
-    const filename = path.join(
-      directory,
-      "assets",
-      `${asset.id}.${extensions[asset.mimeType]}`,
-    );
+    const filename = await this.cacheRemoteOriginal(directory, asset);
     return await this.publish(directory, filename, asset);
   }
   async content(
@@ -489,6 +557,7 @@ export class ResearchMediaStore {
       "assets",
       preview ? `${id}.preview.webp` : `${id}.${extensions[asset.mimeType]}`,
     );
+    if (!preview) await this.cacheRemoteOriginal(directory, asset);
     const info = await regularFile(filename);
     if (!preview && info.size !== asset.size)
       fail("附件大小与记录不一致，请重新关联文件。", 409);
@@ -692,6 +761,12 @@ export class ResearchMediaStore {
     )
       fail("替换附件的完整性校验失败，原有文件保持不变。", 409);
     await this.checkFileType(filename, item.mimeType);
+    const storage = await this.objectStorage();
+    if (storage) {
+      await storage.put(item.sha256, createReadStream(filename), { size: item.size, mimeType: item.mimeType });
+      if (!(await storage.verify(item.sha256, { size: item.size, sha256: item.sha256 })))
+        fail("云端附件上传后校验失败，资料内容尚未发布。", 502);
+    }
     const base = await safeDirectory(directory, "assets");
     const asset: ResearchMediaAsset = existing
       ? { ...existing }
@@ -969,6 +1044,11 @@ export class ResearchMediaStore {
         await copyFile(original.filename, temporary);
         if ((await fileHash(temporary)) !== id)
           fail("附件迁移校验失败，已保留原资料库。", 409);
+        const storage = await this.objectStorage();
+        if (storage) {
+          await storage.put(id, createReadStream(temporary), { size: asset.size, mimeType: asset.mimeType });
+          if (!(await storage.verify(id, { size: asset.size, sha256: id }))) fail("迁移附件至云端后校验失败。", 502);
+        }
         await rename(
           temporary,
           path.join(targetBase, `${id}.${extensions[asset.mimeType]}`),
@@ -1017,11 +1097,8 @@ export class ResearchMediaStore {
         ? (await this.library.read(libraryId)).directory
         : sourceDirectory;
     if (source) await this.copyAssets(source, target.directory);
-    for (const id of new Set(
-      request.notebook.notes.flatMap((note) =>
-        researchMediaAssetIds(note.blocks),
-      ),
-    )) {
+    if (await this.objectStorage()) await this.syncObjectStorage(target.directory);
+    for (const id of researchLibraryMediaAssetIds(request.notebook)) {
       const original = await this.contentAt(target.directory, id, false);
       if ((await fileHash(original.filename)) !== id)
         fail("附件迁移校验失败，笔记保存位置尚未更改。", 409);
@@ -1070,8 +1147,7 @@ export class ResearchMediaStore {
         name: RESEARCH_LIBRARY_FILENAME,
         bytes: Buffer.from(json(file)),
       });
-      for (const note of request.notebook.notes)
-        for (const id of researchMediaAssetIds(note.blocks)) ids.add(id);
+      for (const id of researchLibraryMediaAssetIds(file.notebook)) ids.add(id);
       const assetBase = await safeDirectory(directory, "assets");
       for (const name of await readdir(assetBase))
         if (/^[a-f0-9]{64}\.json$/.test(name)) ids.add(name.slice(0, -5));
@@ -1091,8 +1167,7 @@ export class ResearchMediaStore {
             const history = await parseResearchLibraryFile(
               await readFile(filename, "utf8"),
             );
-            for (const note of history.notebook.notes)
-              for (const id of researchMediaAssetIds(note.blocks)) ids.add(id);
+            for (const id of researchLibraryMediaAssetIds(history.notebook)) ids.add(id);
             plan.files.push({
               name: folder + "/" + name,
               filename,
@@ -1301,9 +1376,8 @@ export class ResearchMediaStore {
             );
         }
         for (const snapshot of snapshots)
-          for (const note of snapshot.notebook.notes)
-            for (const id of researchMediaAssetIds(note.blocks))
-              if (!assets.has(id)) fail("备份缺少笔记引用的附件，已停止导入。");
+          for (const id of researchLibraryMediaAssetIds(snapshot.notebook))
+            if (!assets.has(id)) fail("备份缺少笔记或图片库引用的附件，已停止导入。");
         await this.directory(expected);
         // Only validated originals are published. Failure before this point cannot alter visible notes or resources.
         for (const { asset, filename } of assets.values()) {

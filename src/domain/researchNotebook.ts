@@ -87,7 +87,7 @@ import {
   updateResearchBlockTree,
   type ResearchBlockContainer,
 } from "./researchBlockTree.ts";
-import { legacyResearchImage, migrateResearchMediaNotebook, normalizeMediaBlock, serializeResearchMediaMarkdown, type ResearchMediaBlock } from "./researchMedia.ts";
+import { legacyResearchImage, migrateResearchMediaNotebook, normalizeMediaBlock, normalizeResearchImageLibrary, serializeResearchMediaMarkdown, type ResearchLibraryImage, type ResearchMediaBlock } from "./researchMedia.ts";
 import { normalizeBookmarkBlock, serializeBookmarkMarkdown, type ResearchBookmarkBlock } from "./researchBookmark.ts";
 import { normalizeExternalBlock, externalContentText, type ExternalContentBlock } from '../integrations/externalContent.ts';
 import { normalizeNoteEmbed, resolveNoteEmbed, noteEmbedSelectionError, noteEmbedBlockLabel, type ResearchNoteEmbedBlock } from './researchNoteEmbed.ts';
@@ -167,6 +167,7 @@ export interface ResearchNotebookState {
   symbols: ResearchSymbolEntry[];
   terms?: ResearchTermEntry[];
   notes: ResearchNote[];
+  imageLibrary?: ResearchLibraryImage[];
   modelLibraryVersion?: number;
   noteFilters?: ResearchNoteFilters;
   symbolFilters?: ResearchSymbolFilters;
@@ -975,6 +976,7 @@ export function normalizeResearchNotebook(
       ? { activeTermId: state.activeTermId }
       : {}),
     notes: migratedNotes,
+    ...(Array.isArray(state.imageLibrary) ? { imageLibrary: normalizeResearchImageLibrary(state.imageLibrary) } : {}),
     ...(state.noteFilters
       ? { noteFilters: normalizeNoteFilters(state.noteFilters) }
       : {}),

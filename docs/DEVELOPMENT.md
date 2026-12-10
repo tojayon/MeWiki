@@ -118,6 +118,8 @@ AI 原位置逐项审阅：`AiInlineSuggestion` 在块／标签／属性附近�
 
 ## 目录与边界
 
+本地图片库在 `ResearchNotebook` 左侧切换，条目保存在资料库的可选 `imageLibrary` 字段，按原件 SHA-256 去重。原件和缩略图使用既有附件服务或浏览器附件存储。迁移与整库 ZIP 通过 `researchLibraryMediaAssetIds()` 收集笔记和图片库引用，单篇 Markdown 只收集该笔记可见的资源。图片插入后使用原生媒体块。操作见[本地图片库](wiki/10-media.md#本地图片库)，验收入口为 `e2e/research-image-library.spec.ts` 和 `researchMediaArchive.test.ts`。
+
 | 目录 | 内容 |
 | --- | --- |
 | `src/components/` | 页面编辑、阅读、符号与选择界面 |
@@ -232,6 +234,10 @@ Callout 可在已有的 `text` 之后保存独立 `blocks`。Callout 容器地�
 首次准备时，提供器在 layout effect 中给 `#root` 设置不可交互、辅助技术隐藏及透明状态，不改变布局；注册所选字体、刷新实际文字布局后等待 `document.fonts.ready`，确保本地中文分段也准备好再显示。每次切换也根据当前可见文字、输入值与 placeholder，通过 `document.fonts.load()` 预备默认字库分段，防止自定义字体覆盖全部字形时，切回默认或另一份缺字字体后闪现系统备用字体；用户原件与默认字库并行准备，一方失败不丢弃另一方可用的结果。等待图标通过 body portal 显示，不依赖字体。`withFontLoadingLimit()` 对原件解码和当前页面字库准备分别提供 10 秒上限；内置字库已失败或超时时直接解除屏障，不再对同一请求叠加一次 `document.fonts.ready` 等待。错误保留偏好并回退。后续切换不隐藏页面，加载 effect 保留当前 FontFace，新的结果通过 layout effect 在同一次提交中替换；旧请求取消或迟到不得注册，StrictMode 重设与卸载移除对应 face / 根变量。字体缺失时重新导入同一原件可恢复。回归为 `fontLoading.test.ts`、`userFonts.test.ts`、`e2e/font-loading.spec.ts` 与[实现计划](plans/2026-11-12-font-loading-and-shared-appearance.md)。
 
 `ResearchMediaStore.fonts()` 只查询现有附件目录，不为读取空列表创建 `assets/`；不存在时返回空列表，非目录和符号链接继续拒绝。主软件在工作区挂载时读取字体列表，因此这一步必须保持无写入副作用，不能通过放宽多资料库原件隔离测试掩盖目录创建。
+
+可选 `ObjectStorageConfiguration` 保存在本机服务设置文件中，状态 API 只公开 Endpoint、区域、桶、前缀和 `hasCredentials`。本机 S3 客户端由 `@aws-sdk/client-s3` 延迟构造，绝不发送给 WebView。`ResearchMediaStore.publish()` 在本地 SHA-256 和格式检查后流式上传摘要键，并读取对象 metadata 回验；上传失败时不会发布本地附件元数据。`contentAt()` 在本地原件缓存缺失时从当前桶拉取并重新验证摘要。所有统一媒体上传入口（图片、AI 原件及预览、PDF、字体、音视频、普通附件）因此共用对象存储；ZIP 从本机缓存导出。Endpoint/桶/前缀修改不自动搬迁历史对象，原本地缓存仍留存。云端验收只用注入的 S3 客户端和虚构对象，不连接真实存储。
+
+Illustrator 图片沿用媒体附件 SHA-256 身份：`ResearchMediaBlock.source` 指向本机从 PDF 兼容画板生成的 PNG，`illustratorOriginal` 单独指向原 `.ai` 附件。`application/postscript` 的扩展名保持 `.ai`，内容服务仍按附件下载，不内联执行。附件树投影、AI 读取权限、Markdown 相对资源与完整库迁移都必须包含两个引用；图片库只登记用户显式导入的栅格图片，不自动登记派生预览。PDF.js worker 与资源由本地打包的共享 `researchPdfEngine.ts` 配置，`.ai` 预览上限 100 MB，第一画板最长边限制 2400px。回归见 `researchIllustratorPreview`、`researchMedia.test.ts`、`researchMediaArchive.test.ts` 和 `e2e/research-media.spec.ts`。
 
 `userFonts.ts` 在成功保存并复查目录绑定后发出同窗口事件和按库的浏览器存储通知。界面与导出订阅资源变化刷新列表，界面选择还通过独立偏好事件同步同库窗口。导出所选字体尚未加载时，匹配的资源通知会重新加载，支持在界面设置恢复缺失原件；已加载资源不因通知重载，避免干扰正在生成的图片。`PublicationPage` 根据冻结会话的稳定库 ID 挂载同一外观提供器，操作界面和原文阅读跟随主软件；不挂载笔记工作区或控制器。模板选择仍独立，停用导出插件不影响主软件字体。原件迁移与完整备份保持原机制，界面偏好不随资料 ZIP 转移。实现计划见[界面字体计划](plans/2026-11-12-interface-user-fonts.md)，操作见[手册](wiki/02-workspace.md#使用自己的界面字体)；回归为 `interfaceFonts.test.ts`、`e2e/interface-fonts.spec.ts` 与既有字体、设置和多库场景。
 

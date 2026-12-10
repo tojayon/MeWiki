@@ -1,13 +1,46 @@
 import { createNotebookFixture as createResearchNotebook } from "./testUtils/notebook.ts";
 import { describe, expect, it } from "vitest";
 import { createResearchContentBlock, createResearchNote, convertResearchBlockType, normalizeResearchNotebook, parseResearchMarkdown, serializeResearchMarkdown } from "./researchNotebook.ts";
-import { normalizeMediaBlock, researchMediaAssetIds, serializeResearchMediaMarkdown, validateMediaFile } from "./researchMedia.ts";
+import { addResearchLibraryImage, normalizeMediaBlock, normalizeResearchImageLibrary, researchLibraryMediaAssetIds, researchMediaAssetIds, serializeResearchMediaMarkdown, validateMediaFile } from "./researchMedia.ts";
 import { createResearchLibraryFile, parseResearchLibraryFile } from "../state/researchLibraryFile.ts";
 
 const assetId = "a".repeat(64);
 const image = { id: "picture", type: "media" as const, kind: "image" as const, source: { type: "asset" as const, assetId }, caption: "示例照片", alt: "示例景物", display: { align: "left" as const, widthPercent: 75 } };
 
 describe("research media", () => {
+  it("normalizes an Illustrator image library entry and keeps both asset IDs in library exports", () => {
+    const originalAssetId = "c".repeat(64);
+    const entry = { assetId, originalAssetId, name: "model.ai" };
+    expect(normalizeResearchImageLibrary([entry, { ...entry, name: "duplicate.ai" }, { assetId: "d".repeat(64), originalAssetId: "../outside", name: "invalid.ai" }])).toEqual([
+      entry,
+      { assetId: "d".repeat(64), name: "invalid.ai" },
+    ]);
+    expect(researchLibraryMediaAssetIds({ notes: [], imageLibrary: [entry] })).toEqual([assetId, originalAssetId]);
+  });
+  it('replaces an existing Illustrator preview when its original is imported again', () => {
+    const originalAssetId = 'b'.repeat(64);
+    const previous = { assetId: 'c'.repeat(64), originalAssetId, name: 'model.ai' };
+    const refreshed = { assetId: 'd'.repeat(64), originalAssetId, name: 'model.ai' };
+    expect(addResearchLibraryImage([previous], refreshed)).toEqual([refreshed]);
+    expect(addResearchLibraryImage([previous], previous)).toEqual([previous]);
+    expect(addResearchLibraryImage([previous], { assetId: 'e'.repeat(64), name: 'photo.png' }))
+      .toEqual([{ assetId: 'e'.repeat(64), name: 'photo.png' }, previous]);
+  });
+  it('normalizes stable image-library asset references and includes them in full-library resources', () => {
+    const secondId = 'b'.repeat(64);
+    const originalId = 'c'.repeat(64);
+    const imageLibrary = normalizeResearchImageLibrary([
+      { assetId, name: '山面.png' }, { assetId, name: 'duplicate.png' },
+      { assetId: secondId, name: '火星.png' }, { assetId: '../invalid', name: 'invalid.png' },
+      { assetId: 'c'.repeat(64), name: '   ' }, { assetId: 'd'.repeat(64), name: 'x'.repeat(513) }, null,
+    ]);
+    expect(imageLibrary).toEqual([{ assetId, name: '山面.png' }, { assetId: secondId, name: '火星.png' }]);
+    expect(researchLibraryMediaAssetIds({ notes: [], imageLibrary })).toEqual([assetId, secondId]);
+    const illustrator = { id: 'illustrator-image', type: 'media' as const, kind: 'image' as const,
+      source: { type: 'asset' as const, assetId }, illustratorOriginal: { type: 'asset' as const, assetId: originalId } };
+    expect(researchLibraryMediaAssetIds({ notes: [{ ...createResearchNote(), blocks: [illustrator] }], imageLibrary }))
+      .toEqual([assetId, secondId, originalId]);
+  });
   it("creates a media image instead of an editable Markdown path", () => {
     expect(createResearchContentBlock("image")).toMatchObject({ type: "media", kind: "image" });
   });
@@ -37,6 +70,10 @@ describe("research media", () => {
     ["replay.webm", "application/octet-stream", "video/webm"],
   ])("accepts a supported media file %s with a canonical MIME type", (name, type, mime) => {
     expect(validateMediaFile({ name, type, size: 100 })).toBe(mime);
+  });
+  it("preserves Illustrator attachment MIME and extension", () => {
+    expect(validateMediaFile({ name: "drawing.ai", type: "", size: 100 }, "file")).toBe("application/postscript");
+    expect(validateMediaFile({ name: "drawing.ai", type: "application/postscript", size: 100 }, "file")).toBe("application/postscript");
   });
   it("rejects a file of another kind before replacing an existing media source", () => {
     expect(() => validateMediaFile({ name: "x.png", type: "image/png", size: 100 }, "video")).toThrow(/视频/);
@@ -68,6 +105,18 @@ describe("research media", () => {
     expect(serializeResearchMediaMarkdown(image)).toContain("示例照片");
     expect(researchMediaAssetIds([{ id: "tabs", type: "examples", tabs: [{ id: "t", title: "图", blocks: [image, { ...image, id: "p2" }] }] }])).toEqual([assetId]);
     expect(researchMediaAssetIds([{ id: "list", type: "list", items: [`![图](webbench-asset:${assetId})`] }])).toEqual([assetId]);
+  });
+  it("keeps the Illustrator original together with its PNG preview in attachment exports", async () => {
+    const illustratorOriginal = { type: "asset" as const, assetId: "c".repeat(64) };
+    const block = { ...image, illustratorOriginal };
+    const note = { ...createResearchNote("插图"), blocks: [block] };
+    const state = { ...createResearchNotebook(), notes: [note] };
+    const markdown = serializeResearchMarkdown(note);
+    expect(markdown).toContain(`![示例景物](webbench-asset:${assetId})`);
+    expect(markdown).toContain(`](webbench-asset:${illustratorOriginal.assetId})`);
+    expect(parseResearchMarkdown(markdown).blocks).toEqual([block]);
+    expect((await parseResearchLibraryFile(JSON.stringify(await createResearchLibraryFile(state)))).notebook.notes[0].blocks).toEqual([block]);
+    expect(researchMediaAssetIds([block])).toEqual([assetId, illustratorOriginal.assetId]);
   });
   it("retains unrelated browser notes when a damaged media source needs relinking", () => {
     const note = { ...createResearchNote("重要笔记"), blocks: [{ ...image, source: { type: "url", url: "file:///C:/photo.png" } }] };

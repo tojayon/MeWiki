@@ -41,6 +41,19 @@ describe("complete research library files", () => {
     });
   });
 
+  it('round trips the image library directory without changing attachment identifiers', async () => {
+    const notebook = createResearchNotebook();
+    notebook.imageLibrary = [
+      { assetId: 'a'.repeat(64), name: '月面.png' },
+      { assetId: 'b'.repeat(64), name: '观测 AI.ai', originalAssetId: 'c'.repeat(64) },
+    ];
+    const parsed = await parseResearchLibraryFile(JSON.stringify(await createResearchLibraryFile(notebook)));
+    expect(parsed.notebook.imageLibrary).toEqual(notebook.imageLibrary);
+    const invalid = structuredClone(notebook);
+    invalid.imageLibrary![1].assetId = '../outside';
+    await expect(createResearchLibraryFile(invalid)).rejects.toThrow(/格式/);
+  });
+
   it("rejects changed content, truncated JSON and unsupported file versions", async () => {
     const file = await createResearchLibraryFile(createResearchNotebook());
     file.notebook.notes[0].title = "损坏的数据";

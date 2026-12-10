@@ -97,9 +97,23 @@ export function createResearchLibraryMiddleware(store: ResearchLibraryStore) {
         result = await store.read(libraryId);
       else if (request.method === "GET" && route === prefix + "/history")
         result = await store.history(libraryId);
+      else if (request.method === "GET" && route === researchMediaPrefix + "/assets") {
+        const directory = url.searchParams.get("directory") ?? "";
+        result = await media.assets(directory);
+      }
+      else if (request.method === "GET" && route === prefix + "/object-storage")
+        result = await store.objectStorageStatus();
+      else if (request.method === "POST" && route === prefix + "/object-storage/test")
+        result = await store.testObjectStorage(await body(request) as Parameters<ResearchLibraryStore["testObjectStorage"]>[0]).then(() => ({ connected: true }));
       else {
         const value = await body(request);
-        if (request.method === "POST" && route === prefix + "/catalog")
+        if (request.method === "PUT" && route === prefix + "/object-storage")
+          result = await store.updateObjectStorage(value as Parameters<ResearchLibraryStore["updateObjectStorage"]>[0]);
+        else if (request.method === "POST" && route === prefix + "/object-storage/sync")
+          result = await media.syncObjectStorage(value.directory as string, Array.isArray(value.assetIds) ? value.assetIds as string[] : undefined);
+        else if (request.method === "DELETE" && route === prefix + "/object-storage")
+          result = await store.updateObjectStorage(null);
+        else if (request.method === "POST" && route === prefix + "/catalog")
           result = await store.registerLibrary(
             value as unknown as Parameters<
               ResearchLibraryStore["registerLibrary"]

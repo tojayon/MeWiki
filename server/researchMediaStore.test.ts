@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -12,6 +12,7 @@ import { openPromise as openZip } from "yauzl";
 import { createResearchNotebook } from "../src/domain/researchNotebook.ts";
 import { ResearchLibraryStore } from "./researchLibraryStore.ts";
 import { ResearchMediaStore } from "./researchMediaStore.ts";
+import { GetObjectCommand, HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 
 const roots: string[] = [];
 const servers: Server[] = [];
@@ -83,6 +84,44 @@ async function upload(
 }
 
 describe("research media storage", () => {
+  it("stores original bytes in the configured object bucket and restores a missing local cache", async () => {
+    const { root } = await fixture();
+    const objects = new Map<string, Buffer>();
+    const send = vi.fn(async (command: unknown) => {
+      const input = (command as { input: { Key: string; Body?: NodeJS.ReadableStream; ContentLength?: number; Metadata?: Record<string, string> } }).input;
+      if (command instanceof PutObjectCommand) {
+        const chunks: Buffer[] = [];
+        for await (const chunk of input.Body!) chunks.push(Buffer.from(chunk as Buffer));
+        objects.set(input.Key, Buffer.concat(chunks));
+        return {};
+      }
+      if (command instanceof HeadObjectCommand) {
+        const bytes = objects.get(input.Key);
+        return bytes ? { ContentLength: bytes.length, Metadata: { sha256: input.Key.split("/").at(-1) } } : {};
+      }
+      if (command instanceof GetObjectCommand) {
+        const bytes = objects.get(input.Key);
+        return bytes ? { Body: Readable.from([bytes]), ContentLength: bytes.length, ContentType: "image/png" } : {};
+      }
+      return {};
+    });
+    const directory = path.join(root, "Cloud library");
+    const library = new ResearchLibraryStore({ settingsFile: path.join(root, "cloud-settings.json"), objectStorageClient: { send } as never });
+    await library.connect({ directory, mode: "create", notebook: createResearchNotebook() });
+    await library.updateObjectStorage({ endpoint: "https://objects.example.test", region: "us-east-1", bucket: "private-library", prefix: "attachments", forcePathStyle: false, accessKeyId: "access-key", secretAccessKey: "secret-key" });
+    const cloudMedia = new ResearchMediaStore(library);
+    const source = Buffer.from(png);
+    const digest = createHash("sha256").update(source).digest("hex");
+    const upload = await cloudMedia.startUpload({ directory, name: "cloud.png", mimeType: "image/png", size: source.length, sha256: digest });
+    await cloudMedia.writeChunk(directory, digest, 0, Readable.from([source]), digest);
+    await cloudMedia.completeUpload(directory, digest);
+    expect(objects.get(`attachments/${digest}`)).toEqual(source);
+    await rm(path.join(directory, "assets", `${digest}.png`));
+    const content = await cloudMedia.content(directory, digest, false);
+    expect(await readFile(content.filename)).toEqual(source);
+    expect(send.mock.calls.some(([command]) => command instanceof GetObjectCommand)).toBe(true);
+    expect(upload.uploadId).toBe(digest);
+  });
   it('lists an empty font library without creating assets or accepting an invalid directory', async () => {
     const { directory, media } = await fixture();
     const before = (await readdir(directory)).sort();

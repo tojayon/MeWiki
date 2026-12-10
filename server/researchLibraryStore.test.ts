@@ -34,6 +34,36 @@ afterEach(async () => {
 });
 
 describe("local research library storage", () => {
+  it("persists custom object storage credentials privately and returns only a redacted status", async () => {
+    const { root, store } = await fixture();
+    const config = {
+      endpoint: "https://objects.example.test",
+      region: "us-east-1",
+      bucket: "private-library",
+      prefix: "mewiki/attachments",
+      forcePathStyle: false,
+      accessKeyId: "test-access-key",
+      secretAccessKey: "test-secret-key-value",
+    };
+    expect(await store.updateObjectStorage(config)).toEqual({
+      enabled: true,
+      endpoint: config.endpoint,
+      region: config.region,
+      bucket: config.bucket,
+      prefix: config.prefix,
+      forcePathStyle: false,
+      hasCredentials: true,
+    });
+    expect(JSON.stringify(await store.objectStorageStatus())).not.toContain(config.accessKeyId);
+    expect(JSON.stringify(await store.objectStorageStatus())).not.toContain(config.secretAccessKey);
+    const persisted = await readFile(path.join(root, "settings.json"), "utf8");
+    expect(persisted).toContain(config.accessKeyId);
+    expect(persisted).toContain(config.secretAccessKey);
+    const restarted = new ResearchLibraryStore({ settingsFile: path.join(root, "settings.json") });
+    expect(await restarted.objectStorageCredentials()).toEqual(config);
+    expect(await restarted.objectStorageStatus()).toMatchObject({ enabled: true, hasCredentials: true });
+  });
+
   it("backs up original browser data before switching to a read-back verified local library", async () => {
     const { directory, store } = await fixture();
     const notebook = createResearchNotebook();

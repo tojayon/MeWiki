@@ -2,13 +2,12 @@ import { useLocale } from "../i18n/react.ts";
 import { t, localizeError } from "../i18n/locale.ts";
 import { useContext, useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, Search, X, ZoomIn, ZoomOut } from "lucide-react";
-import { getDocument, GlobalWorkerOptions, TextLayer, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { getDocument, TextLayer, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
+import { researchPdfRenderOptions } from "../state/researchPdfEngine.ts";
 import { findPdfText, indexPdfText } from "../domain/researchPdfText.ts";
 import { ResearchContentLibraryContext } from "../state/ResearchContentLibraryContext.ts";
 import "./ResearchPdfReader.css";
 
-GlobalWorkerOptions.workerSrc = workerUrl;
 const PREVIEW_BYTES = 100_000_000;
 const MAX_MATCHES = 500;
 const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : "文档无法读取";
@@ -72,8 +71,7 @@ export default function ResearchPdfReader({ src, name, referenceUrl, size, page:
         } catch { if (cancelled) return; }
       }
       if (cancelled) return;
-      const resources = new URL(import.meta.env.BASE_URL + "pdfjs/", window.location.origin).href;
-      task = getDocument({ url: src, disableAutoFetch: true, disableStream: true, rangeChunkSize: 65536, enableXfa: false, cMapUrl: resources + "cmaps/", cMapPacked: true, standardFontDataUrl: resources + "standard_fonts/", wasmUrl: resources + "wasm/", iccUrl: resources + "iccs/", maxImageSize: 40_000_000, canvasMaxAreaInBytes: 64 * 1024 * 1024 });
+      task = getDocument({ url: src, disableAutoFetch: true, disableStream: true, rangeChunkSize: 65536, ...researchPdfRenderOptions() });
       task.onPassword = (update: (password: string) => void, reason: number) => { if (!cancelled) setPasswordRequest({ update, incorrect: reason === 2 }); };
       task.onProgress = (progress: { total: number; loaded: number }) => {
         if (!cancelled && (progress.total > PREVIEW_BYTES || progress.loaded > PREVIEW_BYTES)) { setLarge(true); void task?.destroy().catch(() => {}); }

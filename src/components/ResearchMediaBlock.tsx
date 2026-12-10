@@ -3,8 +3,10 @@ import { t, localizeError } from "../i18n/locale.ts";
 import { localizeMediaError } from "../i18n/mediaError.ts";
 import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlignCenter, AlignLeft, AlignRight, AudioLines, Download, File, FileText, Film, ImagePlus, Link, Maximize2, RefreshCw, Settings2, Upload, X } from "lucide-react";
-import { mediaFileAccept, mediaFileKind, mediaKindFromMime, mediaKindLabels, normalizeMediaUrl, validateMediaFile, type ResearchMediaBlock as MediaBlock } from "../domain/researchMedia.ts";
+import { mediaFileAccept, mediaKindFromMime, mediaKindLabels, normalizeMediaUrl, validateMediaFile, type ResearchMediaBlock as MediaBlock } from "../domain/researchMedia.ts";
+import { mediaBlockFileKind } from "../domain/researchMediaFormats.ts";
 import { researchMediaClient, type MediaProgress, type RemoteMediaJob } from "../state/researchMediaClient.ts";
+import { importResearchMediaBlock } from "../state/importResearchMediaBlock.ts";
 import { browserMediaStore } from "../state/researchMediaStorage.ts";
 import { ResearchContentLibraryContext } from "../state/ResearchContentLibraryContext.ts";
 import DeviceInspectorModal from "./DeviceInspectorModal.tsx";
@@ -17,6 +19,7 @@ const imageFileAccept = mediaFileAccept("image");
 const ResearchPdfReader = lazy(() => import("./ResearchPdfReader.tsx"));
 const sizeLabel = (bytes: number) => bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`;
 const message = (cause: unknown) => cause instanceof Error ? cause.message : "媒体导入失败，请重试。";
+const bindingKey = (block: MediaBlock) => JSON.stringify([block.source, block.illustratorOriginal]);
 export default function ResearchMediaBlock({ block, readOnly = false, onPatch, onInsertAfter, onCancelEmpty, onOpenStorage }: {
   block: MediaBlock; readOnly?: boolean; onPatch: (patch: Partial<MediaBlock>) => void;
   onInsertAfter?: (blocks: MediaBlock[]) => void; onCancelEmpty?: () => void; onOpenStorage?: () => void;
@@ -24,6 +27,8 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
   useLocale();
   const reading = useContext(ResearchContentLibraryContext);
   const view = useResearchMediaSource(block.source);
+  const illustratorView = useResearchMediaSource(block.illustratorOriginal);
+  const downloadView = block.illustratorOriginal ? illustratorView : view;
   const posterView = useResearchMediaSource(block.kind === "video" ? block.poster : undefined);
   const sourceLabel = mediaKindLabels[block.kind];
   const label = t(sourceLabel);
@@ -66,27 +71,26 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
     if (!canEdit || abortRef.current || !files.length) return;
     const abort = new AbortController(); abortRef.current = abort;
     const token = ++operation.current;
-    let expectedSource = JSON.stringify(block.source ?? null);
-    const sameContext = () => mounted.current && token === operation.current && !latestContext.current.readOnly && latestContext.current.block.id === block.id && latestContext.current.block.kind === block.kind && latestContext.current.directory === view.directory && JSON.stringify(latestContext.current.block.source ?? null) === expectedSource;
+    let expectedSource = bindingKey(block);
+    const sameContext = () => mounted.current && token === operation.current && !latestContext.current.readOnly && latestContext.current.block.id === block.id && latestContext.current.block.kind === block.kind && latestContext.current.directory === view.directory && bindingKey(latestContext.current.block) === expectedSource;
     const current = () => !abort.signal.aborted && sameContext();
     setError("");
     const extras: MediaBlock[] = [];
     try {
       for (const [index, file] of files.entries()) {
-        validateMediaFile(file, block.kind);
         const onProgress = (value: MediaProgress) => { if (current()) setProgress(value); };
-        const asset = view.directory ? await researchMediaClient.upload(view.directory, file, onProgress, abort.signal) : await browserMediaStore.put(file, onProgress, abort.signal);
+        const { source, illustratorOriginal } = await importResearchMediaBlock(file, view.directory, abort.signal, block.kind, onProgress);
         if (!current()) return;
         setImageError(undefined);
-        refreshResearchMediaAsset(view.directory, asset.id);
-        const source = { type: "asset" as const, assetId: asset.id };
+        refreshResearchMediaAsset(view.directory, source.assetId);
+        if (illustratorOriginal) refreshResearchMediaAsset(view.directory, illustratorOriginal.assetId);
         if (index === 0) {
-          expectedSource = JSON.stringify(source);
-          latestContext.current = { ...latestContext.current, block: { ...latestContext.current.block, source } };
+          latestContext.current = { ...latestContext.current, block: { ...latestContext.current.block, source, illustratorOriginal } };
+          expectedSource = bindingKey(latestContext.current.block);
           const latestAlt = latestContext.current.block.alt;
-          onPatch({ source, legacySource: undefined, ...(block.kind === "pdf" ? { document: { page: 1 } } : {}), ...(latestAlt === block.alt ? { alt: latestAlt || file.name } : {}) }); setImporting(false);
+          onPatch({ source, illustratorOriginal, legacySource: undefined, ...(block.kind === "pdf" ? { document: { page: 1 } } : {}), ...(latestAlt === block.alt ? { alt: latestAlt || file.name } : {}) }); setImporting(false);
         }
-        else extras.push({ id: crypto.randomUUID(), type: "media", kind: block.kind, source, alt: file.name });
+        else extras.push({ id: crypto.randomUUID(), type: "media", kind: block.kind, source, illustratorOriginal, alt: file.name });
       }
     } catch (cause) { if (sameContext()) setError(abort.signal.aborted ? "导入已暂停。重新选择同一文件可继续已完成的分片。" : message(cause)); }
     finally {
@@ -97,7 +101,7 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
   const applyLink = () => {
     if (!canEdit || abortRef.current) return;
     operation.current++;
-    try { const valid = normalizeMediaUrl(url); onPatch({ source: { type: "url", url: valid }, legacySource: undefined, ...(block.kind === "pdf" ? { document: { page: 1 } } : {}) }); setImageError(undefined); setImporting(false); setError(""); }
+    try { const valid = normalizeMediaUrl(url); onPatch({ source: { type: "url", url: valid }, illustratorOriginal: undefined, legacySource: undefined, ...(block.kind === "pdf" ? { document: { page: 1 } } : {}) }); setImageError(undefined); setImporting(false); setError(""); }
     catch { setError(`请输入 HTTP 或 HTTPS ${sourceLabel}直链。`); }
   };
   const downloadRemote = async () => {
@@ -106,8 +110,8 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
     if (!view.directory) { setError(`下载保存网络${sourceLabel}需要先设置本地资料库。`); onOpenStorage?.(); return; }
     const directory = view.directory;
     const abort = new AbortController(); abortRef.current = abort;
-    const expectedSource = JSON.stringify(block.source ?? null);
-    const sameContext = () => mounted.current && token === operation.current && !latestContext.current.readOnly && latestContext.current.block.id === block.id && latestContext.current.block.kind === block.kind && latestContext.current.directory === directory && JSON.stringify(latestContext.current.block.source ?? null) === expectedSource;
+    const expectedSource = bindingKey(block);
+    const sameContext = () => mounted.current && token === operation.current && !latestContext.current.readOnly && latestContext.current.block.id === block.id && latestContext.current.block.kind === block.kind && latestContext.current.directory === directory && bindingKey(latestContext.current.block) === expectedSource;
     const current = () => !abort.signal.aborted && sameContext();
     let job: RemoteMediaJob | undefined;
     let pause: (() => void) | undefined;
@@ -119,7 +123,7 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
       if (!current()) { pause(); return; }
       while (current()) {
         setRemote(job); setProgress({ phase: "downloading", loaded: job.bytes, total: job.total ?? 0 });
-        if (job.status === "complete" && job.asset) { if (block.kind !== "file" && mediaKindFromMime(job.asset.mimeType) !== block.kind) throw new Error(`该地址返回的文件不是${sourceLabel}，原内容已保留。`); setImageError(undefined); refreshResearchMediaAsset(directory, job.asset.id); const latestAlt = latestContext.current.block.alt; onPatch({ source: { type: "asset", assetId: job.asset.id }, legacySource: undefined, ...(block.kind === "pdf" ? { document: { page: 1 } } : {}), ...(latestAlt === block.alt ? { alt: latestAlt || job.asset.name } : {}) }); setImporting(false); return; }
+        if (job.status === "complete" && job.asset) { if (block.kind !== "file" && mediaKindFromMime(job.asset.mimeType) !== block.kind) throw new Error(`该地址返回的文件不是${sourceLabel}，原内容已保留。`); setImageError(undefined); refreshResearchMediaAsset(directory, job.asset.id); const latestAlt = latestContext.current.block.alt; onPatch({ source: { type: "asset", assetId: job.asset.id }, illustratorOriginal: undefined, legacySource: undefined, ...(block.kind === "pdf" ? { document: { page: 1 } } : {}), ...(latestAlt === block.alt ? { alt: latestAlt || job.asset.name } : {}) }); setImporting(false); return; }
         if (job.status === "error" || job.status === "paused") throw new Error(job.error || "下载已暂停，再次点击可继续。");
         await new Promise<void>(resolve => { const done = () => { clearTimeout(timer); abort.signal.removeEventListener("abort", done); resolve(); }; const timer = setTimeout(done, 700); abort.signal.addEventListener("abort", done, { once: true }); });
         if (current()) job = await researchMediaClient.remote(directory, job.id);
@@ -153,15 +157,15 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
   const playable = (block.kind === "audio" || block.kind === "video") && view.playbackUrl && (!view.asset || mediaKindFromMime(view.asset.mimeType) === block.kind);
   const pdfSource = block.kind === "pdf" && view.playbackUrl && (!view.asset || view.asset.mimeType === "application/pdf");
   const name = block.alt || view.asset?.name || label;
-  return <figure className="research-media-block" data-media-kind={block.kind} data-media-source={block.source?.type} aria-busy={Boolean(progress || view.loading || posterView.loading)}
-    onPasteCapture={event => { const target = event.target instanceof HTMLElement ? event.target : null; if (!canEdit || target?.closest("input, textarea")) return; const files = [...event.clipboardData.files].filter(file => block.kind === "file" || mediaFileKind(file) === block.kind); if (files.length) { event.preventDefault(); event.stopPropagation(); void acceptFiles(files); } }}
+  return <figure className="research-media-block" data-media-kind={block.kind} data-media-source={block.source?.type} aria-busy={Boolean(progress || view.loading || posterView.loading || illustratorView.loading)}
+    onPasteCapture={event => { const target = event.target instanceof HTMLElement ? event.target : null; if (!canEdit || target?.closest("input, textarea")) return; const files = [...event.clipboardData.files].filter(file => block.kind === "file" || mediaBlockFileKind(file) === block.kind); if (files.length) { event.preventDefault(); event.stopPropagation(); void acceptFiles(files); } }}
     onDragOver={event => { if (canEdit && event.dataTransfer.types.includes("Files")) { event.preventDefault(); event.stopPropagation(); } }}
     onDrop={event => { if (canEdit && event.dataTransfer.files.length) { event.preventDefault(); event.stopPropagation(); void acceptFiles([...event.dataTransfer.files]); } }}>
-    <input ref={fileRef} type="file" hidden multiple={Boolean(onInsertAfter)} accept={mediaFileAccept(block.kind)} aria-label={t`选择${label}文件`} disabled={!canEdit || Boolean(progress)} onChange={event => { const files = [...(event.target.files ?? [])]; event.target.value = ""; void acceptFiles(files); }} />
+    <input ref={fileRef} type="file" hidden multiple={Boolean(onInsertAfter)} accept={isImage ? `${imageFileAccept},.ai` : mediaFileAccept(block.kind)} aria-label={t`选择${label}文件`} disabled={!canEdit || Boolean(progress)} onChange={event => { const files = [...(event.target.files ?? [])]; event.target.value = ""; void acceptFiles(files); }} />
     {hasSource && <>
       <div className="research-media-toolbar">
         {isImage && <button type="button" data-ui="icon-action" aria-label={t("放大图片")} title={t("放大预览")} disabled={!previewUrl || failed} onClick={() => setExpanded(true)}><Maximize2 size={15} /></button>}
-        {view.originalUrl && <a className="research-media-download" href={view.originalUrl} download={block.source?.type === "asset" ? view.asset?.name || block.kind : undefined} target={block.source?.type === "url" ? "_blank" : undefined} rel="noopener noreferrer" title={block.source?.type === "url" ? t`打开来源${label}` : t("下载原件")} aria-label={block.source?.type === "url" ? t`打开来源${label}` : t`下载${label}原件`}><Download size={15} /></a>}
+        {downloadView.originalUrl && <a className="research-media-download" href={downloadView.originalUrl} download={block.source?.type === "asset" ? downloadView.asset?.name || block.kind : undefined} target={block.source?.type === "url" ? "_blank" : undefined} rel="noopener noreferrer" title={block.source?.type === "url" ? t`打开来源${label}` : t("下载原件")} aria-label={block.source?.type === "url" ? t`打开来源${label}` : t`下载${label}原件`}><Download size={15} /></a>}
         {canEdit && <>
           <span className="research-media-toolbar-divider" />
           {(["left", "center", "right"] as const).map((align, index) => { const Icon = [AlignLeft, AlignCenter, AlignRight][index]; const alignLabel = [t`${label}左对齐`, t`${label}居中`, t`${label}右对齐`][index]; return <button type="button" key={align} data-ui="icon-action" aria-label={alignLabel} title={alignLabel} aria-pressed={(block.display?.align ?? "left") === align} onClick={() => onPatch({ display: { ...block.display, align } })}><Icon size={15} /></button>; })}
@@ -188,7 +192,7 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
         {hasSource ? <button type="button" data-ui="icon-action" aria-label={t`取消替换${label}`} title={t("取消替换")} onClick={() => setImporting(false)}><X size={14} /></button> : onCancelEmpty && <button type="button" data-ui="icon-action" aria-label={t`取消插入${label}`} title={t("取消插入")} onClick={onCancelEmpty}><X size={14} /></button>}</div>
       </div>
     </div>}
-    {progress && <div className="research-media-progress" role="status"><progress max={progress.total || undefined} value={progress.total ? progress.loaded : undefined} /><span>{({ hashing: t("正在校验"), uploading: t("正在保存"), saving: t("正在验证原件"), downloading: t("正在下载") })[progress.phase]}{progress.total ? ` ${Math.round(progress.loaded / progress.total * 100)}%` : ` ${sizeLabel(progress.loaded)}`}</span><button type="button" data-ui="icon-action" aria-label={t`暂停${label}导入`} title={t("暂停；重新选择相同文件可续传")} onClick={() => abortRef.current?.abort()}><X size={14} /></button></div>}
+    {progress && <div className="research-media-progress" role="status"><progress max={progress.total || undefined} value={progress.total ? progress.loaded : undefined} /><span>{({ hashing: t("正在校验"), uploading: t("正在保存"), saving: t("正在验证原件"), downloading: t("正在下载"), rendering: t("正在生成 Illustrator 预览") })[progress.phase]}{progress.total ? ` ${Math.round(progress.loaded / progress.total * 100)}%` : progress.loaded ? ` ${sizeLabel(progress.loaded)}` : ""}</span><button type="button" data-ui="icon-action" aria-label={t`暂停${label}导入`} title={t("暂停；重新选择相同文件可续传")} onClick={() => abortRef.current?.abort()}><X size={14} /></button></div>}
     {remote?.message && progress && <small>{remote.message}</small>}
     {(hasSource || block.caption) && <figcaption>{canEdit ? <textarea rows={1} aria-label={isImage ? t("图片图注") : t`${label}说明`} placeholder={isImage ? t("添加图注…") : t("添加说明…")} value={block.caption ?? ""} onChange={event => onPatch({ caption: event.target.value })} /> : block.caption}</figcaption>}
     {settings && canEdit && <div className="research-media-settings">
@@ -202,9 +206,11 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
         {block.poster && !posterView.loading && !posterUrl && <span className="research-media-poster-status">{t("封面预览不可用，可重新选择图片。")}</span>}
       </div>}
       {view.asset && <small title={view.asset.sourceUrl}>{view.asset.name} · {sizeLabel(view.asset.size)}{view.asset.width && view.asset.height ? ` · ${view.asset.width} × ${view.asset.height}` : ""}{view.asset.mimeType === "image/gif" ? t(" · GIF 预览显示首帧") : ""}</small>}
+      {illustratorView.asset && <small>{illustratorView.asset.name} · {sizeLabel(illustratorView.asset.size)}</small>}
+      {illustratorView.error && <small>{localizeError(illustratorView.error)}</small>}
       {block.source?.type === "url" && <small className="research-media-source-url" title={block.source.url}>{block.source.url}</small>}
     </div>}
     {error && <div className="research-media-error" role="alert">{localizeMediaError(error)}{!view.directory && onOpenStorage && <button type="button" onClick={onOpenStorage}>{t("设置本地资料库")}</button>}</div>}
-    {expanded && isImage && previewUrl && <DeviceInspectorModal open title={t("图片预览")} className="research-media-preview-dialog" onClose={() => setExpanded(false)}><img src={previewUrl} alt={block.alt || t("图片")} /><p>{block.caption}</p>{view.originalUrl && <a href={view.originalUrl} download={view.asset?.name} target={block.source?.type === "url" ? "_blank" : undefined} rel="noopener noreferrer">{block.source?.type === "url" ? t("打开来源图片") : t("下载原件")}</a>}</DeviceInspectorModal>}
+    {expanded && isImage && previewUrl && <DeviceInspectorModal open title={t("图片预览")} className="research-media-preview-dialog" onClose={() => setExpanded(false)}><img src={previewUrl} alt={block.alt || t("图片")} /><p>{block.caption}</p>{downloadView.originalUrl && <a href={downloadView.originalUrl} download={downloadView.asset?.name} target={block.source?.type === "url" ? "_blank" : undefined} rel="noopener noreferrer">{block.source?.type === "url" ? t("打开来源图片") : t("下载原件")}</a>}</DeviceInspectorModal>}
   </figure>;
 }

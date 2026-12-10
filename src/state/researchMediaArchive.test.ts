@@ -8,6 +8,33 @@ import { createResearchNote } from "../domain/researchNotebook.ts";
 
 describe("portable browser image export", () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+  it('backs up an image library original even before it is inserted into a note', async () => {
+    const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg=='), byte => byte.charCodeAt(0));
+    const asset = await browserMediaStore.put(new File([bytes], 'library.png', { type: 'image/png' }));
+    const note = createResearchNote('未引用图片的笔记');
+    const state = { ...createResearchNotebook(), notes: [note], imageLibrary: [{ assetId: asset.id, name: 'library.png' }] };
+    for (const format of ['library', 'markdown'] as const) {
+      const archive = await createBrowserMediaArchive(state, format, note.id);
+      const reader = new ZipReader(new BlobReader(archive));
+      try {
+        const entries = await reader.getEntries();
+        expect(entries.some(entry => entry.filename === `assets/${asset.id}.png`)).toBe(format === 'library');
+      } finally { await reader.close(); await releaseBrowserMediaArchive(archive); }
+    }
+  });
+  it('backs up the original Illustrator attachment kept beside its image library preview', async () => {
+    const pngBytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg=='), byte => byte.charCodeAt(0));
+    const preview = await browserMediaStore.put(new File([pngBytes], 'model.png', { type: 'image/png' }));
+    const original = await browserMediaStore.put(new File(['%PDF-model'], 'model.ai', { type: 'application/postscript' }));
+    const state = { ...createResearchNotebook(), notes: [createResearchNote('图片库')], imageLibrary: [{ assetId: preview.id, originalAssetId: original.id, name: 'model.ai' }] };
+    const archive = await createBrowserMediaArchive(state, 'library');
+    const reader = new ZipReader(new BlobReader(archive));
+    try {
+      const names = (await reader.getEntries()).map(entry => entry.filename);
+      expect(names).toContain(`assets/${preview.id}.png`);
+      expect(names).toContain(`assets/${original.id}.ai`);
+    } finally { await reader.close(); await releaseBrowserMediaArchive(archive); }
+  });
   it('includes only the selected source attachment in an embedded note Markdown export', async () => {
     const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg=='), byte => byte.charCodeAt(0));
     const asset = await browserMediaStore.put(new File([bytes], 'source.png', { type: 'image/png' }));
@@ -39,6 +66,24 @@ describe("portable browser image export", () => {
     const markdown = entries.find(entry => entry.filename.endsWith(".md"))!;
     expect("getData" in markdown && await markdown.getData(new TextWriter())).toContain(`../assets/${asset.id}.png`);
     await reader.close();
+  });
+  it("exports an Illustrator PNG preview with the original .ai beside it", async () => {
+    const previewBytes = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg=="), byte => byte.charCodeAt(0));
+    const preview = await browserMediaStore.put(new File([previewBytes], "drawing.preview.png", { type: "image/png" }));
+    const original = await browserMediaStore.put(new File(["illustrator-original"], "drawing.ai", { type: "application/postscript" }));
+    const note = { ...createResearchNote("矢量插图"), blocks: [{ id: "drawing", type: "media" as const, kind: "image" as const, source: { type: "asset" as const, assetId: preview.id }, illustratorOriginal: { type: "asset" as const, assetId: original.id } }] };
+    const archive = await createBrowserMediaArchive({ ...createResearchNotebook(), notes: [note] }, "markdown", note.id);
+    const reader = new ZipReader(new BlobReader(archive));
+    try {
+      const entries = await reader.getEntries();
+      expect(entries.some(entry => entry.filename === `assets/${preview.id}.png`)).toBe(true);
+      expect(entries.some(entry => entry.filename === `assets/${original.id}.ai`)).toBe(true);
+      const markdown = entries.find(entry => entry.filename.endsWith(".md"))!;
+      if (!("getData" in markdown)) throw new Error("Markdown export entry was not a file");
+      const text = await markdown.getData(new TextWriter());
+      expect(text).toContain(`../assets/${preview.id}.png`);
+      expect(text).toContain(`../assets/${original.id}.ai`);
+    } finally { await reader.close(); await releaseBrowserMediaArchive(archive); }
   });
   it("uses the image format for archive filenames and keeps arbitrary note IDs inside the notes directory", async () => {
     const bytes = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg=="), byte => byte.charCodeAt(0));

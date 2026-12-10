@@ -1,12 +1,13 @@
 import { sha256 } from "@noble/hashes/sha2.js";
-import { MEDIA_CHUNK_BYTES, normalizeMediaUrl, researchMediaAssetIds, validateMediaFile, type ResearchMediaAsset } from "../domain/researchMedia.ts";
+import { MEDIA_CHUNK_BYTES, normalizeMediaUrl, researchLibraryMediaAssetIds, researchMediaAssetIds, validateMediaFile, type ResearchMediaAsset } from "../domain/researchMedia.ts";
 import { meWikiManualAsset, readMeWikiManualAsset } from "../domain/meWikiManualAssets.ts";
 import { expandNoteEmbedBlocks } from "../domain/researchNoteEmbed.ts";
 import type { ResearchNotebookState } from "../domain/researchNotebook.ts";
+import type { ObjectStorageInput, ObjectStorageStatus } from "../domain/researchObjectStorage.ts";
 import type { ResearchWebMetadata } from "../domain/researchBookmark.ts";
 import { normalizeCitationDoi, type ResearchCitationMetadata } from "../domain/researchCitation.ts";
 
-export interface MediaProgress { phase: "hashing" | "uploading" | "saving" | "downloading"; loaded: number; total: number }
+export interface MediaProgress { phase: "hashing" | "uploading" | "saving" | "downloading" | "rendering"; loaded: number; total: number }
 export interface RemoteMediaJob { id: string; status: "downloading" | "complete" | "error" | "paused"; bytes: number; total?: number; asset?: ResearchMediaAsset; error?: string; message?: string }
 export type MediaProgressListener = (progress: MediaProgress) => void;
 const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
@@ -39,6 +40,17 @@ export class ResearchMediaClient {
   }
   private json<T>(route: string, value: unknown, signal?: AbortSignal): Promise<T> {
     return this.request<T>(route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000) });
+  }
+  private async settingsRequest<T>(method: "GET" | "PUT" | "DELETE" | "POST", value?: unknown): Promise<T> {
+    const response = await this.fetcher("/api/research-library/object-storage" + (method === "POST" ? "/test" : ""), {
+      method,
+      cache: "no-store",
+      headers: { "X-WebBench-Request": "research-library", ...(value === undefined ? {} : { "Content-Type": "application/json" }) },
+      ...(value === undefined ? {} : { body: JSON.stringify(value) }),
+    });
+    const result = await response.json() as T & { error?: string };
+    if (!response.ok) throw new Error(result.error ?? "对象存储操作失败。");
+    return result;
   }
   async upload(directory: string, file: File, onProgress?: MediaProgressListener, signal?: AbortSignal, stagingId?: string): Promise<ResearchMediaAsset> {
     const mimeType = validateMediaFile(file);
@@ -89,6 +101,19 @@ export class ResearchMediaClient {
   fonts(directory: string, signal?: AbortSignal): Promise<ResearchMediaAsset[]> {
     return this.request(`/fonts?${new URLSearchParams({ directory })}`, { signal });
   }
+  assets(directory: string, signal?: AbortSignal): Promise<ResearchMediaAsset[]> {
+    return this.request(`/assets?${new URLSearchParams({ directory })}`, { signal });
+  }
+  syncObjectStorage(directory: string, assetIds?: string[]): Promise<{ total: number; uploaded: number }> {
+    return this.json("/object-storage/sync", { directory, ...(assetIds ? { assetIds } : {}) });
+  }
+  objectStorage(): Promise<ObjectStorageStatus> { return this.settingsRequest("GET"); }
+  saveObjectStorage(configuration: ObjectStorageInput | null): Promise<ObjectStorageStatus> {
+    return this.settingsRequest(configuration ? "PUT" : "DELETE", configuration ?? {});
+  }
+  testObjectStorage(configuration: ObjectStorageInput): Promise<{ connected: true }> {
+    return this.settingsRequest("POST", configuration);
+  }
   contentUrl(directory: string, id: string, preview = false, inline = false) {
     return `/api/research-library/media/assets/${encodeURIComponent(id)}/content?${new URLSearchParams({ directory, ...(preview ? { preview: "1" } : {}), ...(inline ? { inline: "1" } : {}) })}`;
   }
@@ -100,7 +125,8 @@ export class ResearchMediaClient {
   staging(directory: string) { return this.json<{ id: string }>("/staging", { directory }); }
   async export(directory: string, notebook: ResearchNotebookState, format: "library" | "markdown", noteId?: string) {
     const notes = format === "markdown" && noteId ? notebook.notes.filter(note => note.id === noteId) : notebook.notes;
-    const ids = researchMediaAssetIds(notes.flatMap(note => format === "markdown" ? expandNoteEmbedBlocks(notebook.notes, note.blocks, note.id) : note.blocks));
+    const ids = format === 'library' ? researchLibraryMediaAssetIds(notebook)
+      : researchMediaAssetIds(notes.flatMap(note => expandNoteEmbedBlocks(notebook.notes, note.blocks, note.id)));
     for (const id of ids) if (meWikiManualAsset(id)) await this.metadata(directory, id);
     const { id } = await this.json<{ id: string }>("/exports", { directory, notebook, format, noteId });
     return `/api/research-library/media/exports/${encodeURIComponent(id)}?${new URLSearchParams({ directory })}`;

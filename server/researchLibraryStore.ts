@@ -11,8 +11,10 @@ import {
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { diskAiConversations } from "./aiConversationDisk.ts";
+import { S3ObjectStorage } from "./researchObjectStorage.ts";
 import type { AiSession } from "../src/ai/session.ts";
 import type { ResearchNotebookState } from "../src/domain/researchNotebook.ts";
+import type { ObjectStorageConfiguration, ObjectStorageInput, ObjectStorageStatus } from "../src/domain/researchObjectStorage.ts";
 import type {
   LibraryCatalog,
   LibraryProfile,
@@ -23,6 +25,7 @@ interface LibrarySettings {
   name: string;
   libraries: LibraryProfile[];
   contextDefaults: Record<string, string>;
+  objectStorage?: ObjectStorageConfiguration;
 }
 import {
   createResearchLibraryFile,
@@ -63,6 +66,40 @@ const isMissing = (error: unknown) =>
 const message = (error: unknown) =>
   error instanceof Error ? error.message : "无法读取本地资料库。";
 const serialize = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
+function normalizeObjectStorage(value: unknown): ObjectStorageConfiguration | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new ResearchLibraryError("对象存储配置无效。", 400);
+  const item = value as Record<string, unknown>;
+  if (typeof item.endpoint !== "string" || typeof item.region !== "string" ||
+      typeof item.bucket !== "string" || typeof item.prefix !== "string" ||
+      typeof item.forcePathStyle !== "boolean" || typeof item.accessKeyId !== "string" ||
+      typeof item.secretAccessKey !== "string")
+    throw new ResearchLibraryError("对象存储配置字段无效。", 400);
+  let endpoint: URL;
+  try {
+    endpoint = new URL(item.endpoint);
+    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname);
+    if (!(["https:", "http:"].includes(endpoint.protocol)) ||
+        endpoint.protocol === "http:" && !loopback || endpoint.username || endpoint.password || endpoint.pathname !== "/" || endpoint.search || endpoint.hash)
+      throw new Error();
+  } catch { throw new ResearchLibraryError("对象存储地址必须是安全的 HTTPS 服务地址。", 400); }
+  const bucket = item.bucket.trim();
+  const region = item.region.trim();
+  const prefix = item.prefix.replace(/^\/+|\/+$/g, "");
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket) || bucket.includes("..") ||
+      !/^[a-z0-9-]{1,64}$/.test(region) || prefix.length > 240 ||
+      prefix.split("/").some(part => !part || part === "." || part === ".." || !/^[a-zA-Z0-9._-]{1,100}$/.test(part)) ||
+      !item.accessKeyId.trim() || item.accessKeyId.length > 512 || !item.secretAccessKey.trim() || item.secretAccessKey.length > 2048)
+    throw new ResearchLibraryError("对象存储桶、区域、前缀或密钥无效。", 400);
+  return { endpoint: endpoint.origin, region, bucket, prefix, forcePathStyle: item.forcePathStyle,
+    accessKeyId: item.accessKeyId, secretAccessKey: item.secretAccessKey };
+}
+const objectStorageStatus = (configuration?: ObjectStorageConfiguration): ObjectStorageStatus => ({
+  enabled: Boolean(configuration), endpoint: configuration?.endpoint ?? "", region: configuration?.region ?? "us-east-1",
+  bucket: configuration?.bucket ?? "", prefix: configuration?.prefix ?? "mewiki/attachments",
+  forcePathStyle: configuration?.forcePathStyle ?? false, hasCredentials: Boolean(configuration?.accessKeyId && configuration.secretAccessKey),
+});
 
 /** The temporary file and final file share a directory, so replacement is atomic. */
 async function atomicWrite(filename: string, content: string) {
@@ -72,7 +109,7 @@ async function atomicWrite(filename: string, content: string) {
     `.${path.basename(filename)}.${crypto.randomUUID()}.tmp`,
   );
   try {
-    const handle = await open(temporary, "wx");
+      const handle = await open(temporary, "wx", 0o600);
     try {
       await handle.writeFile(content, "utf8");
       await handle.sync();
@@ -89,9 +126,12 @@ export class ResearchLibraryStore {
   private readonly settingsFile: string;
   private readonly historyLimit: number;
   private queue: Promise<unknown> = Promise.resolve();
-  constructor(options: { settingsFile: string; historyLimit?: number }) {
+  private objectStorageCache?: { key: string; storage: S3ObjectStorage };
+  private readonly objectStorageClient?: import("./researchObjectStorage.ts").ObjectStorageClient;
+  constructor(options: { settingsFile: string; historyLimit?: number; objectStorageClient?: import("./researchObjectStorage.ts").ObjectStorageClient }) {
     this.settingsFile = path.resolve(options.settingsFile);
     this.historyLimit = options.historyLimit ?? 30;
+    this.objectStorageClient = options.objectStorageClient;
   }
   private serial<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.queue.then(operation);
@@ -169,6 +209,7 @@ export class ResearchLibraryStore {
       throw error;
     }
     const value = JSON.parse(content) as LibrarySettings;
+    if (value.objectStorage) value.objectStorage = normalizeObjectStorage(value.objectStorage);
     if (Number(value.version) === 1)
       return {
         version: 2,
@@ -212,7 +253,57 @@ export class ResearchLibraryStore {
         value.directory === null ? null : this.directory(value.directory),
       libraries,
       contextDefaults: value.contextDefaults,
+      ...(value.objectStorage ? { objectStorage: normalizeObjectStorage(value.objectStorage) } : {}),
     };
+  }
+  objectStorageStatus(): Promise<ObjectStorageStatus> {
+    return this.serial(async () => objectStorageStatus((await this.settings()).objectStorage));
+  }
+  objectStorageCredentials(): Promise<ObjectStorageConfiguration | undefined> {
+    return this.serial(async () => (await this.settings()).objectStorage);
+  }
+  async configuredObjectStorage(): Promise<S3ObjectStorage | undefined> {
+    const configuration = await this.objectStorageCredentials();
+    if (!configuration) {
+      this.objectStorageCache?.storage.destroy();
+      this.objectStorageCache = undefined;
+      return;
+    }
+    const key = JSON.stringify(configuration);
+    if (this.objectStorageCache?.key !== key) {
+      this.objectStorageCache?.storage.destroy();
+      this.objectStorageCache = { key, storage: new S3ObjectStorage(configuration, this.objectStorageClient) };
+    }
+    return this.objectStorageCache.storage;
+  }
+  testObjectStorage(input: ObjectStorageInput): Promise<void> {
+    return this.serial(async () => {
+      const previous = (await this.settings()).objectStorage;
+      const configuration = normalizeObjectStorage({ ...input,
+        accessKeyId: input.accessKeyId?.trim() ? input.accessKeyId : previous?.accessKeyId,
+        secretAccessKey: input.secretAccessKey?.trim() ? input.secretAccessKey : previous?.secretAccessKey,
+      });
+      if (!configuration) throw new ResearchLibraryError("请先填写对象存储连接信息。", 400);
+      const storage = new S3ObjectStorage(configuration);
+      try { await storage.checkAccess(); }
+      catch (error) { throw new ResearchLibraryError(error instanceof Error ? error.message : "云存储连接失败。"); }
+      finally { storage.destroy(); }
+    });
+  }
+  updateObjectStorage(input: ObjectStorageInput | null): Promise<ObjectStorageStatus> {
+    return this.mutate(async () => {
+      const settings = await this.settings();
+      if (input === null) delete settings.objectStorage;
+      else {
+        const previous = settings.objectStorage;
+        settings.objectStorage = normalizeObjectStorage({ ...input,
+          accessKeyId: input.accessKeyId?.trim() ? input.accessKeyId : previous?.accessKeyId,
+          secretAccessKey: input.secretAccessKey?.trim() ? input.secretAccessKey : previous?.secretAccessKey,
+        });
+      }
+      await atomicWrite(this.settingsFile, serialize(settings));
+      return objectStorageStatus(settings.objectStorage);
+    });
   }
   private libraryName(value: string): string {
     if (typeof value !== "string" || !value.trim() || value.trim().length > 100)

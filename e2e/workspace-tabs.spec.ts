@@ -3,6 +3,7 @@ import { createResearchNote } from '../src/domain/researchNotebook.ts';
 import { researchNoteLinkUrl } from '../src/domain/researchNoteLinks.ts';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
 import { openNotebookMoreMenu, runNotebookAction } from './helpers/researchNotebook.ts';
+import { confirmDeletion } from './helpers/deleteConfirmation.ts';
 
 async function setup(page: Page, narrow = false, includeFoundation = false) {
   const state = createNotebookFixture();
@@ -122,15 +123,34 @@ test('edits a note opened from a reference link in the right reading pane', asyn
   await pane.getByRole('button', { name: '切换为编辑模式', exact: true }).click();
   await pane.getByRole('textbox', { name: '笔记标题', exact: true }).fill('右侧编辑的标题');
   const formula = pane.locator('[data-block-id="tabs-formula"]');
-  await expect(formula.getByRole('button', { name: '编辑公式', exact: true })).toBeVisible();
+  const formulaEdit = formula.getByRole('button', { name: '编辑公式', exact: true });
+  const formulaMenu = formula.getByRole('button', { name: '内容块操作', exact: true });
+  const formulaDelete = formula.getByRole('button', { name: '删除笔记内容块', exact: true });
+  await formula.locator('.formula').hover();
+  await expect(formulaDelete).toHaveCSS('opacity', '0');
+  await formula.locator('.formula').click();
+  await expect(formulaEdit).toHaveCSS('opacity', '1');
+  await expect(formulaMenu).toHaveCSS('opacity', '1');
+  await expect(formulaDelete).toHaveCSS('opacity', '1');
+  await formulaMenu.click();
+  await expect(formula.getByRole('button', { name: '下方插入', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   const textBlock = pane.locator('[data-block-id="tabs-note-text"]');
   await textBlock.getByRole('textbox', { name: '分屏笔记正文', exact: true }).click();
+  const textDelete = textBlock.getByRole('button', { name: '删除笔记内容块', exact: true });
+  await expect(formulaDelete).toHaveCSS('opacity', '0');
+  await expect(textDelete).toHaveCSS('opacity', '1');
   const editor = textBlock.locator('[contenteditable="true"]');
   await editor.fill('右侧笔记已修改。');
   await editor.press('Escape');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mewiki:research-notebook')!).notes.find((note: { id: string }) => note.id === 'tabs-second').blocks.find((block: { id: string }) => block.id === 'tabs-note-text').text)).toBe('右侧笔记已修改。');
   await expect(pane.getByRole('textbox', { name: '笔记标题', exact: true })).toHaveValue('右侧编辑的标题');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mewiki:research-notebook')!).notes.find((note: { id: string }) => note.id === 'tabs-second').title)).toBe('右侧编辑的标题');
+  await textDelete.click();
+  await confirmDeletion(page);
+  await expect(textBlock).toHaveCount(0);
+  await expect(formula).toBeVisible();
+  await expect(workspace.locator('[data-reading-pane-id="primary"] [data-block-id="tabs-link"]')).toBeVisible();
 });
 
 test('closes the last tab and allows the same note to be opened again', async ({ page }) => {

@@ -24,6 +24,7 @@ import type { useResearchLibrary } from "../state/useResearchNotebook.ts";
 import { librarySaveLabel } from "./researchLibraryStatus.ts";
 import "./ResearchLibraryStorage.css";
 import { researchMediaClient } from "../state/researchMediaClient.ts";
+import type { ObjectStorageInput, ObjectStorageStatus } from "../domain/researchObjectStorage.ts";
 import { useLibraryWorkspace } from '../state/LibraryWorkspaceContext.ts';
 import {
   createBrowserMediaArchive,
@@ -69,6 +70,8 @@ export default function ResearchLibraryStorage({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [working, setWorking] = useState(false);
+  const [objectStorage, setObjectStorage] = useState<ObjectStorageStatus>();
+  const [objectStorageForm, setObjectStorageForm] = useState<ObjectStorageInput>({ endpoint: "", region: "us-east-1", bucket: "", prefix: "mewiki/attachments", forcePathStyle: false });
   const importRef = useRef<HTMLInputElement>(null);
   const busy = working || library.busy;
   useEffect(() => {
@@ -76,6 +79,15 @@ export default function ResearchLibraryStorage({
     return () => onBusyChange(false);
   }, [busy, onBusyChange]);
   const loadHistory = async () => setHistory(await controller.client.history());
+  useEffect(() => {
+    let active = true;
+    void researchMediaClient.objectStorage().then(status => {
+      if (!active) return;
+      setObjectStorage(status);
+      setObjectStorageForm(current => ({ ...current, endpoint: status.endpoint, region: status.region, bucket: status.bucket, prefix: status.prefix, forcePathStyle: status.forcePathStyle }));
+    }).catch(cause => { if (active) setError(cause instanceof Error ? cause.message : "无法读取对象存储设置。"); });
+    return () => { active = false; };
+  }, []);
   useEffect(() => {
     let current = true;
     if (library.directory)
@@ -175,6 +187,26 @@ export default function ResearchLibraryStorage({
         <p className={`research-storage-current-status is-${library.status}`}>
           {librarySaveLabel(library)}
         </p>
+        <section className="research-object-storage" aria-labelledby="research-object-storage-heading">
+          <div className="research-storage-heading"><h3 id="research-object-storage-heading">{t("自定义 S3 兼容存储桶")}</h3><span role="status">{objectStorage?.enabled ? t("已启用") : t("未启用")}</span></div>
+          <p>{t("附件由本机服务端通过 HTTPS 连接对象存储；凭据保存在本机设置中，不写入笔记或备份。")}</p>
+          <div className="research-object-storage-grid">
+            <label>{t("S3 Endpoint")}<input aria-label={t("S3 Endpoint")} value={objectStorageForm.endpoint} disabled={busy} placeholder="https://s3.example.com" onChange={event => setObjectStorageForm(current => ({ ...current, endpoint: event.target.value }))} /></label>
+            <label>{t("区域")}<input aria-label={t("区域")} value={objectStorageForm.region} disabled={busy} onChange={event => setObjectStorageForm(current => ({ ...current, region: event.target.value }))} /></label>
+            <label>{t("存储桶名称")}<input aria-label={t("存储桶名称")} value={objectStorageForm.bucket} disabled={busy} onChange={event => setObjectStorageForm(current => ({ ...current, bucket: event.target.value }))} /></label>
+            <label>{t("对象前缀")}<input aria-label={t("对象前缀")} value={objectStorageForm.prefix} disabled={busy} onChange={event => setObjectStorageForm(current => ({ ...current, prefix: event.target.value }))} /></label>
+            <label>{t("Access Key ID")}<input aria-label={t("Access Key ID")} autoComplete="off" value={objectStorageForm.accessKeyId ?? ""} disabled={busy} placeholder={objectStorage?.hasCredentials ? t("已保存，留空保持不变") : ""} onChange={event => setObjectStorageForm(current => ({ ...current, accessKeyId: event.target.value }))} /></label>
+            <label>{t("Secret Access Key")}<input aria-label={t("Secret Access Key")} type="password" autoComplete="new-password" value={objectStorageForm.secretAccessKey ?? ""} disabled={busy} placeholder={objectStorage?.hasCredentials ? t("已保存，留空保持不变") : ""} onChange={event => setObjectStorageForm(current => ({ ...current, secretAccessKey: event.target.value }))} /></label>
+          </div>
+          <label className="research-object-storage-path-style"><input type="checkbox" checked={objectStorageForm.forcePathStyle} disabled={busy} onChange={event => setObjectStorageForm(current => ({ ...current, forcePathStyle: event.target.checked }))} />{t("使用路径式桶地址")}</label>
+          <div className="research-storage-action-row">
+            <button type="button" disabled={busy || !objectStorageForm.endpoint || !objectStorageForm.bucket || !objectStorage?.hasCredentials && (!objectStorageForm.accessKeyId || !objectStorageForm.secretAccessKey)} onClick={() => void run(async () => { await researchMediaClient.testObjectStorage(objectStorageForm); setNotice(t("对象存储读写检查通过。")); })}>{t("测试连接")}</button>
+            <button type="button" className="research-storage-primary" disabled={busy || !objectStorageForm.endpoint || !objectStorageForm.bucket || !objectStorage?.hasCredentials && (!objectStorageForm.accessKeyId || !objectStorageForm.secretAccessKey)} onClick={() => void run(async () => { setObjectStorage(await researchMediaClient.saveObjectStorage(objectStorageForm)); setObjectStorageForm(current => ({ ...current, accessKeyId: "", secretAccessKey: "" })); setNotice(t("对象存储设置已保存。")); })}>{t("保存对象存储")}</button>
+            {objectStorage?.enabled && <button type="button" disabled={busy} onClick={() => void run(async () => { setObjectStorage(await researchMediaClient.saveObjectStorage(null)); setObjectStorageForm(current => ({ ...current, accessKeyId: "", secretAccessKey: "" })); setNotice(t("已关闭自定义对象存储。")); })}>{t("关闭对象存储")}</button>}
+            {objectStorage?.enabled && <button type="button" disabled={busy || !library.directory} onClick={() => void run(async () => { const result = await researchMediaClient.syncObjectStorage(library.directory!); setNotice(t`对象存储同步完成，检查 ${result.total} 个附件，上传 ${result.uploaded} 个。`); })}>{t("同步此资料库附件到云端")}</button>}
+          </div>
+          {!library.directory && <small>{t("请先连接本地资料库，再上传附件到自定义云端存储。")}</small>}
+        </section>
         <form
           onSubmit={(event) => {
             event.preventDefault();
