@@ -6,6 +6,7 @@ import {
   ResearchLibraryStore,
 } from "./researchLibraryStore.ts";
 import { ResearchMediaStore } from "./researchMediaStore.ts";
+import { ResearchCloudSync } from "./researchCloudSync.ts";
 import {
   createResearchMediaMiddleware,
   researchMediaPrefix,
@@ -58,6 +59,7 @@ async function body(request: IncomingMessage) {
 
 export function createResearchLibraryMiddleware(store: ResearchLibraryStore) {
   const media = new ResearchMediaStore(store);
+  const sync = new ResearchCloudSync(store, media);
   const mediaHandler = createResearchMediaMiddleware(media);
   return async (
     request: IncomingMessage,
@@ -84,7 +86,9 @@ export function createResearchLibraryMiddleware(store: ResearchLibraryStore) {
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
       const libraryId = url.searchParams.get("library") ?? "default";
       let result: unknown;
-      if (route === prefix + "/ai-conversations") {
+      if (route === prefix + "/cloud-sync" && request.method === "POST")
+        result = await sync.handle(libraryId, await body(request));
+      else if (route === prefix + "/ai-conversations") {
         const operation = url.searchParams.get("operation") ?? "";
         if (request.method === "GET" && operation === "list")
           result = await store.aiConversations(libraryId, operation, {});

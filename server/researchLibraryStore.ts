@@ -102,7 +102,7 @@ const objectStorageStatus = (configuration?: ObjectStorageConfiguration): Object
 });
 
 /** The temporary file and final file share a directory, so replacement is atomic. */
-async function atomicWrite(filename: string, content: string) {
+export async function atomicWrite(filename: string, content: string) {
   await mkdir(path.dirname(filename), { recursive: true });
   const temporary = path.join(
     path.dirname(filename),
@@ -123,6 +123,9 @@ async function atomicWrite(filename: string, content: string) {
 }
 
 export class ResearchLibraryStore {
+  cloudSyncFile(libraryId: string) {
+    return this.settingsFile + '.cloud-' + createHash('sha256').update(libraryId).digest('hex') + '.json';
+  }
   private readonly settingsFile: string;
   private readonly historyLimit: number;
   private queue: Promise<unknown> = Promise.resolve();

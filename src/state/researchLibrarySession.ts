@@ -10,6 +10,7 @@ import {
 } from "./researchNotebookStorage.ts";
 import { prepareBrowserMediaMigration } from "./researchMediaStorage.ts";
 import { libraryCacheKey } from "./researchLibraryCatalog.ts";
+import { cloudSyncEvent, requestCloudSync } from "./researchCloudSync.ts";
 
 export function createLibrarySession(libraryId: string) {
   let browserStorage: Storage | undefined;
@@ -141,6 +142,23 @@ export function createLibrarySession(libraryId: string) {
     }
   };
   let listening = false;
+  let syncTimer: ReturnType<typeof setInterval> | undefined;
+  let syncing = false;
+  const syncCloud = async () => {
+    const local = controller.getSnapshot();
+    if (!listening || syncing || document.hidden || local.busy || local.status !== "saved" || !local.directory || controller.hasUnsavedChanges()) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && (active.isContentEditable || active.matches("textarea, input"))) return;
+    syncing = true;
+    try {
+      if ((await requestCloudSync(libraryId, "status")).phase !== "bound" || !listening) return;
+      const status = await requestCloudSync(libraryId, "sync");
+      if (listening && !controller.hasUnsavedChanges()) await controller.synchronize();
+      window.dispatchEvent(new CustomEvent(cloudSyncEvent, { detail: { id: libraryId, status } }));
+    } catch (cause) {
+      window.dispatchEvent(new CustomEvent(cloudSyncEvent, { detail: { id: libraryId, error: cause instanceof Error ? cause.message : undefined } }));
+    } finally { syncing = false; }
+  };
   let watchingBrowser = false;
   const watchBrowser = () => {
     if (watchingBrowser) return;
@@ -154,10 +172,12 @@ export function createLibrarySession(libraryId: string) {
     window.addEventListener("focus", focus);
     window.addEventListener("beforeunload", beforeUnload);
     document.addEventListener("visibilitychange", visibility);
+    syncTimer = setInterval(() => void syncCloud(), 15000);
   };
   const stop = () => {
     listening = false;
     watchingBrowser = false;
+    clearInterval(syncTimer);
     window.removeEventListener("storage", storage);
     window.removeEventListener("focus", focus);
     window.removeEventListener("beforeunload", beforeUnload);

@@ -13,6 +13,7 @@ import UiInfo from './UiInfo.tsx';
 import AiServiceSettings from './AiServiceSettings.tsx';
 import LibraryManager from "./LibraryManager.tsx";
 import ResearchLibraryStorage from "./ResearchLibraryStorage.tsx";
+import ResearchCloudSyncSettings from "./ResearchCloudSyncSettings.tsx";
 import PluginManager from "../plugins/PluginManager.tsx";
 import { librarySaveLabel } from "./researchLibraryStatus.ts";
 import "./SettingsPage.css";
@@ -170,6 +171,8 @@ export default function SettingsPage({ section, library, readOnly, sidebarCollap
             </a>
           </div>
           <div hidden={!libraryScoped}><ResearchLibraryStorage library={library} section={active} onBusyChange={setStorageWorking} /></div>
+          {section === "storage" && workspace.context === "standalone" &&
+            <ResearchCloudSyncSettings key={workspace.profile.id} id={workspace.profile.id} directory={library.directory} session={workspace.session} />}
           <div hidden={active !== "plugins"} id="setting-plugins" tabIndex={-1}><PluginManager /></div>
           {active === 'ai' && section && <div id="setting-ai" tabIndex={-1}><AiServiceSettings /></div>}
           <div hidden={active !== "about"} id="setting-about" tabIndex={-1}>

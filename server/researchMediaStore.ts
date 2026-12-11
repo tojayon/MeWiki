@@ -727,6 +727,31 @@ export class ResearchMediaStore {
       }
     });
   }
+  async hasSyncAsset(expected: string, id: string) {
+    const directory = await this.directory(expected);
+    const asset = await this.optionalAsset(directory, checkId(id));
+    return Boolean(asset && await this.healthyOriginal(directory, asset));
+  }
+
+  async importSyncAsset(expected: string, source: Readable, item: { name: string; size: number; mimeType: string; sha256: string }) {
+    try {
+      const directory = await this.directory(expected);
+      const sha256 = checkId(item.sha256);
+      const name = checkName(item.name), mimeType = checkMime(item.mimeType);
+      checkSize(item.size);
+      return await this.serial(directory + sha256, async () => {
+        const existing = await this.optionalAsset(directory, sha256);
+        if (existing && await this.healthyOriginal(directory, existing)) return existing;
+        const folder = await safeDirectory(directory, 'assets');
+        const temporary = path.join(folder, '.sync-' + crypto.randomUUID() + '.part');
+        try {
+          await writeStream(source, temporary, item.size, item.size, sha256);
+          return await this.publish(directory, temporary, { ...item, name, mimeType, sha256 });
+        } finally { await rm(temporary, { force: true }); }
+      });
+    } finally { source.destroy(); }
+  }
+
   private async checkFileType(filename: string, mimeType: string) {
     const handle = await open(filename, "r");
     const bytes = Buffer.alloc(1024 * 1024);
