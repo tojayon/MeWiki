@@ -93,7 +93,7 @@ test("fills long definitions, aliases and ordered atoms on a phone without horiz
   await page.getByRole("tab", { name: "研究记录", exact: true }).click();
   await page.locator("#research-notebook-sidebar").getByRole("button", { name: "术语填写预览", exact: true }).click();
   await page.getByRole("button", { name: "收起笔记左侧面板", exact: true }).click();
-  await page.locator('[data-block-id="term-editor-reference"] .research-dictionary-term-reference').click();
+  await page.locator('[data-block-id="term-editor-reference"] .research-dictionary-term-reference').dblclick();
   const popover = page.getByRole("dialog", { name: "术语解释", exact: true });
   await expect(popover.getByText(longScope, { exact: true })).toHaveCSS("white-space", "pre-wrap");
   await popover.getByRole("button", { name: "打开词典词条", exact: true }).click();

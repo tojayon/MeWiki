@@ -1,9 +1,12 @@
-import { Download, FilePlus2, Hash, NotebookText } from 'lucide-react';
+import { Download, FilePlus2, FileText, Hash, NotebookText } from 'lucide-react';
+import { lazy, Suspense, useState } from 'react';
 import { t } from '../i18n/locale.ts';
 import { researchMediaAssetIds, type ResearchLibraryImage } from '../domain/researchMedia.ts';
 import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { useResearchMediaSource } from './useResearchMediaSource.ts';
 import './ResearchImageWorkspacePage.css';
+
+const ResearchPdfReader = lazy(() => import('./ResearchPdfReader.tsx'));
 
 export default function ResearchImageWorkspacePage({ image, state, canInsert, onInsert, onOpenNote }: {
   image: ResearchLibraryImage;
@@ -14,6 +17,8 @@ export default function ResearchImageWorkspacePage({ image, state, canInsert, on
 }) {
   const view = useResearchMediaSource({ type: 'asset', assetId: image.assetId });
   const original = useResearchMediaSource(image.originalAssetId ? { type: 'asset', assetId: image.originalAssetId } : undefined);
+  const [showPdf, setShowPdf] = useState(false);
+  const pdfUrl = showPdf ? original.originalUrl : undefined;
   const downloadUrl = image.originalAssetId ? original.originalUrl : view.originalUrl;
   const file = original.asset ?? view.asset;
   const notes = state.notes.filter(note => researchMediaAssetIds(note.blocks).includes(image.assetId) ||
@@ -26,11 +31,17 @@ export default function ResearchImageWorkspacePage({ image, state, canInsert, on
       ? number.format(file.size / 1024) + ' KB'
       : number.format(file.size / (1024 * 1024)) + ' MB' : '';
   return <section className="research-image-workspace-page" aria-label={t('图片详情') + ' ' + image.name}>
-    <section className="research-image-workspace-visual" aria-label={t('图片预览')}>
-      {view.previewUrl ? <img src={view.previewUrl} alt={image.name} /> : <p role="status">
+    <section className="research-image-workspace-visual" data-illustrator-pdf={!!pdfUrl || undefined} aria-label={t('图片预览')}>
+      {pdfUrl ? <Suspense fallback={<p role="status">{t('正在打开 PDF…')}</p>}>
+        <ResearchPdfReader key={pdfUrl} src={pdfUrl} name={image.name} size={original.asset?.size}
+          referenceUrl={pdfUrl} illustratorFilename={original.asset?.name ?? image.name} />
+      </Suspense> : view.previewUrl ? <img src={view.previewUrl} alt={image.name} /> : <p role="status">
         {view.loading ? t('正在读取') : view.error || t('图片原件未找到。')}
       </p>}
       <div className="research-image-workspace-actions">
+        {original.originalUrl && <button type="button" aria-pressed={!!pdfUrl} onClick={() => setShowPdf(value => !value)}>
+          <FileText size={15} aria-hidden="true" />{t('高清 PDF')}
+        </button>}
         {downloadUrl && <a href={downloadUrl} download={image.name} aria-label={t('下载原件')} title={t('下载原件')}><Download size={16} /></a>}
         {canInsert && <button type="button" disabled={!view.asset || view.busy} onClick={() => onInsert(image)}>
           <FilePlus2 size={15} aria-hidden="true" />{t('插入到当前笔记')}

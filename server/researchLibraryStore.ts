@@ -263,7 +263,8 @@ export class ResearchLibraryStore {
     return this.serial(async () => (await this.settings()).objectStorage);
   }
   async configuredObjectStorage(): Promise<S3ObjectStorage | undefined> {
-    const configuration = await this.objectStorageCredentials();
+    // Attachment migration already owns the write queue. Settings are replaced atomically.
+    const configuration = (await this.settings()).objectStorage;
     if (!configuration) {
       this.objectStorageCache?.storage.destroy();
       this.objectStorageCache = undefined;

@@ -237,7 +237,9 @@ Callout 可在已有的 `text` 之后保存独立 `blocks`。Callout 容器地�
 
 可选 `ObjectStorageConfiguration` 保存在本机服务设置文件中，状态 API 只公开 Endpoint、区域、桶、前缀和 `hasCredentials`。本机 S3 客户端由 `@aws-sdk/client-s3` 延迟构造，绝不发送给 WebView。`ResearchMediaStore.publish()` 在本地 SHA-256 和格式检查后流式上传摘要键，并读取对象 metadata 回验；上传失败时不会发布本地附件元数据。`contentAt()` 在本地原件缓存缺失时从当前桶拉取并重新验证摘要。所有统一媒体上传入口（图片、AI 原件及预览、PDF、字体、音视频、普通附件）因此共用对象存储；ZIP 从本机缓存导出。Endpoint/桶/前缀修改不自动搬迁历史对象，原本地缓存仍留存。云端验收只用注入的 S3 客户端和虚构对象，不连接真实存储。
 
-Illustrator 图片沿用媒体附件 SHA-256 身份：`ResearchMediaBlock.source` 指向本机从 PDF 兼容画板生成的 PNG，`illustratorOriginal` 单独指向原 `.ai` 附件。`application/postscript` 的扩展名保持 `.ai`，内容服务仍按附件下载，不内联执行。附件树投影、AI 读取权限、Markdown 相对资源与完整库迁移都必须包含两个引用；图片库只登记用户显式导入的栅格图片，不自动登记派生预览。PDF.js worker 与资源由本地打包的共享 `researchPdfEngine.ts` 配置，`.ai` 预览上限 100 MB，第一画板最长边限制 2400px。回归见 `researchIllustratorPreview`、`researchMedia.test.ts`、`researchMediaArchive.test.ts` 和 `e2e/research-media.spec.ts`。
+Illustrator 图片沿用媒体附件 SHA-256 身份。`ResearchMediaBlock.source` 指向本机从首个 PDF 兼容画板生成的 PNG，`illustratorOriginal` 单独指向原 `.ai` 附件。图片库条目用 `assetId` 和 `originalAssetId` 保存同一关系。`application/postscript` 的扩展名保持 `.ai`，内容服务按附件下载。附件树投影、AI 读取权限、Markdown 相对资源与完整库迁移都必须包含两个引用。图片库登记用户显式导入的图片。PDF.js worker 与资源由本地打包的共享 `researchPdfEngine.ts` 配置。`.ai` 预览上限 100 MB，首个画板生成的 PNG 最长边限制为 2400 像素。
+
+图库详情的“高清 PDF”和笔记图片放大都将 `.ai` 原件交给 `ResearchPdfReader`，按当前缩放比例渲染兼容画板。笔记正文的 Illustrator 图片也使用该阅读器的 `inline-image` 显示模式，在媒体块宽度内绘制首页并隐藏文档工具栏；点击画板打开可缩放的完整阅读器，载入或渲染失败时退回 PNG 预览。“下载 PDF”以 PDF MIME 类型保存阅读器读取的原始兼容字节，无需在资料库另存派生 PDF。Markdown 引用和含附件备份仍保留 PNG 与 `.ai` 原件，不导出 PDF 派生资源。回归见 `e2e/research-image-library.spec.ts`、`e2e/research-media.spec.ts`、`researchMedia.test.ts` 和 `researchMediaArchive.test.ts`。
 
 `userFonts.ts` 在成功保存并复查目录绑定后发出同窗口事件和按库的浏览器存储通知。界面与导出订阅资源变化刷新列表，界面选择还通过独立偏好事件同步同库窗口。导出所选字体尚未加载时，匹配的资源通知会重新加载，支持在界面设置恢复缺失原件；已加载资源不因通知重载，避免干扰正在生成的图片。`PublicationPage` 根据冻结会话的稳定库 ID 挂载同一外观提供器，操作界面和原文阅读跟随主软件；不挂载笔记工作区或控制器。模板选择仍独立，停用导出插件不影响主软件字体。原件迁移与完整备份保持原机制，界面偏好不随资料 ZIP 转移。实现计划见[界面字体计划](plans/2026-11-12-interface-user-fonts.md)，操作见[手册](wiki/02-workspace.md#使用自己的界面字体)；回归为 `interfaceFonts.test.ts`、`e2e/interface-fonts.spec.ts` 与既有字体、设置和多库场景。
 

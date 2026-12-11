@@ -1,7 +1,7 @@
 import { useLocale } from "../i18n/react.ts";
 import { t, localizeError } from "../i18n/locale.ts";
 import { useContext, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, Search, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Search, X, ZoomIn, ZoomOut } from "lucide-react";
 import { getDocument, TextLayer, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
 import { researchPdfRenderOptions } from "../state/researchPdfEngine.ts";
 import { findPdfText, indexPdfText } from "../domain/researchPdfText.ts";
@@ -13,8 +13,10 @@ const MAX_MATCHES = 500;
 const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : "文档无法读取";
 interface SearchHit { page: number; count: number }
 
-export default function ResearchPdfReader({ src, name, referenceUrl, size, page: savedPage = 1, onPageChange }: {
+export default function ResearchPdfReader({ src, name, referenceUrl, size, page: savedPage = 1, onPageChange, illustratorFilename, presentation = "document", fitHeight, onError }: {
   src: string; name: string; referenceUrl: string; size?: number; page?: number; onPageChange?: (page: number) => void;
+  illustratorFilename?: string;
+  presentation?: "document" | "inline-image"; fitHeight?: number; onError?: () => void;
 }) {
   const locale = useLocale();
   const pixelRatio = useContext(ResearchContentLibraryContext)?.pixelRatio ?? 1;
@@ -37,6 +39,8 @@ export default function ResearchPdfReader({ src, name, referenceUrl, size, page:
   const [searchStatus, setSearchStatus] = useState("");
   const [searching, setSearching] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState(false);
   const viewportRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const searchOperation = useRef(0);
@@ -47,22 +51,24 @@ export default function ResearchPdfReader({ src, name, referenceUrl, size, page:
   const savedPageRef = useRef(savedPage);
   savedPageRef.current = savedPage;
   const lifetime = useRef<AbortSignal | undefined>(undefined);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
     const element = viewportRef.current;
     if (!element) return;
-    const resize = new ResizeObserver(entries => setWidth(Math.max(120, entries[0].contentRect.width - 20)));
+    const resize = new ResizeObserver(entries => setWidth(Math.max(120, entries[0].contentRect.width - (presentation === "inline-image" ? 0 : 20))));
     resize.observe(element);
     return () => resize.disconnect();
-  }, []);
+  }, [presentation]);
   useEffect(() => {
     let cancelled = false;
     const abort = new AbortController();
     let task: ReturnType<typeof getDocument> | undefined;
     lifetime.current = abort.signal;
     void (async () => {
-      if (large) return;
+      if (large) { if (presentation === "inline-image") onErrorRef.current?.(); return; }
       // Avoid allocating a huge PDF preview; the original remains independently downloadable.
       if (size === undefined && !src.startsWith("blob:")) {
         try {
@@ -72,9 +78,17 @@ export default function ResearchPdfReader({ src, name, referenceUrl, size, page:
       }
       if (cancelled) return;
       task = getDocument({ url: src, disableAutoFetch: true, disableStream: true, rangeChunkSize: 65536, ...researchPdfRenderOptions() });
-      task.onPassword = (update: (password: string) => void, reason: number) => { if (!cancelled) setPasswordRequest({ update, incorrect: reason === 2 }); };
+      task.onPassword = (update: (password: string) => void, reason: number) => {
+        if (cancelled) return;
+        if (presentation === "inline-image") onErrorRef.current?.();
+        else setPasswordRequest({ update, incorrect: reason === 2 });
+      };
       task.onProgress = (progress: { total: number; loaded: number }) => {
-        if (!cancelled && (progress.total > PREVIEW_BYTES || progress.loaded > PREVIEW_BYTES)) { setLarge(true); void task?.destroy().catch(() => {}); }
+        if (!cancelled && (progress.total > PREVIEW_BYTES || progress.loaded > PREVIEW_BYTES)) {
+          setLarge(true);
+          if (presentation === "inline-image") onErrorRef.current?.();
+          void task?.destroy().catch(() => {});
+        }
       };
       try {
         const pdf = await task.promise;
@@ -82,12 +96,12 @@ export default function ResearchPdfReader({ src, name, referenceUrl, size, page:
         setDocument(pdf); setPasswordRequest(undefined);
         const validPage = Math.min(Math.max(1, savedPageRef.current), pdf.numPages);
         setPage(validPage); setPageInput(String(validPage));
-      } catch (cause) { if (!cancelled) setError(`PDF 未能显示：${errorMessage(cause)}。可打开来源或下载原件。`); }
+      } catch (cause) { if (!cancelled) { setError(`PDF 未能显示：${errorMessage(cause)}。可打开来源或下载原件。`); onErrorRef.current?.(); } }
     })();
     return () => { cancelled = true; abort.abort(); clearTimeout(copyTimer.current); void task?.destroy().catch(() => {}); };
     // The parent keys this reader by source; changing pages must not reload the PDF.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [src]);
+  }, [src, presentation]);
 
   useEffect(() => {
     if (!document || !stageRef.current) return;
@@ -102,7 +116,7 @@ export default function ResearchPdfReader({ src, name, referenceUrl, size, page:
         if (cancelled) { pdfPage.cleanup(); return; }
         releasePage = () => { void (render?.promise ?? Promise.resolve()).catch(() => {}).then(() => pdfPage.cleanup()); };
         const base = pdfPage.getViewport({ scale: 1 });
-        const scale = Math.min(3, width / base.width) * zoom;
+        const scale = Math.min(3, width / base.width, fitHeight ? fitHeight / base.height : Infinity) * zoom;
         const viewport = pdfPage.getViewport({ scale });
         // Bound canvas memory independently of zoom or malicious page dimensions.
         const density = Math.min(Math.max(Math.min(window.devicePixelRatio || 1, 2), pixelRatio), Math.sqrt(8_000_000 / (viewport.width * viewport.height)));
@@ -127,10 +141,10 @@ export default function ResearchPdfReader({ src, name, referenceUrl, size, page:
           text.textDivs.forEach((div, number) => { const span = index.spans[number]; if (span && ranges.some(match => match.start < span.end && match.end > span.start)) div.dataset.pdfMatch = "true"; });
         }
         setRendering(false);
-      } catch (cause) { if (!cancelled) { setError(`此页未能显示：${errorMessage(cause)}`); setRendering(false); } }
+      } catch (cause) { if (!cancelled) { setError(`此页未能显示：${errorMessage(cause)}`); setRendering(false); onErrorRef.current?.(); } }
     })();
     return () => { cancelled = true; render?.cancel(); text?.cancel(); releasePage?.(); };
-  }, [document, page, width, zoom, name, searched, pixelRatio]);
+  }, [document, page, width, zoom, fitHeight, name, searched, pixelRatio]);
 
   useEffect(() => {
     stageRef.current?.querySelector("canvas")?.setAttribute("aria-label", t`${name} · 第 ${page} 页`);
@@ -178,8 +192,25 @@ export default function ResearchPdfReader({ src, name, referenceUrl, size, page:
     if (token.aborted) return;
     clearTimeout(copyTimer.current); copyTimer.current = setTimeout(() => setCopyStatus(""), 2500);
   };
+  const downloadPdf = async () => {
+    const signal = lifetime.current;
+    if (!document || !illustratorFilename || !signal || signal.aborted || downloading) return;
+    setDownloading(true);
+    setDownloadError(false);
+    try {
+      const bytes = await document.getData();
+      if (signal.aborted) return;
+      const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
+      const link = window.document.createElement("a");
+      link.href = url;
+      link.download = illustratorFilename.replace(/\.ai$/i, "") + ".pdf";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch { if (!signal.aborted) setDownloadError(true); }
+    finally { if (!signal.aborted) setDownloading(false); }
+  };
   const moveHit = (direction: number) => { const next = (hitIndex + direction + hits.length) % hits.length; setHitIndex(next); go(hits[next].page); };
-  return <div className="research-pdf-reader" data-page={page}>
+  return <div className="research-pdf-reader" data-page={page} data-presentation={presentation}>
     <div className="research-pdf-controls" role="toolbar" aria-label={t("PDF 阅读工具")}>
       <button type="button" data-ui="icon-action" aria-label={t("PDF 上一页")} title={t("上一页")} disabled={!document || page <= 1} onClick={() => go(page - 1)}><ChevronLeft size={16} /></button>
       <input type="number" aria-label={t("PDF 页码")} min={1} max={document?.numPages} value={pageInput} disabled={!document} onChange={event => setPageInput(event.target.value)} onBlur={() => go(Number(pageInput))} onKeyDown={event => { if (event.key === "Enter") go(Number(pageInput)); }} />
@@ -187,10 +218,12 @@ export default function ResearchPdfReader({ src, name, referenceUrl, size, page:
       <button type="button" data-ui="icon-action" aria-label={t("PDF 下一页")} title={t("下一页")} disabled={!document || page >= document.numPages} onClick={() => go(page + 1)}><ChevronRight size={16} /></button>
       <button type="button" data-ui="icon-action" aria-label={t("缩小 PDF")} title={t("缩小")} disabled={zoom <= 0.5} onClick={() => setZoom(value => Math.max(0.5, value - 0.25))}><ZoomOut size={15} /></button>
       <button type="button" data-ui="icon-action" aria-label={t("放大 PDF")} title={t("放大")} disabled={zoom >= 3} onClick={() => setZoom(value => Math.min(3, value + 0.25))}><ZoomIn size={15} /></button>
-      <button type="button" data-ui="icon-action" aria-label={t("复制当前页引用")} title={t("复制带页码的 Markdown 引用")} disabled={!document} onClick={() => void copy()}>{copyStatus.startsWith("已") ? <Check size={15} /> : <Copy size={15} />}</button>
-      <a href={src.split("#")[0] + `#page=${page}`} target="_blank" rel="noopener noreferrer" title={t("在新窗口打开 PDF")} aria-label={t("在新窗口打开 PDF")}><ExternalLink size={15} /></a>
+      {illustratorFilename ? <button type="button" data-ui="icon-action" aria-label={t("下载 PDF")} title={t("下载 PDF")} disabled={!document || downloading} onClick={() => void downloadPdf()}><Download size={15} /></button>
+        : <><button type="button" data-ui="icon-action" aria-label={t("复制当前页引用")} title={t("复制带页码的 Markdown 引用")} disabled={!document} onClick={() => void copy()}>{copyStatus.startsWith("已") ? <Check size={15} /> : <Copy size={15} />}</button>
+          <a href={src.split("#")[0] + `#page=${page}`} target="_blank" rel="noopener noreferrer" title={t("在新窗口打开 PDF")} aria-label={t("在新窗口打开 PDF")}><ExternalLink size={15} /></a></>}
       <label className="research-pdf-search"><input type="search" data-ui="search-input" aria-label={t("搜索 PDF")} placeholder={t("搜索文档…")} value={query} disabled={!document} onChange={event => { searchOperation.current++; setSearching(false); setQuery(event.target.value); setHits([]); setSearchStatus(""); setSearched(""); }} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); void search(); } }} /><button type="button" data-ui="icon-action" aria-label={t("开始搜索 PDF")} title={t("搜索全文")} disabled={!document || !query.trim() || searching} onClick={() => void search()}><Search size={14} /></button></label>
     </div>
+    {downloadError && <p className="research-pdf-message" role="alert">{t("PDF 下载失败，请重试。")}</p>}
     {passwordRequest && <form className="research-pdf-password" onSubmit={event => { event.preventDefault(); passwordRequest.update(password); setPassword(""); setPasswordRequest(undefined); }}><label>{passwordRequest.incorrect ? t("密码不正确，请重试") : t("此 PDF 已加密")}<input type="password" aria-label={t("PDF 密码")} value={password} onChange={event => setPassword(event.target.value)} autoComplete="off" /></label><button type="submit">{t("解锁")}</button></form>}
     <div ref={viewportRef} className="research-pdf-viewport" aria-busy={!large && !error && rendering}>
       {large ? <div className="research-pdf-message">{t("此文档较大，已保留完整原件。")}<a href={src} target="_blank" rel="noopener noreferrer">{t("在独立窗口阅读")}</a></div>

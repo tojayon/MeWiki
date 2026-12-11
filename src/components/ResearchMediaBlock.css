@@ -15,7 +15,7 @@
 .research-media-visual[data-align="center"] { justify-content: center; }
 .research-media-visual[data-align="right"] { justify-content: flex-end; }
 .research-media-picture { min-width: 0; max-width: 100%; }
-.research-media-open { border: 0; background: transparent; padding: 0; display: block; width: 100%; cursor: zoom-in; border-radius: 4px; overflow: hidden; }
+.research-media-open { border: 0; background: transparent; padding: 0; display: block; width: 100%; color: inherit; font: inherit; text-align: left; cursor: zoom-in; border-radius: 4px; overflow: hidden; }
 .research-media-open img { display: block; width: 100%; height: auto; max-height: 520px; object-fit: contain; }
 .research-media-block figcaption { margin-top: 5px; color: var(--mewiki-ui-muted); font-size: calc(var(--mewiki-document-unit, 1px) * 12); text-align: center; white-space: pre-wrap; }
 .research-media-block figcaption textarea { width: 100%; min-height: 28px; padding: 4px 7px; resize: vertical; border: 1px solid transparent; border-radius: 4px; background: transparent; text-align: center; font: inherit; color: var(--mewiki-ui-secondary); }

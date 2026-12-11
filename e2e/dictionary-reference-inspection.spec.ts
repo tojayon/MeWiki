@@ -39,7 +39,7 @@ for (const width of [1440, 390]) for (const kind of ['term', 'symbol'] as const)
     for (const [index, id] of ['inspect-paragraph', 'inspect-heading', 'inspect-list', 'inspect-callout', 'inspect-table', 'inspect-tab-body'].entries()) {
       const block = page.locator(`[data-block-id="${id}"]`);
       const reference = block.getByRole('button', { name: kind === 'term' ? '术语：均方误差' : '符号：观测状态', exact: true });
-      if (index % 3 === 0) await reference.click();
+      if (index % 3 === 0) await reference.dblclick();
       else { await reference.focus(); await reference.press(index % 3 === 1 ? 'Enter' : 'Space'); }
       await expect(block.locator('[contenteditable="true"], textarea')).toHaveCount(0);
       await expect(dialog).toBeVisible();
@@ -70,7 +70,7 @@ for (const width of [1440, 390]) for (const kind of ['term', 'symbol'] as const)
     await paragraph.locator('strong').click();
     const editor = paragraph.locator('[contenteditable="true"]');
     await expect(editor).toBeVisible();
-    await editor.locator(`[data-reference-kind="${kind}"]`).click();
+    await editor.locator(`[data-reference-kind="${kind}"]`).dblclick();
     await expect(dialog).toBeVisible();
     await expect(editor.locator('strong')).toHaveText('定义');
     await page.keyboard.press('Escape');
@@ -78,3 +78,58 @@ for (const width of [1440, 390]) for (const kind of ['term', 'symbol'] as const)
     await expect(page.getByRole('dialog', { name: '编辑引用', exact: true })).toBeVisible();
   });
 }
+
+test("selects rendered references on single click and opens their details on double click", async ({ page, context }) => {
+  await openInspectionNote(page);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const block = page.locator('[data-block-id="inspect-paragraph"]');
+  const details = page.getByRole("dialog", { name: "术语解释", exact: true });
+  const term = block.getByRole("button", { name: "术语：均方误差", exact: true });
+  const symbol = block.getByRole("button", { name: "符号：观测状态", exact: true });
+  const selectedText = () => page.evaluate(() => window.getSelection()?.toString() ?? "");
+
+  await term.click();
+  await expect(details).toHaveCount(0);
+  await expect.poll(selectedText).toContain("均方误差");
+  await page.keyboard.press("Control+c");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("均方误差");
+  await term.dblclick();
+  await expect(details).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await symbol.click();
+  await expect(page.getByRole("dialog", { name: "符号含义与推导来源", exact: true })).toHaveCount(0);
+  await expect.poll(selectedText).toContain("x");
+  await page.keyboard.press("Control+c");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("x");
+  await symbol.dblclick();
+  await expect(page.getByRole("dialog", { name: "符号含义与推导来源", exact: true })).toBeVisible();
+});
+
+test("selects ProseMirror references for copying before a double click opens their details", async ({ page }) => {
+  await openInspectionNote(page);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const block = page.locator('[data-block-id="inspect-paragraph"]');
+  const dialog = page.getByRole("dialog", { name: "术语解释", exact: true });
+  await block.locator("strong").click();
+  const editor = block.locator('[contenteditable="true"]');
+  const term = editor.locator('[data-reference-kind="term"]');
+  const symbol = editor.locator('[data-reference-kind="symbol"]');
+
+  await term.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(term).toHaveClass(/ProseMirror-selectednode/);
+  await editor.press("Control+c");
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("均方误差");
+  await term.dblclick();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await symbol.click();
+  await expect(page.getByRole("dialog", { name: "符号含义与推导来源", exact: true })).toHaveCount(0);
+  await expect(symbol).toHaveClass(/ProseMirror-selectednode/);
+  await editor.press("Control+c");
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("x_{i}");
+  await symbol.dblclick();
+  await expect(page.getByRole("dialog", { name: "符号含义与推导来源", exact: true })).toBeVisible();
+});

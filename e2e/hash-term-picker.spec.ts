@@ -4,9 +4,9 @@ import { createNotebookFixture } from "../src/domain/testUtils/notebook.ts";
 import { createResearchNote, type ResearchNotebookBlock } from "../src/domain/researchNotebook.ts";
 import { runNotebookAction } from './helpers/researchNotebook.ts';
 
-async function openText(page: Page, empty = false, targetBlocks: ResearchNotebookBlock[] = []) {
+async function openText(page: Page, empty = false, targetBlocks: ResearchNotebookBlock[] = [], aliases = ["平方误差均值", "误差平方均值"]) {
   const state = createNotebookFixture();
-  state.terms = empty ? [] : [{ id: "hash-mse", name: "均方误差", englishName: "Mean squared error", englishAbbreviation: "MSE", aliases: ["平方误差均值"], meaning: "误差平方的均值。", tags: ["写作/术语"] }];
+  state.terms = empty ? [] : [{ id: "hash-mse", name: "均方误差", englishName: "Mean squared error", englishAbbreviation: "MSE", aliases, meaning: "误差平方的均值。", tags: ["写作/术语"] }];
   const note = { ...createResearchNote("井号输入测试"), id: "hash-owner", blocks: [{ id: "hash-body", type: "paragraph" as const, text: "前文 后文" }] };
   state.notes = [note, { ...createResearchNote("均方误差笔记"), id: "hash-target", blocks: targetBlocks }];
   state.activeNoteId = note.id; state.view = "notes"; state.open = true;
@@ -24,6 +24,24 @@ async function openText(page: Page, empty = false, targetBlocks: ResearchNoteboo
   await block.getByRole("textbox", { name: "笔记段落", exact: true }).click();
   return block.locator('[contenteditable="true"]');
 }
+
+for (const width of [1440, 390]) test(`shows aliases beside one canonical term entry at ${width}px`, async ({ page }, info) => {
+  await page.setViewportSize({ width, height: 844 });
+  const editor = await openText(page);
+  await editor.fill("#");
+  const picker = page.getByRole("dialog", { name: "插入术语", exact: true });
+  const options = picker.getByRole("listbox", { name: "选择要插入的术语", exact: true });
+  const term = options.locator(".research-term-item");
+
+  await expect(term).toHaveCount(1);
+  await expect(term.locator(".research-term-item-copy > strong")).toHaveText("均方误差");
+  const aliases = term.locator("[data-term-aliases]");
+  await expect(aliases.locator("[data-term-alias]")).toHaveText(["平方误差均值", "误差平方均值"]);
+  await expect(aliases).toHaveCSS("flex-direction", "column");
+  await page.screenshot({ path: info.outputPath(`hash-term-alias-layout-${width}.png`) });
+  await aliases.locator('[data-term-alias="平方误差均值"]').click();
+  await expect(editor.locator('[data-reference-kind="term"]')).toHaveAttribute("data-mewiki-reference", /^\[平方误差均值\]\(mewiki-term:hash-mse\?display=alias&alias=/);
+});
 
 test('links to a whole note, a nested flow step and a specific tab with stable targets and type icons', async ({ page }, info) => {
   const editor = await openText(page, false, [{ id: 'example', type: 'examples', title: '试验记录', tabs: [

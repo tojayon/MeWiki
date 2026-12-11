@@ -1,7 +1,7 @@
 import { translate, getLocale, type Locale } from "../i18n/locale.ts";
 import type { ResearchNote } from '../domain/researchNotebook.ts';
 import { resolveSymbolEntry, type ResearchSymbolEntry } from '../domain/researchDictionary.ts';
-import type { ResearchTermEntry } from '../domain/researchTerms.ts';
+import type { ResearchTermAlias, ResearchTermEntry } from '../domain/researchTerms.ts';
 import { getNoteLibrary } from '../domain/researchNoteLibraries.ts';
 
 export interface ResearchChoice {
@@ -13,6 +13,7 @@ export interface ResearchChoice {
   note?: ResearchNote;
   symbol?: ResearchSymbolEntry;
   term?: ResearchTermEntry;
+  mentionAliases?: ResearchTermAlias[];
 }
 export function researchNoteChoice(note: ResearchNote, extra: Partial<Pick<ResearchChoice, 'id' | 'label' | 'detail'>> = {}, language: Locale = getLocale()): ResearchChoice {
   return { id: note.id, label: note.title || translate('未命名笔记', [], language), tags: note.tags, note,

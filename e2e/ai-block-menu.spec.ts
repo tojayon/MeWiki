@@ -148,6 +148,67 @@ test('keeps the copy action available after a clipboard permission error', async
   expect(await page.evaluate(() => (window as Window & { copiedMarkdown?: string }).copiedMarkdown)).toBe('无需选择就能发送的整行内容。');
 });
 
+test('copies a complete nested content block between notes and creates fresh nested IDs', async ({ page }) => {
+  await setup(page);
+  const source = page.locator('[data-block-id="row-tabs"] > .research-block-insert');
+  await source.getByRole('button', { name: '内容块操作', exact: true }).click();
+  const sourceMenu = page.getByRole('dialog', { name: '内容块操作', exact: true });
+  const transferRow = sourceMenu.locator('.research-block-copy-paste-row');
+  await expect(transferRow.getByRole('button')).toHaveCount(2);
+  await expect(transferRow.getByRole('button').nth(0)).toHaveText('复制');
+  await expect(transferRow.getByRole('button').nth(1)).toHaveText('粘贴');
+  await transferRow.getByRole('button', { name: '复制', exact: true }).click();
+  await expect(sourceMenu).toBeHidden();
+  await expect(source.getByRole('status')).toHaveText('已复制内容块');
+
+  await page.locator('#research-notebook-sidebar').getByRole('button', { name: '关系应用', exact: true }).click();
+  await expect(page.getByLabel('笔记标题', { exact: true })).toHaveValue('关系应用');
+  const target = page.locator('[data-block-id="fixture-application:formula"] > .research-block-insert');
+  await target.getByRole('button', { name: '内容块操作', exact: true }).click();
+  const targetMenu = page.getByRole('dialog', { name: '内容块操作', exact: true });
+  const paste = targetMenu.locator('.research-block-copy-paste-row').getByRole('button', { name: '粘贴', exact: true });
+  await expect(paste).toBeEnabled();
+  await paste.click();
+  await expect(targetMenu).toBeHidden();
+  await expect(page.locator('.research-note-block.is-examples')).toHaveCount(1);
+  await expect(page.locator('.research-note-block.is-examples')).toContainText('第一页内容');
+  const ids = await page.evaluate(() => {
+    const state = JSON.parse(localStorage.getItem('mewiki:research-notebook')!);
+    const source = state.notes.find((note: { id: string }) => note.id === 'fixture-definition').blocks.find((block: { id: string }) => block.id === 'row-tabs');
+    const target = state.notes.find((note: { id: string }) => note.id === 'fixture-application').blocks.find((block: { type: string }) => block.type === 'examples');
+    return { source: [source.id, ...source.tabs.map((tab: { id: string; blocks: { id: string }[] }) => tab.id), ...source.tabs.flatMap((tab: { blocks: { id: string }[] }) => tab.blocks.map(block => block.id))],
+      target: [target.id, ...target.tabs.map((tab: { id: string; blocks: { id: string }[] }) => tab.id), ...target.tabs.flatMap((tab: { blocks: { id: string }[] }) => tab.blocks.map(block => block.id))],
+      tabTexts: target.tabs.map((tab: { blocks: { text?: string }[] }) => tab.blocks.map(block => block.text ?? '')) };
+  });
+  expect(new Set(ids.source).size).toBe(ids.source.length);
+  expect(ids.target.every((id: string) => !ids.source.includes(id))).toBe(true);
+  expect(ids.tabTexts[1][1]).toContain('取');
+});
+
+test('copies the selected row with Ctrl+C and pastes it into a focused blank row with Ctrl+V', async ({ page }) => {
+  await setup(page);
+  const source = page.locator('[data-block-id="row-text"]');
+  await source.locator('.research-editable-text').click();
+  await page.keyboard.press('Control+c');
+  await expect(page.getByRole('status').filter({ hasText: '已复制内容块' })).toHaveCount(1);
+
+  await page.locator('#research-notebook-sidebar').getByRole('button', { name: '关系应用', exact: true }).click();
+  await page.getByRole('button', { name: '在笔记末尾插入', exact: true }).click();
+  await page.getByRole('button', { name: '段落', exact: true }).click();
+  const blank = page.locator('.research-note-block.is-paragraph').last();
+  const editor = blank.getByRole('textbox', { name: '笔记段落', exact: true });
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('Control+v');
+
+  await expect(blank).toContainText('无需选择就能发送的整行内容。');
+  const pasted = await page.evaluate(() => {
+    const state = JSON.parse(localStorage.getItem('mewiki:research-notebook')!);
+    return state.notes.find((note: { id: string }) => note.id === 'fixture-application').blocks.at(-1);
+  });
+  expect(pasted).toMatchObject({ type: 'paragraph', text: '无需选择就能发送的整行内容。' });
+  expect(pasted.id).not.toBe('row-text');
+});
+
 test('inserts two clickable row references into one sentence and retains them after sending', async ({ page }) => {
   const { ai, requests } = await setup(page);
   await attachRow(page, 'row-text');

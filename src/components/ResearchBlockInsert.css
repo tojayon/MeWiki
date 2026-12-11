@@ -20,6 +20,8 @@
 .research-block-insert-popover > header > strong { color: var(--mewiki-ui-ink); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
 .research-block-insert-popover > header > button { display: grid; width: 22px; height: 22px; place-items: center; border: 0; border-radius: 4px; padding: 0; background: transparent; color: var(--mewiki-ui-secondary); cursor: pointer; }
 .research-block-insert-actions { display: flex; flex-direction: column; gap: 1px; }
+.research-block-copy-paste-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; border-bottom: 1px solid var(--mewiki-ui-border); margin-bottom: 2px; padding-bottom: 2px; }
+.research-block-copy-paste-row > button { justify-content: center; }
 .research-block-insert-actions button { display: flex; min-height: 28px; align-items: center; gap: 7px; border: 0; border-radius: 4px; padding: 4px 6px; background: transparent; color: var(--mewiki-ui-ink); text-align: left; font: inherit; cursor: pointer; }
 .research-block-insert-actions button:hover:not(:disabled), .research-block-insert-actions button:focus-visible { background: var(--mewiki-ui-selected); color: var(--mewiki-ui-accent); }
 .research-block-insert-actions button:disabled { color: var(--mewiki-ui-muted); cursor: not-allowed; }

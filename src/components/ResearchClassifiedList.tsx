@@ -9,7 +9,7 @@ import { Formula } from './Formula.tsx';
 import ResearchTagTree from './ResearchTagTree.tsx';
 import './ResearchSelection.css';
 import type { ResearchChoice } from './researchChoices.ts';
-export function ResearchChoiceContent({ choice, multiple, checked }: { choice: ResearchChoice; multiple?: boolean; checked?: boolean }) {
+export function ResearchChoiceContent({ choice, multiple, checked, aliasesId }: { choice: ResearchChoice; multiple?: boolean; checked?: boolean; aliasesId?: string }) {
   useLocale();
   const entry = choice.symbol;
   const status = choice.note && getNoteReviewStatus(choice.note);
@@ -17,6 +17,9 @@ export function ResearchChoiceContent({ choice, multiple, checked }: { choice: R
     {multiple && <span className="research-choice-checkbox" aria-hidden="true">{checked ? <CheckSquare2 size={14} /> : <Square size={14} />}</span>}
     {entry ? <span className="research-symbol-entry-formula"><Formula tex={resolveSymbolEntry(entry, Object.fromEntries(entry.slots.map(slot => [slot.key, slot.defaultValue]))).tex} /></span> : choice.term ? <Atom size={15} aria-hidden="true" /> : <FileText size={14} aria-hidden="true" />}
     <span className={entry ? 'research-symbol-entry-copy' : choice.term ? 'research-term-item-copy' : 'research-note-item-copy'}>{entry || choice.term ? <strong>{choice.label}</strong> : <span>{choice.label}</span>}{choice.detail && <small>{choice.detail}</small>}</span>
+    {choice.mentionAliases?.length ? <span className="research-term-mention-aliases" data-term-aliases="" id={aliasesId}>
+      {choice.mentionAliases.map(alias => <span key={alias.id} data-term-alias={alias.name}>{alias.name}</span>)}
+    </span> : null}
     {status && <span className="research-note-status-dot" data-status={status} role="img" aria-label={t(noteReviewStates.find(item => item.value === status)!.label)} title={t(noteReviewStates.find(item => item.value === status)!.label)} />}
   </>;
 }
@@ -27,18 +30,21 @@ export interface ResearchChoiceListHandle {
 }
 function ChoiceOption({ choice, selected, keyboardTarget, navigation, multiple, disabled, drillDown, onActive, onSelect }: {
   choice: ResearchChoice; selected: boolean; keyboardTarget: string; navigation: boolean; multiple: boolean; disabled: boolean; drillDown?: boolean;
-  onActive: (id: string) => void; onSelect: (choice: ResearchChoice) => void;
+  onActive: (id: string) => void; onSelect: (choice: ResearchChoice, aliasId?: string) => void;
 }) {
   useLocale();
   const id = useId();
   return <button type="button" id={id} data-research-choice="" data-choice-id={choice.id} data-note-id={choice.note?.id} data-symbol-id={choice.symbol?.id}
     className={choice.symbol ? 'research-symbol-entry' : choice.term ? 'research-term-item' : 'research-note-item'}
     data-keyboard-target={keyboardTarget === id ? '' : undefined}
-    role={navigation ? undefined : 'option'} aria-label={choice.label} title={[choice.label, choice.detail, choice.symbol?.meaning].filter(Boolean).join('\n')}
+    role={navigation ? undefined : 'option'} aria-label={choice.label} aria-describedby={choice.mentionAliases?.length ? `${id}-aliases` : undefined} title={[choice.label, choice.detail, choice.symbol?.meaning].filter(Boolean).join('\n')}
     aria-current={selected ? navigation && choice.note ? 'page' : 'true' : undefined}
     aria-selected={navigation ? undefined : selected} disabled={disabled}
-    onFocus={() => onActive(id)} onClick={() => onSelect(choice)}>
-    <ResearchChoiceContent choice={choice} multiple={multiple} checked={selected} />
+    onFocus={() => onActive(id)} onClick={event => {
+      const alias = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-term-alias]')?.dataset.termAlias : undefined;
+      onSelect(choice, alias ? choice.mentionAliases?.find(item => item.name === alias)?.id : undefined);
+    }}>
+    <ResearchChoiceContent choice={choice} multiple={multiple} checked={selected} aliasesId={`${id}-aliases`} />
     {drillDown && <ChevronRight size={14} aria-hidden="true" />}
   </button>;
 }
@@ -49,7 +55,7 @@ export default function ResearchClassifiedList({ choices, branches: suppliedBran
   query?: string; filtering?: boolean; filterKey?: string; storageKey: string; label: string; treeLabel?: string;
   navigation?: boolean; listId?: string; className?: string; listRef?: Ref<ResearchChoiceListHandle>; drillDown?: boolean;
   activeOptionId?: string;
-  onActiveChange?: (id: string) => void; onSelect: (choice: ResearchChoice) => void; disabled?: (choice: ResearchChoice) => boolean; empty?: ReactNode;
+  onActiveChange?: (id: string) => void; onSelect: (choice: ResearchChoice, aliasId?: string) => void; disabled?: (choice: ResearchChoice) => boolean; empty?: ReactNode;
 }) {
   useLocale();
   const root = useRef<HTMLDivElement>(null);

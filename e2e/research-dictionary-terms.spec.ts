@@ -94,7 +94,7 @@ for (const kind of ["term", "symbol"] as const) test(`opens the referenced ${kin
   await page.getByRole("tab", { name: "研究记录", exact: true }).click();
   await page.locator("#research-notebook-sidebar").getByRole("button", { name: "导航检查", exact: true }).click();
   const body = page.locator('[data-block-id="navigate-body"]');
-  await body.getByRole("button", { name: kind === "term" ? "术语：术语乙" : "符号：符号乙", exact: true }).click();
+  await body.getByRole("button", { name: kind === "term" ? "术语：术语乙" : "符号：符号乙", exact: true }).dblclick();
   await page.getByRole("dialog", { name: kind === "term" ? "术语解释" : "符号含义与推导来源", exact: true }).getByRole("button", { name: "打开词典词条", exact: true }).click();
   await expect(page.locator(".research-symbol-title")).toHaveText(kind === "term" ? "术语乙" : "符号乙");
   await expect(page.getByRole("region", { name: kind === "term" ? "术语词条详情" : "符号词条详情", exact: true })).toBeVisible();
@@ -249,7 +249,7 @@ test("keeps dictionary references quiet until hover and opens the matching expla
   expect(await termReference.evaluate(element => getComputedStyle(element).textDecorationLine)).toBe("none");
   await termReference.hover();
   expect(await termReference.evaluate(element => getComputedStyle(element).textDecorationStyle)).toBe("dotted");
-  await termReference.click();
+  await termReference.dblclick();
   const termPopover = page.getByRole("dialog", { name: "术语解释", exact: true });
   await expect(termPopover).toBeVisible();
   await expect(termPopover.getByRole("heading", { name: "轨道面", exact: true })).toBeVisible();
@@ -267,7 +267,7 @@ test("keeps dictionary references quiet until hover and opens the matching expla
   await expect(currentSymbolReference).toHaveJSProperty("tagName", "BUTTON");
   await currentSymbolReference.hover();
   expect(await currentSymbolReference.evaluate(element => getComputedStyle(element).textDecorationStyle)).toBe("dashed");
-  await currentSymbolReference.click();
+  await currentSymbolReference.dblclick();
   const symbolPopover = page.getByRole("dialog", { name: "符号含义与推导来源", exact: true });
   await expect(symbolPopover).toContainText("状态含义");
   await expect(noteBody).toBeVisible();

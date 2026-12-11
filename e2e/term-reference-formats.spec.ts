@@ -35,7 +35,7 @@ test("edits bilingual names and individual aliases while all bound reference for
   await expect(body.locator(".research-dictionary-term-reference")).toHaveText([
     "均方误差", "均方误差（Mean squared error, MSE）", "Mean squared error", "MSE", "均误", "误差平方均值",
   ]);
-  await body.locator(".research-dictionary-term-reference").nth(3).click();
+  await body.locator(".research-dictionary-term-reference").nth(3).dblclick();
   const popover = page.getByRole("dialog", { name: "术语解释", exact: true });
   await expect(popover).toContainText("Mean squared error");
   await expect(popover).toContainText("均误");
@@ -79,9 +79,11 @@ test("chooses full names, abbreviations and individual aliases from the term ins
     const picker = page.getByRole("dialog", { name: "插入术语", exact: true });
     await expect(picker).toBeVisible();
     await picker.getByLabel("术语引用形式", { exact: true }).selectOption(form);
-    await expect(picker.getByRole("option", { name: label, exact: true })).toBeVisible();
+    const termOption = picker.getByRole("option", { name: "均方误差", exact: true });
+    await expect(termOption).toBeVisible();
     if (form === "full") await page.screenshot({ path: info.outputPath("bilingual-term-picker.png") });
-    await picker.getByRole("option", { name: label, exact: true }).click();
+    if (form === "alias") await termOption.locator(`[data-term-alias="${label}"]`).click();
+    else await termOption.click();
     await expectEditorSource(editor, `[${label}](mewiki-term:term-mse?${query})`);
     await expect(picker).toHaveCount(0);
   }
@@ -118,7 +120,7 @@ test("binds a term to a symbol and controls the symbol on each reference", async
   await editor.fill("#MSE");
   await editor.press("Enter");
   await editor.press("Escape");
-  await refs.first().click();
+  await refs.first().dblclick();
   await openTermEdit();
   await bind("状态向量");
   await expect(panel.getByRole("button", { name: "状态向量", exact: true })).toBeVisible();
@@ -138,11 +140,11 @@ test("binds a term to a symbol and controls the symbol on each reference", async
   });
   expect(plainCopy).toBe("均方误差 $\\boldsymbol{x}(t)$");
   await editor.press("Escape");
-  await refs.first().click();
+  await refs.first().dblclick();
   await openTermEdit();
   await bind("输入向量");
   await returnToNote();
-  await refs.first().click();
+  await refs.first().dblclick();
   await expect(explanation.getByRole("button", { name: "状态向量", exact: true })).toBeVisible();
   await explanation.getByRole("button", { name: "设置显示", exact: true }).click();
   await expect(explanation.getByRole("checkbox", { name: "附带关联符号", exact: true })).toBeChecked();
@@ -150,7 +152,7 @@ test("binds a term to a symbol and controls the symbol on each reference", async
   await explanation.getByRole("button", { name: "应用引用修改", exact: true }).click();
   await expect(refs.first()).toHaveAttribute("data-reference-href", "mewiki-term:term-mse?display=english-abbreviation&symbol=example-vector");
   await expect(block.locator('.katex annotation')).toHaveText("\\boldsymbol{x}(t)");
-  await refs.first().click();
+  await refs.first().dblclick();
   await explanation.getByRole("button", { name: "设置显示", exact: true }).click();
   await explanation.getByRole("checkbox", { name: "附带关联符号", exact: true }).uncheck();
   await explanation.getByRole("button", { name: "应用引用修改", exact: true }).click();
@@ -176,17 +178,18 @@ test("inserts a searched alias directly and reveals aliases in folded categories
   await block.getByRole("textbox", { name: "笔记段落", exact: true }).click();
   const editor = block.locator('[contenteditable="true"]');
   const picker = page.getByRole("dialog", { name: "插入术语", exact: true });
-  await editor.fill("#");
-  await picker.getByRole("button", { name: /统计/ }).click();
-  const alias = picker.getByRole("option", { name: "平方误差均值", exact: true });
-  await expect(alias).toHaveCount(0);
+  await editor.fill("#平方误差均值");
+  await expect(picker.getByRole("listbox", { name: "选择要插入的术语", exact: true }).getByRole("option")).toHaveCount(1);
+  const termOption = picker.getByRole("option", { name: "均方误差", exact: true });
+  const alias = termOption.locator('[data-term-alias="平方误差均值"]');
+  await expect(alias).toBeVisible();
   await picker.getByLabel("术语引用形式", { exact: true }).selectOption("alias");
   await expect(alias).toBeVisible();
   await alias.click();
   await expectEditorSource(editor, "[平方误差均值](mewiki-term:term-mse?display=alias&alias=alias-square)");
 
   await editor.fill("前文 #mean square error");
-  await expect(picker.getByRole("option", { name: "Mean square error", exact: true })).toBeVisible();
+  await expect(picker.getByRole("option", { name: "均方误差", exact: true }).locator('[data-term-alias="Mean square error"]')).toBeVisible();
   await editor.press("Enter");
   await expectEditorSource(editor, "前文 [Mean square error](mewiki-term:term-mse?display=alias&alias=alias-english)");
   await editor.press("Escape");
@@ -208,14 +211,14 @@ test("changes only the clicked term display directly from its explanation", asyn
   const references = block.locator(".research-dictionary-term-reference");
   const details = page.getByRole("dialog", { name: "术语解释", exact: true });
   await expect(references).toHaveText(["均方误差", "均方误差"]);
-  await references.last().click();
+  await references.last().dblclick();
   await details.getByRole("button", { name: "设置显示", exact: true }).click();
   const forms = details.getByRole("combobox", { name: "术语引用形式", exact: true });
   await forms.selectOption("alias:alias-error");
   await expect(details.getByLabel("本次引用预览", { exact: true })).toHaveText("误差平方均值");
   await forms.press("Escape");
   await expect(references).toHaveText(["均方误差", "均方误差"]);
-  await references.last().click();
+  await references.last().dblclick();
   await details.getByRole("button", { name: "设置显示", exact: true }).click();
   await forms.selectOption("alias:alias-error");
   await details.getByRole("button", { name: "应用引用修改", exact: true }).click();
@@ -223,11 +226,11 @@ test("changes only the clicked term display directly from its explanation", asyn
   await expect(block.locator("[data-reference-href]").last()).toHaveAttribute("data-reference-href", "mewiki-term:term-mse?display=alias&alias=alias-error");
   await page.reload();
   await expect(references).toHaveText(["均方误差", "误差平方均值"]);
-  await references.last().click();
+  await references.last().dblclick();
   await expect(details.getByRole("heading", { name: "均方误差", exact: true, level: 2 })).toBeVisible();
   await page.keyboard.press("Escape");
   await runNotebookAction(panel, "切换为只读模式");
-  await references.last().click();
+  await references.last().dblclick();
   await expect(details.getByRole("heading", { name: "均方误差", exact: true, level: 2 })).toBeVisible();
   await expect(details.getByRole("button", { name: "设置显示", exact: true })).toHaveCount(0);
 });
@@ -245,7 +248,7 @@ test("uses the same display settings in the live editor and in a table", async (
     await details.getByRole("combobox", { name: "术语引用形式", exact: true }).selectOption("alias:alias-square");
     await details.getByRole("button", { name: "应用引用修改", exact: true }).click();
   };
-  await editor.locator('[data-reference-kind="term"]').click();
+  await editor.locator('[data-reference-kind="term"]').dblclick();
   await selectAlias();
   await expectEditorSource(editor, "[平方误差均值](mewiki-term:term-mse?display=alias&alias=alias-square)");
 
@@ -254,7 +257,7 @@ test("uses the same display settings in the live editor and in a table", async (
   await block.getByRole("textbox", { name: "笔记段落", exact: true }).fill("| 名称 | 对照 |\n| --- | --- |\n| [均方误差](mewiki-term:term-mse) | [均方误差](mewiki-term:term-mse) |");
   await block.getByRole("textbox", { name: "笔记段落", exact: true }).press("Escape");
   const cells = block.getByRole("cell");
-  await cells.last().getByRole("button", { name: "术语：均方误差", exact: true }).click();
+  await cells.last().getByRole("button", { name: "术语：均方误差", exact: true }).dblclick();
   await selectAlias();
   await expect(cells).toHaveText(["均方误差", "平方误差均值"]);
   await page.reload();
@@ -272,7 +275,7 @@ test("keeps the chosen reference form keyboard accessible on a phone", async ({ 
   const picker = page.getByRole("dialog", { name: "插入术语", exact: true });
   const form = picker.getByLabel("术语引用形式", { exact: true });
   await form.selectOption("full");
-  await expect(picker.getByRole("option", { name: "均方误差（Mean squared error, MSE）", exact: true })).toBeVisible();
+  await expect(picker.getByRole("option", { name: "均方误差", exact: true })).toBeVisible();
   const bounds = await picker.boundingBox();
   expect(bounds!.x).toBeGreaterThanOrEqual(0);
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
@@ -325,7 +328,9 @@ test("composes independent references to one term using names, abbreviations and
     await page.keyboard.insertText(`${prefix}#MSE`);
     const picker = page.getByRole("dialog", { name: "插入术语", exact: true });
     await picker.getByLabel("术语引用形式", { exact: true }).selectOption(form);
-    await picker.getByRole("option", { name: label, exact: true }).click();
+    const termOption = picker.getByRole("option", { name: "均方误差", exact: true });
+    if (form === "alias") await termOption.locator(`[data-term-alias="${label}"]`).click();
+    else await termOption.click();
   }
   await page.keyboard.insertText("）");
   const references = editor.locator('[data-reference-kind="term"]');

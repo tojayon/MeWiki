@@ -133,7 +133,7 @@ test("opens the inserted symbol settings and can edit full TeX for this occurren
   await picker.getByRole("option", { name: "观测值", exact: true }).first().click();
   await editor.press("Escape");
 
-  await block.locator(".research-dictionary-symbol-reference").click();
+  await block.locator(".research-dictionary-symbol-reference").dblclick();
   const details = page.getByRole("dialog", { name: "符号含义与推导来源", exact: true });
   await details.getByRole("button", { name: "编辑此处引用", exact: true }).click();
   const reference = page.getByRole("dialog", { name: "编辑引用", exact: true });

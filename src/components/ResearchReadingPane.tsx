@@ -28,7 +28,7 @@ import type { ResearchContentType } from '../domain/researchNotebook.ts';
 import type { ResearchBlockContainer } from '../domain/researchBlockTree.ts';
 import { researchImageDragType } from '../state/researchImageDrag.ts';
 
-export default function ResearchReadingPane({ pane, note, state, active, target, onActivate, onSelectBlockActions, isBlockActionsActive, onClose, onDetach, onOpenNote, onPatchBlock, onInsertBlock, onChangeBlockType, onDeleteBlock, canDeleteBlock, onCopyBlockMarkdown, onSendBlockToAi, onLibraryImageDrop, canInsertEvidence, onPatchTitle, onContentRef }: {
+export default function ResearchReadingPane({ pane, note, state, active, target, onActivate, onSelectBlockActions, isBlockActionsActive, onClose, onDetach, onOpenNote, onPatchBlock, onInsertBlock, onChangeBlockType, onDeleteBlock, canDeleteBlock, onCopyBlockMarkdown, onCopyBlock, onPasteBlock, canPasteBlock, onSendBlockToAi, onLibraryImageDrop, canInsertEvidence, onPatchTitle, onContentRef }: {
   pane: ReadingPane; note: ResearchNote; state: ResearchNotebookState; active: boolean;
   target?: ReadingContentTarget;
   onActivate: () => void; onClose: () => void; onDetach: () => void;
@@ -41,6 +41,9 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
   onDeleteBlock: (block: ResearchNotebookBlock, button: HTMLButtonElement, pane: HTMLElement | null) => void;
   canDeleteBlock: (block: ResearchNotebookBlock) => boolean;
   onCopyBlockMarkdown: (noteId: string, blockId: string) => Promise<void>;
+  onCopyBlock: (noteId: string, blockId: string) => void;
+  onPasteBlock: (noteId: string, adjacentBlockId: string) => Promise<void>;
+  canPasteBlock: boolean;
   onSendBlockToAi: (noteId: string, blockId: string) => void;
   onLibraryImageDrop: (event: DragEvent<HTMLElement>, noteId: string) => void;
   canInsertEvidence: boolean;
@@ -84,6 +87,9 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
       onInsert={(type, position, options) => onInsertBlock(note.id, block.id, position ?? 'above', type, options, container)}
       onChangeType={type => onChangeBlockType(note.id, block.id, type)}
       onCopyMarkdown={() => onCopyBlockMarkdown(note.id, block.id)}
+      onCopyBlock={() => onCopyBlock(note.id, block.id)}
+      onPasteBlock={() => onPasteBlock(note.id, block.id)}
+      canPasteBlock={canPasteBlock}
       onSendToAi={() => onSendBlockToAi(note.id, block.id)}
     />}
     {(block.type === "paragraph" || block.type === "markdown" || block.type === "heading") && <ResearchTextBlock

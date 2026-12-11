@@ -44,6 +44,7 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
   const [url, setUrl] = useState(block.source?.type === "url" ? block.source.url : "");
   const [error, setError] = useState("");
   const [imageError, setImageError] = useState<string>();
+  const [illustratorPdfErrorUrl, setIllustratorPdfErrorUrl] = useState<string>();
   const [progress, setProgress] = useState<MediaProgress>();
   const [expanded, setExpanded] = useState(false);
   const [remote, setRemote] = useState<RemoteMediaJob>();
@@ -76,6 +77,12 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
   const showImporter = canEdit && (!hasSource || importing);
   const previewUrl = view.previewUrl;
   const failed = Boolean(previewUrl && imageError === previewUrl);
+  const illustratorPdfUrl = illustratorView.asset?.mimeType === "application/postscript" ? illustratorView.originalUrl : undefined;
+  const illustratorPdfError = Boolean(illustratorPdfUrl && illustratorPdfErrorUrl === illustratorPdfUrl);
+  const openPreview = () => setExpanded(true);
+  const imagePreview = previewUrl ? <button type="button" className="research-media-open" aria-label={t("查看图片预览")} onClick={openPreview}>
+    <img src={previewUrl} alt={block.alt || t("图片")} loading="lazy" decoding="async" onError={() => setImageError(previewUrl)} />
+  </button> : <div className="research-media-unavailable">{t("正在读取图片…")}</div>;
   const applyLibraryImage = (image: ResearchLibraryImage) => {
     if (!canUseImageLibrary || abortRef.current || !workspace) return;
     const live = workspace.session.controller.getSnapshot();
@@ -220,7 +227,15 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
           {pdfSource ? <><div className="research-media-document-title"><FileText size={16} /><strong>{name}</strong></div><Suspense fallback={<p className="research-media-unavailable">{t("正在打开 PDF…")}</p>}><ResearchPdfReader key={view.playbackUrl} src={view.playbackUrl!} name={name} size={view.asset?.size} referenceUrl={block.source?.type === "asset" ? `webbench-asset:${block.source.assetId}` : block.source?.url ?? ""} page={reading?.pdfPages?.[block.id] ?? block.document?.page} onPageChange={canEdit ? page => onPatch({ document: { ...block.document, page } }) : reading?.onSelectPdfPage ? page => reading.onSelectPdfPage!(block.id, page) : undefined} /></Suspense></>
             : block.kind === "file" && view.originalUrl ? <a className="research-attachment-card" href={view.originalUrl} download={block.source?.type === "asset" ? view.asset?.name || name : undefined} target={block.source?.type === "url" ? "_blank" : undefined} rel="noopener noreferrer" aria-label={block.source?.type === "url" ? t("打开来源附件") : t("下载附件原件")}><File size={28} aria-hidden="true" /><span><strong>{name}</strong><small>{view.asset ? `${view.asset.name.split(".").at(-1)?.toUpperCase() || "FILE"} · ${sizeLabel(view.asset.size)}` : t("网络附件")}</small></span><Download size={17} aria-hidden="true" /></a>
             : playable ? <ResearchMediaPlayer key={view.playbackUrl} kind={block.kind as "audio" | "video"} src={view.playbackUrl!} name={name} poster={posterUrl} playback={block.playback} onPlaybackChange={canEdit ? playback => onPatch({ playback }) : undefined} />
-            : isImage && previewUrl && !failed ? <button type="button" className="research-media-open" aria-label={t("查看图片预览")} onClick={() => setExpanded(true)}><img src={previewUrl} alt={block.alt || t("图片")} loading="lazy" decoding="async" onError={() => setImageError(previewUrl)} /></button>
+            : isImage && illustratorPdfUrl && !illustratorPdfError ? <Suspense fallback={imagePreview}>
+              <div role="button" tabIndex={0} className="research-media-open" aria-label={t("查看图片预览")} onClick={openPreview}
+                onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openPreview(); } }}>
+                <ResearchPdfReader key={illustratorPdfUrl} src={illustratorPdfUrl} name={block.alt || illustratorView.asset!.name}
+                  size={illustratorView.asset!.size} referenceUrl={illustratorPdfUrl} presentation="inline-image" fitHeight={520}
+                  onError={() => setIllustratorPdfErrorUrl(illustratorPdfUrl)} />
+              </div>
+            </Suspense>
+            : isImage && previewUrl && !failed ? imagePreview
             : block.legacySource ? <div className="research-media-legacy"><ResearchMarkdown text={block.legacySource} /><small>{t("保留的旧媒体引用，可重新选择文件保存原件。")}</small></div>
             : <div className="research-media-unavailable">{view.loading ? t`正在读取${label}…` : localizeError(view.error) || (isImage ? failed ? t("图片未能显示，请重试、更换链接或重新关联文件。") : t("原件已保存，未能生成受限预览；可下载原件查看。") : t`未能读取${label}，可重新关联原文件。`)}{canEdit && <button type="button" onClick={() => setImporting(true)}>{t("重新关联")}</button>}</div>}
         </div>
@@ -256,6 +271,13 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
       {block.source?.type === "url" && <small className="research-media-source-url" title={block.source.url}>{block.source.url}</small>}
     </div>}
     {error && <div className="research-media-error" role="alert">{localizeMediaError(error)}{!view.directory && onOpenStorage && <button type="button" onClick={onOpenStorage}>{t("设置本地资料库")}</button>}</div>}
-    {expanded && isImage && previewUrl && <DeviceInspectorModal open title={t("图片预览")} className="research-media-preview-dialog" onClose={() => setExpanded(false)}><img src={previewUrl} alt={block.alt || t("图片")} /><p>{block.caption}</p>{downloadView.originalUrl && <a href={downloadView.originalUrl} download={downloadView.asset?.name} target={block.source?.type === "url" ? "_blank" : undefined} rel="noopener noreferrer">{block.source?.type === "url" ? t("打开来源图片") : t("下载原件")}</a>}</DeviceInspectorModal>}
+    {expanded && isImage && previewUrl && <DeviceInspectorModal open title={t("图片预览")} className="research-media-preview-dialog" onClose={() => setExpanded(false)}>
+      {illustratorView.originalUrl && illustratorView.asset ? <Suspense fallback={<p role="status">{t("正在打开 PDF…")}</p>}>
+        <ResearchPdfReader key={illustratorView.originalUrl} src={illustratorView.originalUrl} name={block.alt || illustratorView.asset.name}
+          size={illustratorView.asset.size} referenceUrl={illustratorView.originalUrl} illustratorFilename={illustratorView.asset.name} />
+      </Suspense> : <img src={previewUrl} alt={block.alt || t("图片")} />}
+      {block.caption && <p>{block.caption}</p>}
+      {downloadView.originalUrl && <a href={downloadView.originalUrl} download={downloadView.asset?.name} target={block.source?.type === "url" ? "_blank" : undefined} rel="noopener noreferrer">{block.source?.type === "url" ? t("打开来源图片") : t("下载原件")}</a>}
+    </DeviceInspectorModal>}
   </figure>;
 }

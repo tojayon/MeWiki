@@ -313,24 +313,24 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
             const position = getPos();
             if (position !== undefined) { clearMention(); actions.current.setInspect({ node: current, position, target: dom, detail: detail && !referencePresentation(current, latest.current.context).missing && ["term", "symbol"].includes(current.attrs.kind) }); }
           };
-          const click = (event: Event) => inspect(event);
+          const doubleClick = (event: Event) => {
+            if (current.attrs.kind === "term" || current.attrs.kind === "symbol") inspect(event);
+          };
           const keydown = (event: KeyboardEvent) => {
             if (event.key === "F2") inspect(event, false);
             else if (["Enter", " "].includes(event.key)) inspect(event);
           };
-          dom.addEventListener("click", click);
+          dom.addEventListener("dblclick", doubleClick);
           dom.addEventListener("keydown", keydown);
-          dom.addEventListener("pointerdown", event => event.preventDefault());
           refresh(); const instance = { refresh }; views.current.add(instance);
           return { dom, update: next => { if (next.type !== current.type) return false; current = next; refresh(); return true; }, ignoreMutation: () => true,
             stopEvent: event => {
-              if (event.type === "mousedown" || event.type === "pointerdown") { event.preventDefault(); return true; }
               if (event.type === "keydown" && ["Enter", " "].includes((event as KeyboardEvent).key)) {
                 inspect(event);
                 return true;
               }
               return false;
-            }, destroy: () => { views.current.delete(instance); dom.removeEventListener("click", click); dom.removeEventListener("keydown", keydown); },
+            }, destroy: () => { views.current.delete(instance); dom.removeEventListener("dblclick", doubleClick); dom.removeEventListener("keydown", keydown); },
           };
         },
       },

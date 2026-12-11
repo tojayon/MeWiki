@@ -1,4 +1,8 @@
 .research-pdf-reader { min-width: 0; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; overflow: hidden; background: var(--mewiki-ui-surface); }
+.research-pdf-reader[data-presentation="inline-image"] { width: 100%; border: 0; border-radius: 0; background: transparent; }
+.research-pdf-reader[data-presentation="inline-image"] .research-pdf-controls { display: none; }
+.research-pdf-reader[data-presentation="inline-image"] .research-pdf-viewport { min-height: 0; max-height: none; overflow: hidden; padding: 0; background: #fff; }
+.research-pdf-reader[data-presentation="inline-image"] .research-pdf-sheet { box-shadow: none; }
 .research-pdf-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; padding: 5px 7px; background: var(--mewiki-ui-sidebar); border-bottom: 1px solid var(--mewiki-ui-border); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); color: var(--mewiki-ui-secondary); }
 .research-pdf-controls > input { width: 44px; text-align: center; border: 1px solid var(--mewiki-ui-border); padding: 4px 2px; border-radius: 4px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); appearance: textfield; }
 .research-pdf-controls input::-webkit-inner-spin-button { appearance: none; }

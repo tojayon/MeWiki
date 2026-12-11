@@ -121,6 +121,11 @@ describe("research media storage", () => {
     expect(await readFile(content.filename)).toEqual(source);
     expect(send.mock.calls.some(([command]) => command instanceof GetObjectCommand)).toBe(true);
     expect(upload.uploadId).toBe(digest);
+
+    const migration = { directory: path.join(root, "Moved cloud library"), mode: "create" as const, notebook: createResearchNotebook() };
+    await library.connect(migration, "default", sourceDirectory => cloudMedia.prepareConnect(migration, "default", sourceDirectory));
+    const migrated = await cloudMedia.content(migration.directory, digest, false);
+    expect(await readFile(migrated.filename)).toEqual(source);
   });
   it('lists an empty font library without creating assets or accepting an invalid directory', async () => {
     const { directory, media } = await fixture();

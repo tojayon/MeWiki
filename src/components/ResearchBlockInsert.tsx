@@ -1,7 +1,7 @@
 import { useLocale } from "../i18n/react.ts";
 import { t } from "../i18n/locale.ts";
 import { useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from "react";
-import { ArrowDown, ArrowUp, AudioLines, BookOpen, BookmarkPlus, ChartNoAxesCombined, Check, CheckSquare2, Code2, Copy, File, FileText, Film, Globe, Heading2, Image, List, ListChecks, ListOrdered, MessageSquare, Minus, MoreVertical, PanelsTopLeft, PencilRuler, Plus, Quote, RefreshCw, Search, Workflow, Sigma, Sparkles, Square, Table2, Trash2, Type, X } from "lucide-react";
+import { ArrowDown, ArrowUp, AudioLines, BookOpen, BookmarkPlus, ChartNoAxesCombined, Check, CheckSquare2, ClipboardPaste, Code2, Copy, File, FileText, Film, Globe, Heading2, Image, List, ListChecks, ListOrdered, MessageSquare, Minus, MoreVertical, PanelsTopLeft, PencilRuler, Plus, Quote, RefreshCw, Search, Workflow, Sigma, Sparkles, Square, Table2, Trash2, Type, X } from "lucide-react";
 import type { ResearchContentType } from "../domain/researchNotebook.ts";
 import { theoryAreaLabels, type TheoryContentArea } from "../domain/researchTheorySections.ts";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
@@ -60,7 +60,7 @@ const insertionGroups = () => ([
   ] },
 ] satisfies { name: string; items: { type: BlockType; label: string; description: string; icon: typeof Type }[] }[]).map(group => ({ ...group, id: group.name, name: t(group.name), items: group.items.map(item => ({ ...item, label: t(item.label), description: t(item.description) })) }));
 
-function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence, conversionIssue, onModeChange, onInsert, onChangeType, onCopyMarkdown, onCopied, onSendToAi, onClose, contentArea, chapter, onAreaChange }: {
+function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence, conversionIssue, onModeChange, onInsert, onChangeType, onCopyMarkdown, onCopyBlock, onPasteBlock, canPasteBlock, onCopied, onPasted, onSendToAi, onClose, contentArea, chapter, onAreaChange }: {
   trigger: HTMLButtonElement;
   mode: PickerMode;
   position?: BlockInsertPosition;
@@ -71,7 +71,11 @@ function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence
   onInsert: (type: BlockType, position?: BlockInsertPosition, options?: BlockInsertOptions) => void;
   onChangeType: (type: BlockType) => void;
   onCopyMarkdown?: () => Promise<void>;
-  onCopied: () => void;
+  onCopyBlock?: () => void;
+  onPasteBlock?: () => Promise<void>;
+  canPasteBlock?: boolean;
+  onCopied: (kind: "markdown" | "block") => void;
+  onPasted: () => void;
   onSendToAi?: () => void;
   onClose: (restoreFocus?: boolean) => void;
   contentArea?: TheoryContentArea;
@@ -134,9 +138,26 @@ function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence
     setCopyError("");
     try {
       await onCopyMarkdown();
-      if (ref.current) { onClose(true); onCopied(); }
+      if (ref.current) { onClose(true); onCopied("markdown"); }
     } catch (error) {
       if (ref.current) setCopyError(error instanceof Error ? error.message : t("复制失败，请允许浏览器访问剪贴板后重试。"));
+    } finally { copying.current = false; }
+  };
+  const copyBlock = () => {
+    if (!onCopyBlock) return;
+    onCopyBlock();
+    onClose(true);
+    onCopied("block");
+  };
+  const pasteBlock = async () => {
+    if (!onPasteBlock || !canPasteBlock || copying.current) return;
+    copying.current = true;
+    setCopyError("");
+    try {
+      await onPasteBlock();
+      if (ref.current) { onClose(true); onPasted(); }
+    } catch (error) {
+      if (ref.current) setCopyError(error instanceof Error ? error.message : t("粘贴内容块失败，请重试。"));
     } finally { copying.current = false; }
   };
   const dialogLabel = mode === "actions" ? t("内容块操作") : mode === "change" ? t("更改内容类型") : t("插入笔记内容");
@@ -144,6 +165,10 @@ function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence
   return <div ref={ref} className="research-block-insert-popover" data-mode={mode} popover="manual" role="dialog" aria-label={dialogLabel} onKeyDown={handleKeys}>
     {mode !== "actions" && <header><strong>{mode === "change" ? t("更改内容类型") : t("插入内容")}</strong><button data-ui="icon-action" aria-label={t("关闭内容操作")} onClick={() => onClose(true)} title={t("关闭内容操作")}><X size={14} /></button></header>}
     {mode === "actions" ? <div className="research-block-insert-actions">
+      {(onCopyBlock || onPasteBlock) && <div className="research-block-copy-paste-row">
+        {onCopyBlock && <button type="button" data-menu-action="copy-block" onClick={copyBlock}><Copy size={15} /><span>{t("复制")}</span></button>}
+        {onPasteBlock && <button type="button" data-menu-action="paste-block" disabled={!canPasteBlock} onClick={() => void pasteBlock()}><ClipboardPaste size={15} /><span>{t("粘贴")}</span></button>}
+      </div>}
       <button type="button" data-menu-action="above" onClick={() => onModeChange("insert", "above")}><ArrowUp size={15} /><span>{t("上方插入")}</span></button>
       <button type="button" data-menu-action="below" onClick={() => onModeChange("insert", "below")}><ArrowDown size={15} /><span>{t("下方插入")}</span></button>
       <button type="button" data-menu-action="change" disabled={!!conversionIssue} title={conversionIssue} onClick={() => onModeChange("change")}><RefreshCw size={15} /><span>{t("更改类型")}</span></button>
@@ -192,7 +217,7 @@ function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence
   </div>;
 }
 
-export default function ResearchBlockInsert({ ref, atEnd = false, currentType, canInsertEvidence, conversionIssue, onInsert, onChangeType, onCopyMarkdown, onSendToAi, contentArea, onAreaChange, insertionLabel, dragHandle }: {
+export default function ResearchBlockInsert({ ref, atEnd = false, currentType, canInsertEvidence, conversionIssue, onInsert, onChangeType, onCopyMarkdown, onCopyBlock, onPasteBlock, canPasteBlock, onSendToAi, contentArea, onAreaChange, insertionLabel, dragHandle }: {
   ref?: Ref<ResearchBlockInsertHandle>;
   atEnd?: boolean;
   currentType?: BlockType;
@@ -201,6 +226,9 @@ export default function ResearchBlockInsert({ ref, atEnd = false, currentType, c
   onInsert: (type: BlockType, position?: BlockInsertPosition, options?: BlockInsertOptions) => void;
   onChangeType?: (type: BlockType) => void;
   onCopyMarkdown?: () => Promise<void>;
+  onCopyBlock?: () => void;
+  onPasteBlock?: () => Promise<void>;
+  canPasteBlock?: boolean;
   onSendToAi?: () => void;
   contentArea?: TheoryContentArea;
   onAreaChange?: (area: TheoryContentArea) => void;
@@ -211,14 +239,14 @@ export default function ResearchBlockInsert({ ref, atEnd = false, currentType, c
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const [mode, setMode] = useState<PickerMode>(atEnd ? "insert" : "actions");
   const [position, setPosition] = useState<BlockInsertPosition>();
-  const [copied, setCopied] = useState(false);
+  const [transferStatus, setTransferStatus] = useState("");
   const buttonRef = useRef<HTMLButtonElement>(null);
   useImperativeHandle(ref, () => ({ insertBelow: () => {
     setPosition("below"); setMode("insert"); setTrigger(buttonRef.current);
   } }), []);
   const close = (restoreFocus = false) => { if (restoreFocus) trigger?.focus(); setTrigger(null); setMode(atEnd ? "insert" : "actions"); setPosition(undefined); };
   const chooseMode = (nextMode: PickerMode, nextPosition?: BlockInsertPosition) => { setPosition(nextPosition); setMode(nextMode); };
-  return <div className="research-block-insert" data-open={!!trigger} data-at-end={atEnd} data-copied={copied || undefined}>
+  return <div className="research-block-insert" data-open={!!trigger} data-at-end={atEnd} data-copied={!!transferStatus || undefined}>
     <button ref={buttonRef} data-ui="icon-action" type="button" className="research-block-insert-trigger" aria-label={atEnd ? insertionLabel ?? t("在笔记末尾插入") : t("内容块操作")}
       title={atEnd ? insertionLabel ?? t("在笔记末尾添加内容") : dragHandle?.selecting ? t("点击选择或取消；按住选中的把手批量拖动；Shift 连选") : dragHandle ? t("点击打开菜单；按住拖动；Shift 连选、Ctrl/Cmd 多选；Alt+↑/↓ 排序") : t("内容块操作")}
       aria-haspopup={dragHandle?.selecting ? undefined : "dialog"} aria-expanded={dragHandle?.selecting ? undefined : !!trigger}
@@ -228,13 +256,16 @@ export default function ResearchBlockInsert({ ref, atEnd = false, currentType, c
       onPointerDown={dragHandle ? (event) => dragHandle.onPointerDown(event, () => close()) : undefined}
       onClickCapture={dragHandle?.onClickCapture}
       onKeyDown={dragHandle?.onKeyDown}
-      onBlur={() => setCopied(false)}
-      onClick={(event) => { setCopied(false); if (trigger) close(); else setTrigger(event.currentTarget); }}>{atEnd ? <Plus size={16} /> : dragHandle?.selected ? <CheckSquare2 size={16} /> : dragHandle?.selecting ? <Square size={16} /> : copied ? <Check size={16} /> : <MoreVertical size={16} />}</button>
-    {onCopyMarkdown && <span className="visually-hidden" role="status">{copied ? t("已复制 Markdown") : ""}</span>}
+      onBlur={() => setTransferStatus("")}
+      onClick={(event) => { setTransferStatus(""); if (trigger) close(); else setTrigger(event.currentTarget); }}>{atEnd ? <Plus size={16} /> : dragHandle?.selected ? <CheckSquare2 size={16} /> : dragHandle?.selecting ? <Square size={16} /> : transferStatus ? <Check size={16} /> : <MoreVertical size={16} />}</button>
+    {(onCopyMarkdown || onCopyBlock || onPasteBlock) && <span className="visually-hidden" role="status">{transferStatus}</span>}
     {trigger && <InsertPopover key={`${trigger.dataset.blockId ?? "tail"}:${mode}`} trigger={trigger} mode={mode} position={position} currentType={currentType}
       canInsertEvidence={canInsertEvidence} conversionIssue={conversionIssue} onModeChange={chooseMode} onInsert={onInsert} onChangeType={onChangeType ?? (() => {})} onClose={close}
       onSendToAi={atEnd ? undefined : onSendToAi}
-      onCopyMarkdown={atEnd ? undefined : onCopyMarkdown} onCopied={() => setCopied(true)}
+      onCopyMarkdown={atEnd ? undefined : onCopyMarkdown} onCopyBlock={atEnd ? undefined : onCopyBlock}
+      onPasteBlock={atEnd ? undefined : onPasteBlock} canPasteBlock={canPasteBlock}
+      onCopied={kind => setTransferStatus(kind === "markdown" ? t("已复制 Markdown") : t("已复制内容块"))}
+      onPasted={() => setTransferStatus(t("已粘贴内容块"))}
       contentArea={contentArea} chapter={currentType === "heading"} onAreaChange={onAreaChange} />}
   </div>;
 }

@@ -1,6 +1,6 @@
 import { useLocale } from "../i18n/react.ts";
 import { t } from "../i18n/locale.ts";
-import { Children, createElement, isValidElement, memo, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { Children, createElement, isValidElement, memo, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -38,6 +38,23 @@ function ResearchTermReference({ entry, href, selection }: { entry: ResearchTerm
   const [trigger, setTrigger] = useState<HTMLSpanElement | null>(null);
   const label = formatTermReference(entry, selection);
   const symbol = resolveTermReferenceSymbol(selection, context?.symbols ?? []);
+  const openDetails = (target: HTMLSpanElement) => {
+    window.dispatchEvent(new CustomEvent("research-term-reference-inspect", { detail: target }));
+    setTrigger(target);
+    setOpen(true);
+  };
+  const selectReference = (target: HTMLSpanElement) => {
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    const selected = window.getSelection();
+    selected?.removeAllRanges();
+    selected?.addRange(range);
+  };
+  const selectionClick = (event: ReactMouseEvent<HTMLSpanElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    selectReference(event.currentTarget);
+  };
   useEffect(() => {
     if (!open) return;
     const dismissOther = (event: Event) => { if ((event as CustomEvent).detail !== root.current) setOpen(false); };
@@ -53,16 +70,15 @@ function ResearchTermReference({ entry, href, selection }: { entry: ResearchTerm
     <span ref={root} role="button" tabIndex={0} data-reference-href={href} className="research-dictionary-term-reference" aria-label={t`术语：${label}` + (symbol ? ` · ${symbol.entry.name}` : "")} title={t`术语：${entry.name} · ${entry.meaning}`} aria-haspopup="dialog" aria-expanded={open}
       onKeyDown={event => {
         if (event.key !== "Enter" && event.key !== " ") return;
-        event.preventDefault(); event.stopPropagation(); event.currentTarget.click();
+        event.preventDefault(); event.stopPropagation(); openDetails(event.currentTarget);
       }}
-      onClick={event => {
+      onClick={selectionClick}
+      onDoubleClick={event => {
         event.preventDefault();
         event.stopPropagation();
-        const next = event.currentTarget;
-        window.dispatchEvent(new CustomEvent("research-term-reference-inspect", { detail: next }));
-        setTrigger(value => open ? null : value === next ? value : next);
-        setOpen(value => !value);
-      }}>{label}{symbol?.tex && <> <Formula tex={symbol.tex} className="research-term-attached-symbol" /></>}</span>
+        openDetails(event.currentTarget);
+      }}
+      >{label}{symbol?.tex && <> <Formula tex={symbol.tex} className="research-term-attached-symbol" /></>}</span>
     {open && trigger && createPortal(<ResearchTermDisplayContext.Provider value={null}>
       <ResearchTermPopover entry={entry} target={trigger} onCancel={close} selection={selection}
         onApplyDisplay={changeDisplay ? replacement => {
@@ -91,11 +107,26 @@ function ResearchSymbolReference({ href, entry, bindings }: { href?: string; ent
     if (restore) root.current?.focus({ preventScroll: true });
     setInspection(null);
   };
+  const openDetails = (target: HTMLButtonElement) => {
+    window.dispatchEvent(new CustomEvent("research-inline-symbol-inspect", { detail: root.current }));
+    setInspection({ target, sourceNoteId: context?.sourceNoteId });
+  };
+  const selectReference = (target: HTMLButtonElement) => {
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    const selected = window.getSelection();
+    selected?.removeAllRanges();
+    selected?.addRange(range);
+  };
   return <>
     <button ref={root} type="button" data-reference-href={href} className="research-dictionary-symbol-reference" aria-label={t`符号：${entry.name}`} title={t`符号：${entry.name} · ${termForSymbol(context?.terms, entry.id)?.meaning ?? entry.meaning}`} aria-haspopup="dialog" aria-expanded={Boolean(target)} onClick={event => {
       event.preventDefault(); event.stopPropagation();
-      window.dispatchEvent(new CustomEvent("research-inline-symbol-inspect", { detail: root.current }));
-      setInspection(target ? null : { target: event.currentTarget, sourceNoteId: context?.sourceNoteId });
+      selectReference(event.currentTarget);
+    }} onDoubleClick={event => {
+      event.preventDefault(); event.stopPropagation(); openDetails(event.currentTarget);
+    }} onKeyDown={event => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault(); event.stopPropagation(); openDetails(event.currentTarget);
     }}>
       <InlineSymbolDetailsContext.Provider value={false}><ResearchInlineFormula tex={resolveSymbolEntry(entry, bindings).tex} /></InlineSymbolDetailsContext.Provider>
     </button>

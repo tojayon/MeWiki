@@ -50,6 +50,7 @@ import {
   ResearchLibraryError,
   ResearchLibraryStore,
 } from "./researchLibraryStore.ts";
+import type { S3ObjectStorage } from "./researchObjectStorage.ts";
 
 const extensions = mediaMimeExtensions;
 const validHash = (value: unknown): value is string =>
@@ -417,7 +418,9 @@ export class ResearchMediaStore {
     return await this.assetAt(await this.directory(expected), id);
   }
   async assets(expected: string): Promise<ResearchMediaAsset[]> {
-    const directory = await this.directory(expected);
+    return this.assetsAt(await this.directory(expected));
+  }
+  private async assetsAt(directory: string): Promise<ResearchMediaAsset[]> {
     const base = path.join(directory, "assets");
     let names: string[];
     try {
@@ -436,11 +439,14 @@ export class ResearchMediaStore {
     const resolved = await this.directory(directory);
     const storage = await this.objectStorage();
     if (!storage) fail("尚未启用对象存储。", 409);
-    const assets = ids ? await Promise.all(ids.map(id => this.assetAt(resolved, checkId(id)))) : await this.assets(directory);
+    return this.syncObjectStorageAt(resolved, storage, ids);
+  }
+  private async syncObjectStorageAt(directory: string, storage: S3ObjectStorage, ids?: string[]) {
+    const assets = ids ? await Promise.all(ids.map(id => this.assetAt(directory, checkId(id)))) : await this.assetsAt(directory);
     let uploaded = 0;
     for (const asset of assets) {
       if (await storage.verify(asset.id, { size: asset.size, sha256: asset.sha256 })) continue;
-      const content = await this.contentAt(resolved, asset.id, false);
+      const content = await this.contentAt(directory, asset.id, false);
       if ((await fileHash(content.filename)) !== asset.sha256) fail("本地附件校验失败，未同步到对象存储。", 409);
       await storage.put(asset.id, createReadStream(content.filename), { size: asset.size, mimeType: asset.mimeType });
       if (!(await storage.verify(asset.id, { size: asset.size, sha256: asset.sha256 }))) fail("对象存储回读校验失败。", 502);
@@ -1097,7 +1103,8 @@ export class ResearchMediaStore {
         ? (await this.library.read(libraryId)).directory
         : sourceDirectory;
     if (source) await this.copyAssets(source, target.directory);
-    if (await this.objectStorage()) await this.syncObjectStorage(target.directory);
+    const storage = await this.objectStorage();
+    if (storage) await this.syncObjectStorageAt(target.directory, storage);
     for (const id of researchLibraryMediaAssetIds(request.notebook)) {
       const original = await this.contentAt(target.directory, id, false);
       if ((await fileHash(original.filename)) !== id)

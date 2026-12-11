@@ -181,11 +181,15 @@ export default function ResearchExamples({ block, readOnly, onPatch, renderBlock
   const [selectedId, setSelectedId] = useState(() => {
     try { return localStorage.getItem(storageKey); } catch { return null; }
   });
+  const anchorRef = useRef<{ scroll: HTMLElement; top: number } | null>(null);
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const active = block.tabs.find(tab => tab.id === (selectedTabId ?? selectedId)) ?? block.tabs[0];
   const index = block.tabs.indexOf(active);
   const closeSettings = (restoreFocus = false) => { if (restoreFocus) trigger?.focus({ preventScroll: true }); setTrigger(null); };
   const select = (tabId: string, focus = false) => {
+    const scroll = ref.current?.closest<HTMLElement>(".research-note-scroll");
+    const strip = stripRef.current;
+    if (scroll && strip) anchorRef.current = { scroll, top: strip.getBoundingClientRect().top };
     setSelectedId(tabId);
     onSelect?.(tabId);
     if (!staticView) try { localStorage.setItem(storageKey, tabId); } catch { /* Selection is still usable when browser storage is unavailable. */ }
@@ -194,6 +198,19 @@ export default function ResearchExamples({ block, readOnly, onPatch, renderBlock
       if (focus) tab?.focus({ preventScroll: true });
     });
   };
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current;
+    if (!anchor || !stripRef.current) return;
+    anchorRef.current = null;
+    const restore = () => {
+      if (!stripRef.current || !anchor.scroll.isConnected) return;
+      const delta = stripRef.current.getBoundingClientRect().top - anchor.top;
+      if (Math.abs(delta) > 0.5) anchor.scroll.scrollTop += delta;
+    };
+    restore();
+    const frame = requestAnimationFrame(restore);
+    return () => cancelAnimationFrame(frame);
+  }, [active.id]);
   useLayoutEffect(() => {
     const strip = stripRef.current;
     if (!strip) return;

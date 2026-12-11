@@ -59,19 +59,21 @@ async function connect(page: Page, directory = path.join(root, "资料库")) {
   await expect(dialog.getByText("本地自动保存已启用", { exact: true })).toBeVisible();
   return dialog;
 }
-test("saves selected images independently, renders them after reload, and keeps controls usable on a narrow screen", async ({ page }) => {
+test("saves selected images independently, renders them after reload, and keeps controls usable on a narrow screen", async ({ page }, testInfo) => {
   const block = await insertImage(page);
   await block.getByLabel("选择图片文件", { exact: true }).setInputFiles({ name: "moon.png", mimeType: "image/png", buffer: png });
   const image = block.locator(".research-media-visual img");
   await expect(image).toBeVisible();
+  await block.getByRole("textbox", { name: "图片图注", exact: true }).click();
   const toolbar = block.locator(".research-media-toolbar");
   const imageBounds = (await image.boundingBox())!;
   let toolbarBounds = (await toolbar.boundingBox())!;
-  const figureBounds = (await block.locator(".research-media-block").boundingBox())!;
+  const figureBounds = (await block.boundingBox())!;
   expect(figureBounds.x + figureBounds.width - imageBounds.x - imageBounds.width).toBeLessThan(2);
   expect(toolbarBounds.x).toBeGreaterThanOrEqual(imageBounds.x + imageBounds.width);
   expect(toolbarBounds.y).toBeLessThan(imageBounds.y + imageBounds.height / 2);
   await expect(toolbar).toHaveCSS("flex-direction", "column");
+  await expect(toolbar).toHaveCSS("opacity", "1");
   await block.getByRole("button", { name: "图片左对齐", exact: true }).click();
   const deleteButton = block.locator("xpath=..").getByRole("button", { name: "删除笔记内容块", exact: true });
   await expect(deleteButton).toHaveCSS("opacity", "1");
@@ -98,7 +100,7 @@ test("saves selected images independently, renders them after reload, and keeps 
   expect(bounds.x).toBeGreaterThanOrEqual(0);
   expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: "docs/evidence/research-media-mobile.png", fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath("research-media-mobile.png"), fullPage: true });
   await runNotebookAction(page.getByTestId("research-notebook"), "切换为只读模式");
   const readOnlyToolbar = page.locator(".research-media-block[data-media-kind='image'] .research-media-toolbar");
   await expect(readOnlyToolbar).toHaveCSS("flex-direction", "column");
@@ -145,17 +147,25 @@ test("renders an Illustrator-compatible file, preserves its .ai original, and ex
   const block = await insertImage(page);
   const illustratorPdf = await readFile(path.resolve("docs/wiki/assets/showcase-document.pdf"));
   await block.getByLabel("选择图片文件", { exact: true }).setInputFiles({ name: "model.ai", mimeType: "application/postscript", buffer: illustratorPdf });
-  await expect(block.getByRole("img", { name: "model.ai" })).toBeVisible();
+  await expect(block.locator(".research-media-visual canvas")).toBeVisible();
+  await expect(block.locator(".research-media-visual .research-pdf-viewport")).toHaveAttribute("aria-busy", "false");
+  await expect(block.locator(".research-media-visual .research-pdf-controls")).toBeHidden();
   await expect(block.getByRole("link", { name: "下载图片原件" })).toHaveAttribute("download", "model.ai");
   await page.reload();
-  await expect(page.locator(".research-media-block").getByRole("img", { name: "model.ai" })).toBeVisible();
+  await expect(page.locator(".research-media-block .research-media-visual canvas")).toBeVisible();
   const directory = path.join(root, "Illustrator 资料库");
   await migrate(page, directory);
   const assetNames = await readdir(path.join(directory, "assets"));
   expect(assetNames.some(name => name.endsWith(".ai"))).toBe(true);
   expect(assetNames.some(name => name.endsWith(".png"))).toBe(true);
   await page.reload();
-  await expect(page.locator(".research-media-block").getByRole("img", { name: "model.ai" })).toBeVisible();
+  await expect(page.locator(".research-media-block .research-media-visual canvas")).toBeVisible();
+  await block.getByRole("button", { name: "查看图片预览", exact: true }).click();
+  const artwork = page.getByRole("dialog", { name: "图片预览", exact: true });
+  await expect(artwork.locator(".research-pdf-sheet canvas")).toBeVisible();
+  await expect(artwork.locator(".research-pdf-viewport")).toHaveAttribute("aria-busy", "false");
+  await artwork.press("Escape");
+  await expect(artwork).toHaveCount(0);
   const archivePromise = page.waitForEvent("download");
   await runNotebookAction(page.getByTestId("research-notebook"), "导出 Markdown 与附件");
   const download = await archivePromise;

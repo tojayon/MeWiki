@@ -55,7 +55,7 @@ for (const width of [1440, 390]) test(`wraps terms at the same letters before, d
     await block.scrollIntoViewIfNeeded();
     const term = block.getByRole("button", { name: `术语：${name}`, exact: true }), before = await letters(term);
     expect(new Set(before.map(point => Math.round(point.y))).size, id).toBeGreaterThan(1);
-    await term.click();
+    await term.dblclick();
     const detail = page.getByRole("dialog", { name: "术语解释", exact: true });
     await expect(detail).toBeVisible(); await expect(block.locator('[contenteditable="true"], textarea')).toHaveCount(0);
     await page.keyboard.press("Escape"); await expect(term).toBeFocused();
