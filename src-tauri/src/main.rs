@@ -210,6 +210,87 @@ fn close_native_popup_with_webview(window: &WebviewWindow) -> tauri::Result<()> 
     })
 }
 
+#[cfg(windows)]
+fn observe_backup_downloads(window: &WebviewWindow, port: u16) -> tauri::Result<()> {
+    use std::cell::Cell;
+    use webview2_com::{
+        take_pwstr, BytesReceivedChangedEventHandler, DownloadStartingEventHandler,
+        Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2_4, COREWEBVIEW2_DOWNLOAD_STATE, COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED,
+            COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,
+        },
+        StateChangedEventHandler,
+    };
+    use windows_core::{Interface, PWSTR};
+
+    let window = window.clone();
+    let reporting_window = window.clone();
+    window.with_webview(move |webview| unsafe {
+        let attach = || -> windows_core::Result<()> {
+            let core: ICoreWebView2_4 = webview.controller().CoreWebView2()?.cast()?;
+            core.add_DownloadStarting(&DownloadStartingEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()); };
+                let operation = args.DownloadOperation()?;
+                let mut uri = PWSTR::null();
+                operation.Uri(&mut uri)?;
+                let uri = take_pwstr(uri);
+                let prefix = format!("blob:http://127.0.0.1:{port}/");
+                let id = if let Some(id) = uri.strip_prefix(&prefix) {
+                    id.to_owned()
+                } else if let Ok(url) = Url::parse(&uri) {
+                    let export_prefix = "/api/research-library/media/exports/";
+                    let Some(id) = url.path().strip_prefix(export_prefix) else { return Ok(()); };
+                    if !native_navigation(&url, port) || !url.query_pairs().any(|(key, value)| key == "desktopBackup" && value == "1") {
+                        return Ok(());
+                    }
+                    id.to_owned()
+                } else { return Ok(()); };
+                if id.len() != 36 || !id.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'-') {
+                    return Ok(());
+                }
+                let window = reporting_window.clone();
+                let report = move |state: &str, loaded: i64, total: i64| {
+                    let _ = window.eval(format!(
+                        r#"window.dispatchEvent(new CustomEvent("mewiki-backup-download", {{detail: {{id: "{id}", state: "{state}", loaded: {loaded}, total: {total}}}}}));"#
+                    ));
+                };
+                let progress = report.clone();
+                let last_update = Cell::new(Instant::now());
+                operation.add_BytesReceivedChanged(&BytesReceivedChangedEventHandler::create(Box::new(move |operation, _| {
+                    if let Some(operation) = operation {
+                        if last_update.get().elapsed() >= Duration::from_millis(150) {
+                            last_update.set(Instant::now());
+                            let (mut loaded, mut total) = (0, 0);
+                            operation.BytesReceived(&mut loaded)?;
+                            operation.TotalBytesToReceive(&mut total)?;
+                            progress("writing", loaded, total);
+                        }
+                    }
+                    Ok(())
+                })), &mut Default::default())?;
+                let complete = report.clone();
+                operation.add_StateChanged(&StateChangedEventHandler::create(Box::new(move |operation, _| {
+                    if let Some(operation) = operation {
+                        let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+                        operation.State(&mut state)?;
+                        if state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED {
+                            complete("complete", 0, 0);
+                        } else if state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
+                            complete("failed", 0, 0);
+                        }
+                    }
+                    Ok(())
+                })), &mut Default::default())?;
+                let mut total = 0;
+                let _ = operation.TotalBytesToReceive(&mut total);
+                report("writing", 0, total);
+                Ok(())
+            })), &mut Default::default())
+        };
+        let _ = attach();
+    })
+}
+
 fn desktop_window(
     app: &AppHandle,
     label: &str,
@@ -235,7 +316,7 @@ fn desktop_window(
                 && native_navigation(page.url(), port)
             {
                 let _ = window
-                    .eval(r#"document.documentElement.setAttribute("data-mewiki-desktop", "");"#);
+                    .eval(r#"document.documentElement.setAttribute("data-mewiki-desktop", ""); document.documentElement.setAttribute("data-mewiki-backup-progress", "");"#);
             }
         })
         .on_navigation(move |url| {
@@ -273,14 +354,17 @@ fn desktop_window(
                 let _ = window.set_title(&title);
             }
         });
-    if let Some(features) = features {
+    let window = if let Some(features) = features {
         let window = builder.window_features(features).build()?;
         #[cfg(windows)]
         close_native_popup_with_webview(&window)?;
-        Ok(window)
+        window
     } else {
-        builder.build()
-    }
+        builder.build()?
+    };
+    #[cfg(windows)]
+    observe_backup_downloads(&window, port)?;
+    Ok(window)
 }
 
 #[cfg(test)]

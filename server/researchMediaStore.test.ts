@@ -500,6 +500,7 @@ describe("research media storage", () => {
     const chunks: Buffer[] = [];
     for await (const chunk of archive.stream) chunks.push(Buffer.from(chunk));
     const data = Buffer.concat(chunks);
+    expect(archive.size).toBe(data.length);
     expect(data.includes(Buffer.from([0x50, 0x4b, 0x06, 0x06]))).toBe(true);
     const archiveFile = path.join(root, "backup.zip");
     await writeFile(archiveFile, data);

@@ -17,6 +17,9 @@
 .research-storage-heading > button {
   margin-left: auto;
 }
+.research-storage-backup-progress { display: grid; gap: 4px; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
+.research-storage-backup-progress progress { width: 100%; height: 8px; accent-color: var(--mewiki-ui-accent); }
+.research-storage-backup-progress p { margin: 0; color: var(--mewiki-ui-secondary); }
 .research-storage-section p,
 .research-storage-restore-preview p {
   margin: 0;

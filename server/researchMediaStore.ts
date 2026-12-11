@@ -1312,11 +1312,12 @@ export class ResearchMediaStore {
           callback(null, reader);
         },
       );
+    let size: number | undefined;
     zip.end({
       forceZip64Format: true,
       comment: "WebBench research media backup",
-    });
-    return { filename: plan.filename, stream };
+    }, (bytes?: number) => { if (bytes !== undefined && bytes > 0) size = bytes; });
+    return { filename: plan.filename, stream, size };
   }
   async importArchive(
     expected: string,

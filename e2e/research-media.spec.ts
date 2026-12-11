@@ -35,6 +35,32 @@ async function storage(page: Page) {
   await openSettingsSection(page, "storage");
   return page.getByTestId("research-library-storage");
 }
+
+test("shows live desktop backup progress until the download is saved", async ({ page }) => {
+  await openSettingsSection(page, "backup");
+  await page.evaluate(() => {
+    document.documentElement.setAttribute("data-mewiki-backup-progress", "");
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (!this.download.endsWith(".zip")) return click.call(this);
+      const id = new URL(this.href).pathname.split("/").at(-1);
+      document.documentElement.dataset.testBackupId = id;
+      window.dispatchEvent(new CustomEvent("mewiki-backup-download", { detail: { id, loaded: 1024, total: 4096, state: "writing" } }));
+    };
+  });
+  const button = page.getByRole("button", { name: "导出含附件备份", exact: true });
+  await button.click();
+  const progress = page.getByRole("progressbar", { name: "备份导出进度" });
+  await expect(progress).toHaveAttribute("value", "1024");
+  await expect(progress).toHaveAttribute("max", "4096");
+  await expect(button).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("mewiki-backup-download", {
+    detail: { id: document.documentElement.dataset.testBackupId, state: "complete", loaded: 0, total: 0 },
+  })));
+  await expect(page.getByText("备份已保存。", { exact: true })).toBeVisible();
+  await expect(progress).toBeHidden();
+  await expect(button).toBeEnabled();
+});
 async function pasteImage(page: Page, selector: string, bytes = png) {
   return page.evaluate(({ selector, bytes }) => {
     const transfer = new DataTransfer(); transfer.items.add(new File([new Uint8Array(bytes)], "clipboard.png", { type: "image/png" }));

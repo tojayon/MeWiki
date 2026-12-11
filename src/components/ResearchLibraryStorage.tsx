@@ -70,6 +70,7 @@ export default function ResearchLibraryStorage({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [working, setWorking] = useState(false);
+  const [backupProgress, setBackupProgress] = useState<{ loaded: number; total: number }>();
   const [objectStorage, setObjectStorage] = useState<ObjectStorageStatus>();
   const [objectStorageForm, setObjectStorageForm] = useState<ObjectStorageInput>({ endpoint: "", region: "us-east-1", bucket: "", prefix: "mewiki/attachments", forcePathStyle: false });
   const importRef = useRef<HTMLInputElement>(null);
@@ -115,22 +116,63 @@ export default function ResearchLibraryStorage({
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "资料库操作失败。");
     } finally {
+      setBackupProgress(undefined);
       setWorking(false);
     }
   };
+  const saveBackup = async (url: string, filename: string) => {
+    const anchor = document.createElement("a");
+    const source = new URL(url, location.href);
+    const desktop = document.documentElement.hasAttribute("data-mewiki-backup-progress");
+    const id = source.pathname.split("/").at(-1);
+    if (desktop && source.protocol === "http:") source.searchParams.set("desktopBackup", "1");
+    anchor.href = source.href;
+    anchor.download = filename;
+    if (!desktop) {
+      anchor.click();
+      setNotice("备份已交给浏览器下载。");
+      return;
+    }
+    await new Promise<void>((resolve, reject) => {
+      const cleanup = () => {
+        window.clearTimeout(startTimeout);
+        window.removeEventListener("mewiki-backup-download", receive);
+      };
+      const receive = (event: Event) => {
+        const progress = (event as CustomEvent<{ id: string; state: string; loaded: number; total: number }>).detail;
+        if (progress?.id !== id) return;
+        window.clearTimeout(startTimeout);
+        if (progress.state === "writing") {
+          setBackupProgress({ loaded: Math.max(0, progress.loaded), total: Math.max(0, progress.total) });
+        } else {
+          cleanup();
+          if (progress.state === "complete") resolve();
+          else reject(new Error("备份下载中断或已取消，请重新导出。"));
+        }
+      };
+      const startTimeout = window.setTimeout(() => {
+        cleanup();
+        reject(new Error("未收到桌面下载状态，请检查下载列表。"));
+      }, 30000);
+      window.addEventListener("mewiki-backup-download", receive);
+      anchor.click();
+    });
+    setNotice("备份已保存。");
+  };
   const download = async () => {
+    setBackupProgress({ loaded: 0, total: 0 });
     const content = await controller.exportBackup();
     const url = URL.createObjectURL(
       new Blob([content], { type: "application/json;charset=utf-8" }),
     );
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `research-library-${new Date().toISOString().replaceAll(":", "-")}.webbench.json`;
-    anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setNotice("完整备份已导出，包含当前页面的全部修改。");
+    try {
+      await saveBackup(url, `research-library-${new Date().toISOString().replaceAll(":", "-")}.webbench.json`);
+    } finally {
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
   };
   const downloadWithMedia = async () => {
+    setBackupProgress({ loaded: 0, total: 0 });
     const current = controller.getSnapshot();
     let archive: Blob | undefined;
     const url = current.directory
@@ -147,16 +189,15 @@ export default function ResearchLibraryStorage({
           profile.id,
         )),
         URL.createObjectURL(archive));
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `research-library-${new Date().toISOString().replaceAll(":", "-")}.zip`;
-    anchor.click();
-    if (archive)
-      window.setTimeout(() => {
-        URL.revokeObjectURL(url);
-        void releaseBrowserMediaArchive(archive!).catch(() => {});
-      }, 60000);
-    setNotice("已开始导出含附件备份，请等待下载完成。");
+    try {
+      await saveBackup(url, `research-library-${new Date().toISOString().replaceAll(":", "-")}.zip`);
+    } finally {
+      if (archive)
+        window.setTimeout(() => {
+          URL.revokeObjectURL(url);
+          void releaseBrowserMediaArchive(archive!).catch(() => {});
+        }, 60000);
+    }
   };
   return (
     <div
@@ -470,7 +511,17 @@ export default function ResearchLibraryStorage({
           </div>
         </section>
       )}
-      {busy && <p role="status">{t("正在校验并保存资料库，请稍候…")}</p>}
+      {backupProgress ? (
+        <div className="research-storage-backup-progress">
+          <progress aria-label={t("备份导出进度")} max={backupProgress.total || undefined}
+            value={backupProgress.total ? Math.min(backupProgress.loaded, backupProgress.total) : undefined} />
+          <p role="status">{backupProgress.total
+            ? t`正在保存备份 ${Math.floor(Math.min(backupProgress.loaded / backupProgress.total, 0.999) * 100)}%`
+            : backupProgress.loaded
+              ? t`正在保存备份，已写入 ${(backupProgress.loaded / 1048576).toFixed(1)} MiB`
+              : t("正在准备备份…")}</p>
+        </div>
+      ) : busy && <p role="status">{t("正在校验并保存资料库，请稍候…")}</p>}
       {(error || library.error || library.cacheError) && (
         <p className="research-storage-error" role="alert">
           {localizeError(error || library.error || library.cacheError)}

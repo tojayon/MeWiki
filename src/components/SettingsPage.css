@@ -87,11 +87,48 @@
 .mewiki-settings-group h3 { margin: 0; color: var(--settings-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); font-weight: 550; }
 .mewiki-settings-group > header p { margin: 5px 0 0; color: var(--settings-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); line-height: 1.6; }
 .mewiki-settings-group-body { min-width: 0; }
-.research-cloud-sync-controls { display: grid; justify-items: start; gap: 8px; padding-block: 12px; }
+.research-cloud-sync { margin-top: 24px; padding-block: 16px; border-block: 1px solid var(--settings-line); }
+.research-cloud-sync-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.research-cloud-sync-header h3 { display: flex; align-items: center; gap: 8px; margin: 0; font: inherit; font-weight: 650; }
+.research-cloud-sync-header h3 svg { flex: none; color: var(--settings-accent); }
+.research-cloud-sync-status, .research-cloud-sync-target small { color: var(--settings-muted); }
+.research-cloud-sync[data-phase="bound"] .research-cloud-sync-status { color: var(--mewiki-ui-success); }
+.research-cloud-sync:is([data-phase="authorizing"], [data-phase="preview"], [data-phase="moved"]) .research-cloud-sync-status { color: var(--mewiki-ui-warning); }
+.research-cloud-sync-controls { display: grid; min-width: 0; gap: 12px; padding-top: 14px; }
 .research-cloud-sync-controls p { margin: 0; overflow-wrap: anywhere; }
-.research-cloud-sync-controls > div, .research-cloud-sync-controls fieldset { width: 100%; min-width: 0; }
-.research-cloud-sync-controls fieldset { margin-block: 8px; }
-.research-cloud-sync-controls pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow: auto; }
+.research-cloud-sync-target { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; padding: 10px 12px; border-radius: 4px; background: var(--mewiki-ui-surface-muted); overflow-wrap: anywhere; }
+.research-cloud-sync-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.research-cloud-sync-actions:empty { display: none; }
+.research-cloud-sync-actions > :is(button, a) {
+  display: inline-flex;
+  max-width: 100%;
+  min-height: 34px;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--mewiki-ui-field-border);
+  border-radius: 4px;
+  padding: 5px 11px;
+  background: var(--mewiki-ui-surface);
+  color: var(--settings-ink);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.research-cloud-sync-actions > :is(button, a) svg { flex: none; }
+.research-cloud-sync-actions > :is(button, a):hover { background: var(--mewiki-ui-hover); }
+.research-cloud-sync-actions > .is-primary { border-color: transparent; background: var(--settings-accent); color: var(--mewiki-ui-on-accent); }
+.research-cloud-sync-actions > .is-primary:hover { background: var(--mewiki-ui-accent-hover); }
+.research-cloud-sync-actions > button:disabled, .research-cloud-sync-footer > button:disabled { opacity: .55; cursor: default; }
+.research-cloud-sync-review { display: grid; min-width: 0; gap: 10px; padding-top: 12px; border-top: 1px solid var(--settings-line); }
+.research-cloud-sync-counts { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.research-cloud-sync-counts > span, .research-cloud-sync-error { display: flex; align-items: baseline; gap: 6px; }
+.research-cloud-sync-counts svg, .research-cloud-sync-error svg { flex: none; align-self: center; }
+.research-cloud-sync-conflict { display: grid; min-width: 0; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--settings-line); border-radius: 4px; }
+.research-cloud-sync-conflict legend { padding-inline: 4px; font-weight: 600; overflow-wrap: anywhere; }
+.research-cloud-sync-conflict pre { max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.research-cloud-sync-footer { padding-top: 8px; border-top: 1px solid var(--settings-line); }
+.research-cloud-sync-footer button { border: 0; border-radius: 4px; padding: 6px 8px; background: transparent; color: var(--settings-muted); font: inherit; }
+.research-cloud-sync-footer button:hover { background: var(--mewiki-ui-hover); color: var(--settings-ink); }
 .mewiki-setting-row { display: flex; min-width: 0; min-height: 58px; align-items: center; justify-content: space-between; gap: 24px; padding: 12px 0; }
 .mewiki-appearance-row { margin-bottom: 20px; }
 .mewiki-setting-row + .mewiki-setting-row,

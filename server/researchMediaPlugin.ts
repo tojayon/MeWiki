@@ -160,6 +160,7 @@ export function createResearchMediaMiddleware(store: ResearchMediaStore) {
       else if (request.method === "GET" && exporting) {
         const archive = await store.exportArchive(directory, exporting[1]);
         response.setHeader("Content-Type", "application/zip");
+        if (archive.size !== undefined) response.setHeader("Content-Length", archive.size);
         response.setHeader(
           "Content-Disposition",
           disposition("attachment", archive.filename),
