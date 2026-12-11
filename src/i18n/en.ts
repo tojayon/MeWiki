@@ -3379,6 +3379,7 @@ export const english: Readonly<Record<string, string>> = {
   "语言、阅读与布局": "Language, reading and layout",
   "偏好设置": "Preferences",
   "资料库管理": "Libraries",
+  "打开官方云端资料库": "Open official cloud libraries",
   "创建、添加与切换资料库": "Create, add and switch libraries",
   "资料与存储": "Libraries and storage",
   "存储位置": "Storage location",

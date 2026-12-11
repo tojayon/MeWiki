@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowUpRight, BookOpen, ChevronRight, Download, FolderOpen, HardDrive, History, Info, PanelLeft, Plug, Search, SearchX, Settings2, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, BookOpen, ChevronRight, Cloud, Download, FolderOpen, HardDrive, History, Info, PanelLeft, Plug, Search, SearchX, Settings2, X } from "lucide-react";
 import AiMascot from './AiMascot.tsx';
 import { useLocale } from "../i18n/react.ts";
 import { t, localizeError } from "../i18n/locale.ts";
@@ -163,7 +163,12 @@ export default function SettingsPage({ section, library, readOnly, sidebarCollap
               </div>
             </SettingsGroup>
           </div>
-          <div hidden={active !== "libraries"} id="setting-libraries" tabIndex={-1}><LibraryManager onClose={closeSettings} onBusyChange={setLibraryWorking} /></div>
+          <div hidden={active !== "libraries"} id="setting-libraries" tabIndex={-1}>
+            <LibraryManager onClose={closeSettings} onBusyChange={setLibraryWorking} />
+            <a className="mewiki-setting-link" href="https://wiki.mecore.cc/" target="_blank" rel="noopener noreferrer">
+              <Cloud size={18} aria-hidden="true" /><span><strong>{t("打开官方云端资料库")}</strong></span><ArrowUpRight size={17} aria-hidden="true" />
+            </a>
+          </div>
           <div hidden={!libraryScoped}><ResearchLibraryStorage library={library} section={active} onBusyChange={setStorageWorking} /></div>
           <div hidden={active !== "plugins"} id="setting-plugins" tabIndex={-1}><PluginManager /></div>
           {active === 'ai' && section && <div id="setting-ai" tabIndex={-1}><AiServiceSettings /></div>}

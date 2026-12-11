@@ -19,6 +19,8 @@ use tauri::{
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 const DEFAULT_PORT: u16 = 5280;
+const OFFICIAL_CLOUD_URL: &str = "https://wiki.mecore.cc/";
+const CLOUD_WINDOW: &str = "official-cloud";
 static WINDOW_NUMBER: AtomicUsize = AtomicUsize::new(1);
 
 struct DesktopOptions {
@@ -143,6 +145,45 @@ fn open_external(url: &Url) {
     }
 }
 
+fn official_cloud_navigation(url: &Url) -> bool {
+    url.scheme() == "https"
+        && matches!(
+            url.host_str(),
+            Some("wiki.mecore.cc" | "accounts.mecore.cc")
+        )
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+
+fn open_official_cloud(app: &AppHandle, data_dir: &Path, url: Url) {
+    if let Some(window) = app.get_webview_window(CLOUD_WINDOW) {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        return;
+    }
+
+    // Only the local workspace handles loopback navigation. The hosted window
+    // has its own browser data directory and receives no Tauri capabilities.
+    let result = WebviewWindowBuilder::new(app, CLOUD_WINDOW, WebviewUrl::External(url.clone()))
+        .title("觅维 · MeWiki Cloud")
+        .inner_size(1360.0, 900.0)
+        .min_inner_size(420.0, 360.0)
+        .data_directory(data_dir.join("CloudWebView2"))
+        .browser_extensions_enabled(false)
+        .on_navigation(official_cloud_navigation)
+        .on_new_window(|url, _| {
+            if url.scheme() == "https" {
+                open_external(&url);
+            }
+            NewWindowResponse::Deny
+        })
+        .build();
+    if result.is_err() {
+        open_external(&url);
+    }
+}
+
 #[cfg(windows)]
 fn close_native_popup_with_webview(window: &WebviewWindow) -> tauri::Result<()> {
     use webview2_com::WindowCloseRequestedEventHandler;
@@ -205,6 +246,13 @@ fn desktop_window(
             false
         })
         .on_new_window(move |url, features| {
+            if url.as_str() == OFFICIAL_CLOUD_URL {
+                let app = popup_app.clone();
+                let data_dir = popup_options.data_dir.clone();
+                let _ =
+                    popup_app.run_on_main_thread(move || open_official_cloud(&app, &data_dir, url));
+                return NewWindowResponse::Deny;
+            }
             if !native_navigation(&url, port) {
                 open_external(&url);
                 return NewWindowResponse::Deny;
@@ -232,6 +280,36 @@ fn desktop_window(
         Ok(window)
     } else {
         builder.build()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cloud_window_accepts_only_official_https_origins() {
+        for url in [
+            OFFICIAL_CLOUD_URL,
+            "https://accounts.mecore.cc/realms/me/protocol/openid-connect/auth",
+        ] {
+            assert!(
+                official_cloud_navigation(&Url::parse(url).unwrap()),
+                "{url}"
+            );
+        }
+        for url in [
+            "http://wiki.mecore.cc/",
+            "https://wiki.mecore.cc:8443/",
+            "https://wiki.mecore.cc.example.org/",
+            "https://user@wiki.mecore.cc/",
+            "http://127.0.0.1:5280/",
+        ] {
+            assert!(
+                !official_cloud_navigation(&Url::parse(url).unwrap()),
+                "{url}"
+            );
+        }
     }
 }
 

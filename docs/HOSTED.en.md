@@ -6,6 +6,8 @@ The official MeWiki service is **[https://wiki.mecore.cc](https://wiki.mecore.cc
 
 ## Access and accounts
 
+In the local app, choose Settings → Libraries → Open official cloud libraries. Sign in with the same MeAccount and select the same cloud library to continue editing across the desktop cloud window and your browser. To move an existing local library online, use the ZIP workflow below.
+
 | Entry | URL | Purpose |
 | --- | --- | --- |
 | Official homepage | [wiki.mecore.cc](https://wiki.mecore.cc) | Sign-in and temporary guest access |
