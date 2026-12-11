@@ -19,16 +19,18 @@ describe("cloneResearchBlock", () => {
     expect(source.tabs[0].blocks[0].text).toBe("完整内容");
   });
 
-  it("rewrites flow step and connection IDs without changing their links", () => {
+  it("rewrites flow step IDs in both layout and connections", () => {
     const source = {
       id: "flow", type: "flow" as const, title: "流程", steps: [
         { id: "first", title: "开始", text: "A" }, { id: "last", title: "结束", text: "B" },
-      ], edges: [{ id: "edge", source: "first", sourcePort: "right" as const, target: "last", targetPort: "left" as const, label: "继续" }],
+      ], layout: [{ direction: "columns" as const, ratio: 0.65 }, { stepId: "first" }, { stepId: "last" }],
+      edges: [{ id: "edge", source: "first", sourcePort: "right" as const, target: "last", targetPort: "left" as const, label: "继续" }],
     };
     const copy = cloneResearchBlock(source);
     expect(copy.id).not.toBe(source.id);
     if (copy.type !== "flow") throw new Error("Expected a flow block");
     expect(copy.steps.map(step => step.id)).not.toEqual(["first", "last"]);
+    expect(copy.layout).toEqual([{ direction: "columns", ratio: 0.65 }, { stepId: copy.steps[0].id }, { stepId: copy.steps[1].id }]);
     expect(copy.edges[0]).toMatchObject({ source: copy.steps[0].id, target: copy.steps[1].id, label: "继续" });
     expect(copy.edges[0].id).not.toBe("edge");
   });

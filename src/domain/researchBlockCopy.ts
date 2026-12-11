@@ -17,6 +17,7 @@ export function cloneResearchBlock(block: ResearchNotebookBlock): ResearchNotebo
         ...source,
         id: id(),
         steps: source.steps.map(step => ({ ...step, id: steps.get(step.id)! })),
+        layout: source.layout?.map(part => "stepId" in part ? { stepId: steps.get(part.stepId)! } : part),
         edges: source.edges.map(edge => ({ ...edge, id: id(), source: steps.get(edge.source)!, target: steps.get(edge.target)! })),
       };
     }

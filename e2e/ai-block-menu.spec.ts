@@ -209,6 +209,51 @@ test('copies the selected row with Ctrl+C and pastes it into a focused blank row
   expect(pasted.id).not.toBe('row-text');
 });
 
+test('copies only the selected text from a focused content row', async ({ page, context }) => {
+  await setup(page);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const paragraph = page.locator('[data-block-id="row-text"]').getByRole('textbox', { name: '笔记段落', exact: true });
+  await paragraph.click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Control+c');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('无需');
+});
+
+test('pastes current system clipboard text after copying a whole row', async ({ page, context }) => {
+  await setup(page);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const source = page.locator('[data-block-id="row-text"]');
+  await source.locator('.research-editable-text').click();
+  await page.keyboard.press('Control+c');
+  await expect(page.getByRole('status').filter({ hasText: '已复制内容块' })).toHaveCount(1);
+  await page.evaluate(() => navigator.clipboard.writeText('外部剪贴板文字'));
+
+  const target = page.locator('[data-block-id="row-conclusion"]').getByRole('textbox', { name: '笔记段落', exact: true });
+  await target.click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Control+v');
+  await expect(target).toHaveText('结论行内容外部剪贴板文字');
+  await expect(page.locator('.research-note-block.is-paragraph')).toHaveCount(3);
+});
+
+test('preserves an uncommitted paragraph when pasting a whole row', async ({ page }) => {
+  await setup(page);
+  await page.locator('[data-block-id="row-text"] .research-editable-text').click();
+  await page.keyboard.press('Control+c');
+  await page.getByRole('button', { name: '在笔记末尾插入', exact: true }).click();
+  await page.getByRole('button', { name: '段落', exact: true }).click();
+  const draft = page.getByRole('textbox', { name: '笔记段落', exact: true }).last();
+  await expect(draft).toBeFocused();
+  const draftId = await draft.locator('xpath=ancestor::section[@data-block-id][1]').getAttribute('data-block-id');
+  const draftRow = page.locator(`[data-block-id="${draftId}"]`);
+  await page.keyboard.insertText('尚未保存的文字');
+  await page.keyboard.press('Control+v');
+  await expect(draftRow).toContainText('尚未保存的文字');
+  await expect(draftRow.locator('+ .research-note-block')).toContainText('无需选择就能发送的整行内容。');
+});
+
 test('inserts two clickable row references into one sentence and retains them after sending', async ({ page }) => {
   const { ai, requests } = await setup(page);
   await attachRow(page, 'row-text');

@@ -509,7 +509,7 @@ export default function ResearchNotebook({
   const [noteMapTools, setNoteMapTools] = useState<HTMLDivElement | null>(null);
   const [drawersExiting, setDrawersExiting] = useState(false);
   const [exampleTabs, setExampleTabs] = useState<Record<string, string>>({});
-  const [copiedResearchBlock, setCopiedResearchBlock] = useState<{ libraryId: string; block: ResearchNotebookBlock } | null>(null);
+  const [copiedResearchBlock, setCopiedResearchBlock] = useState<{ libraryId: string; token: string; block: ResearchNotebookBlock } | null>(null);
   const library = useResearchLibrary();
   const { controller } = library;
   const saveFocus = useRef<HTMLElement>(null);
@@ -1132,82 +1132,101 @@ export default function ResearchNotebook({
     try { await navigator.clipboard.writeText(markdown); }
     catch { throw new Error(t("复制失败，请允许浏览器访问剪贴板后重试。")); }
   };
-  const copyResearchBlock = useCallback((noteId: string, blockId: string) => {
+  const copyResearchBlock = useCallback((noteId: string, blockId: string, clipboard?: DataTransfer) => {
     const snapshot = library.controller.getSnapshot().notebook;
     const owner = snapshot.notes.find(item => item.id === noteId);
     const block = owner && findResearchBlock(owner.blocks, blockId)?.block;
     if (!block) throw new Error(t("找不到要复制的内容块。"));
-    setCopiedResearchBlock({ libraryId: workspace.profile.id, block: cloneResearchBlock(block) });
+    const token = crypto.randomUUID();
+    const write = (data: DataTransfer) => {
+      data.setData("text/plain", researchBlockClipboardMarkdown(snapshot, noteId, block));
+      data.setData("application/x-mewiki-content-block", token);
+    };
+    if (clipboard) write(clipboard);
+    else {
+      const copy = (event: ClipboardEvent) => {
+        if (!event.clipboardData) return;
+        write(event.clipboardData);
+        event.preventDefault();
+        event.stopPropagation();
+      };
+      document.addEventListener("copy", copy, true);
+      try { document.execCommand("copy"); }
+      finally { document.removeEventListener("copy", copy, true); }
+    }
+    setCopiedResearchBlock({ libraryId: workspace.profile.id, token, block: cloneResearchBlock(block) });
   }, [library.controller, workspace.profile.id]);
-  const pasteResearchBlock = useCallback(async (noteId: string, adjacentBlockId?: string, replaceBlockId?: string) => {
+  const pasteResearchBlock = useCallback(async (noteId: string, adjacentBlockId?: string, replaceBlank = false) => {
     const clipboard = copiedResearchBlock;
     if (!clipboard || clipboard.libraryId !== workspace.profile.id) throw new Error(t("当前资料库没有可粘贴的内容块。"));
     const current = library.controller.getSnapshot().notebook;
     if (current.view !== "notes" && current.view !== "foundations") throw new Error(t("请先打开要粘贴到的笔记。"));
     const owner = current.notes.find(item => item.id === noteId);
-    const adjacent = owner && (replaceBlockId || adjacentBlockId)
-      ? findResearchBlock(owner.blocks, replaceBlockId ?? adjacentBlockId!)
-      : undefined;
-    if (!owner || (replaceBlockId || adjacentBlockId) && !adjacent) throw new Error(t("无法定位要粘贴内容块的位置。"));
+    const adjacent = owner && adjacentBlockId ? findResearchBlock(owner.blocks, adjacentBlockId) : undefined;
+    if (!owner || (adjacentBlockId && !adjacent)) throw new Error(t("无法定位要粘贴内容块的位置。"));
     const block = cloneResearchBlock(clipboard.block);
+    block.section = adjacent?.container ? undefined : adjacent?.block.section;
     let next: ResearchNotebookState;
-    if (replaceBlockId && adjacent?.block.type === "paragraph" && !adjacent.block.text.trim()) {
-      block.section ??= adjacent.block.section;
-      next = updateResearchNote(current, noteId, { blocks: updateResearchBlockTree(owner.blocks, replaceBlockId, () => block) });
+    if (replaceBlank && adjacent?.block.type === "paragraph" && !adjacent.block.text.trim()) {
+      next = updateResearchNote(current, noteId, { blocks: updateResearchBlockTree(owner.blocks, adjacent.block.id, () => block) });
     } else if (adjacent) {
-      block.section ??= adjacent.block.section;
       next = insertResearchBlock(current, noteId, block, adjacent.siblings[adjacent.index + 1]?.id, adjacent.container);
     } else {
       next = insertResearchBlock(current, noteId, block);
     }
     if (next === current) throw new Error(t("粘贴内容块失败，请重试。"));
+    for (const inserted of flattenResearchBlocks([block])) {
+      if (inserted.type !== "noteEmbed") continue;
+      const error = noteEmbedSelectionError(next.notes, { noteId, blockId: inserted.id }, inserted, false);
+      if (error) throw new Error(error);
+    }
     insertedBlockRef.current = block.id;
     setBlockClipboardStatus(t("已粘贴内容块"));
     onChange(next);
   }, [copiedResearchBlock, library.controller, onChange, workspace.profile.id]);
   useEffect(() => {
-    const handleBlockClipboard = (event: KeyboardEvent) => {
-      if (readOnly || !showingNotes || state.theoryMaps?.noteViewOpen || workspace.switching || library.busy ||
-          !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.isComposing || event.repeat) return;
-      const key = event.key.toLowerCase();
-      if (key !== "c" && key !== "v") return;
-      const target = event.target instanceof HTMLElement ? event.target : null;
-      const selectedText = window.getSelection();
-      const inputSelection = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
-        ? target.selectionStart !== target.selectionEnd
-        : false;
-      if (!selectedText?.isCollapsed || inputSelection || target?.closest("[popover], [role=dialog], .research-formula-composer, .research-formula-editor, .research-media-block")) return;
-
-      if (key === "c") {
-        const pane = target?.closest<HTMLElement>("[data-reading-note-id]");
-        const selected = document.querySelector<HTMLElement>('.research-note-block[data-block-actions-active="true"]');
-        const noteId = pane?.dataset.readingNoteId;
-        if (!selected || !noteId || !pane?.contains(selected) || !selected.getClientRects().length) return;
-        event.preventDefault();
-        copyResearchBlock(noteId, selected.dataset.blockId!);
-        setBlockClipboardStatus(t("已复制内容块"));
-        return;
-      }
-
-      if (!copiedResearchBlock || copiedResearchBlock.libraryId !== workspace.profile.id) return;
-      const pane = target?.closest<HTMLElement>("[data-reading-note-id]");
+    if (!showingNotes || state.theoryMaps?.noteViewOpen || workspace.switching || library.busy) return;
+    const destination = (event: ClipboardEvent) => {
+      if (event.defaultPrevented || !(event.target instanceof HTMLElement)) return;
+      const target = event.target;
+      const pane = target.closest<HTMLElement>("[data-reading-note-id]");
       const noteId = pane?.dataset.readingNoteId;
-      if (!pane || !noteId || !pane.contains(target)) return;
-      const focusedBlock = target?.closest<HTMLElement>(".research-note-block");
-      event.preventDefault();
-      if (focusedBlock?.dataset.blockId) {
-        const currentNote = latestState.current.notes.find(item => item.id === noteId);
-        const location = currentNote && findResearchBlock(currentNote.blocks, focusedBlock.dataset.blockId);
-        if (location?.block.type === "paragraph" && !location.block.text.trim())
-          void pasteResearchBlock(noteId, location.block.id, location.block.id).catch(problem => setBlockClipboardStatus(problem instanceof Error ? problem.message : t("粘贴内容块失败，请重试。")));
-        else void pasteResearchBlock(noteId, focusedBlock.dataset.blockId).catch(problem => setBlockClipboardStatus(problem instanceof Error ? problem.message : t("粘贴内容块失败，请重试。")));
-        return;
-      }
-      if (target?.closest(".research-note-insert-tail, .research-note-page"))
-        void pasteResearchBlock(noteId).catch(problem => setBlockClipboardStatus(problem instanceof Error ? problem.message : t("粘贴内容块失败，请重试。")));
+      if (!pane || !noteId || (pane.dataset.readingPaneId === "primary" ? readOnly : !pane.classList.contains("is-editing")) ||
+          target.closest("input, select, textarea:not(.research-markdown-source), [popover], [role=dialog], .research-formula-interactive-expression, .research-formula-tex-editor, .research-media-block, .research-table-cell-editor")) return;
+      return { target, pane, noteId, block: target.closest<HTMLElement>(".research-note-block") };
     };
-    window.addEventListener("keydown", handleBlockClipboard, true);
-    return () => window.removeEventListener("keydown", handleBlockClipboard, true);
+    const copy = (event: ClipboardEvent) => {
+      const dest = destination(event);
+      const id = dest?.block?.dataset.blockId;
+      if (!dest || !id || dest.block?.dataset.blockActionsActive !== "true" || !event.clipboardData ||
+          window.getSelection()?.isCollapsed === false ||
+          dest.target instanceof HTMLTextAreaElement && dest.target.selectionStart !== dest.target.selectionEnd) return;
+      try {
+        copyResearchBlock(dest.noteId, id, event.clipboardData);
+        event.preventDefault();
+        setBlockClipboardStatus(t("已复制内容块"));
+      } catch (problem) { setBlockClipboardStatus(problem instanceof Error ? localizeError(problem.message) : t("找不到要复制的内容块。")); }
+    };
+    const paste = (event: ClipboardEvent) => {
+      const dest = destination(event);
+      if (!dest || !copiedResearchBlock || copiedResearchBlock.libraryId !== workspace.profile.id ||
+          event.clipboardData?.getData("application/x-mewiki-content-block") !== copiedResearchBlock.token) return;
+      const id = dest.block?.dataset.blockId;
+      if (!id && !dest.target.closest(".research-note-page")) return;
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && dest.block?.contains(active) &&
+          (active.isContentEditable || active instanceof HTMLTextAreaElement)) dest.block.focus({ preventScroll: true });
+      event.preventDefault();
+      event.stopPropagation();
+      void pasteResearchBlock(dest.noteId, id, true).catch(problem =>
+        setBlockClipboardStatus(problem instanceof Error ? localizeError(problem.message) : t("粘贴内容块失败，请重试。")));
+    };
+    window.addEventListener("copy", copy);
+    window.addEventListener("paste", paste, true);
+    return () => {
+      window.removeEventListener("copy", copy);
+      window.removeEventListener("paste", paste, true);
+    };
   }, [copiedResearchBlock, copyResearchBlock, library.busy, pasteResearchBlock, readOnly, showingNotes, state.theoryMaps?.noteViewOpen, workspace.profile.id, workspace.switching]);
   const hideAiPanel = () => {
     if (aiPlacement.mode === 'right') setOutlineCollapsed(aiPlacement.outlineCollapsed);
