@@ -33,6 +33,7 @@ import { paintReference, referencePresentation } from "./ResearchReferencePresen
 import { LibraryWorkspaceContext } from "../state/LibraryWorkspaceContext.ts";
 import { t } from "../i18n/locale.ts";
 import { useLocale } from "../i18n/react.ts";
+import { editorsByElement } from "./researchSelectionFormat.ts";
 import "./ResearchReferenceEditor.css";
 
 export interface ResearchReferenceEditorHandle {
@@ -127,7 +128,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
   const setInspect = (value: Inspection | null) => { inspectionRef.current = value; setInspection(value); };
   const sessionContains = (target: EventTarget | null) => target instanceof Node && (
     root.current?.contains(target) || viewToggle.current?.contains(target) || popup.current?.contains(target) || panel.current?.contains(target) ||
-    target instanceof Element && !!target.closest('.research-selection-popup, .research-media-preview-dialog')
+    target instanceof Element && !!target.closest('.research-selection-popup, .research-media-preview-dialog, .mewiki-ai-selection-toolbar')
   );
   const finishBlur = (target: EventTarget | null) => {
     if (sessionContains(target)) return;
@@ -435,6 +436,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
       },
     });
     viewRef.current = view;
+    editorsByElement.set(view.dom, view);
     if (replay.current?.focused) view.focus();
     // Mount replay can recreate node views after a parent has requested inspection.
     const pendingInspection = inspectionRef.current;
@@ -464,7 +466,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
       if (cut) current.dispatch(closeHistory(current.state.tr).deleteSelection());
       return true;
     }
-    return () => { replay.current = { state: view.state, focused: view.hasFocus() }; cancelAnimationFrame(frame.current); cancelAnimationFrame(blurFrame.current); view.destroy(); viewRef.current = null; };
+    return () => { replay.current = { state: view.state, focused: view.hasFocus() }; cancelAnimationFrame(frame.current); cancelAnimationFrame(blurFrame.current); editorsByElement.delete(view.dom); view.destroy(); viewRef.current = null; };
   }, []);
   useLayoutEffect(() => {
     const view = viewRef.current; if (!view) return;

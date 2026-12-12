@@ -29,6 +29,24 @@ async function openNote(page: Page, tableSource = "| 名称 |\n| --- |\n| **表�
   await page.goto("/");
 }
 
+test("formats selected text and keeps the AI button at the end", async ({ page }) => {
+  await openNote(page);
+  const row = page.locator('[data-block-id="rich-paragraph"]');
+  await row.locator('.research-editable-text').click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  const toolbar = page.getByRole('toolbar', { name: '选中文字工具' });
+  await expect(toolbar.getByRole('button').last()).toHaveAccessibleName('用 AI 处理选中文字');
+  await toolbar.getByRole('button', { name: '高亮标记', exact: true }).click();
+  await expect(row.locator('mark')).toHaveText('开始');
+  await toolbar.getByRole('button', { name: '加粗', exact: true }).click();
+  await expect(row.locator('strong').filter({ hasText: '开始' })).toBeVisible();
+  await page.getByRole('textbox', { name: '笔记标题' }).click();
+  await page.reload();
+  await expect(row.locator('mark')).toHaveText('开始');
+});
+
 for (const width of [1440, 390]) {
   test(`keeps typography and clicked caret while editing rendered text at ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 960 }); await openNote(page);

@@ -46,6 +46,7 @@ export const documentContentCss = `
 .research-markdown :is(strong, b) { color: var(--mewiki-reading-ink, #172033); font-weight: 750; }
 .research-markdown em { font-style: italic; }
 .research-markdown del { color: var(--mewiki-reading-secondary, #607088); text-decoration-thickness: 1px; }
+.research-markdown mark, .publication-native mark { background: #ffe480; color: #392e10; }
 .research-markdown :is(a, .document-link, .research-note-link, .research-file-link) { color: var(--mewiki-document-accent, var(--mewiki-reading-link, ${documentTheme.accentColor})); }
 .research-markdown :is(.research-note-link, .research-file-link) { font-weight: 700; }
 .research-markdown :is(.research-note-link, .research-file-link) :is(strong, b) { color: inherit; font-weight: inherit; }

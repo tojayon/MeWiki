@@ -4,6 +4,7 @@ import { Children, createElement, isValidElement, memo, useContext, useEffect, u
 import { createPortal } from "react-dom";
 import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { remarkMarkdownHighlights } from "../domain/researchMarkdownHighlight.ts";
 import remarkMath from "remark-math";
 import rehypeHighlight from "rehype-highlight";
 import { Check, Copy, Terminal } from "lucide-react";
@@ -212,7 +213,7 @@ const components: () => Components = () => ({
   img: ({ src, alt, title }) => typeof src === "string" && src.startsWith("webbench-asset:") ? <ResearchMediaInlineImage src={src} alt={alt} title={title} /> : src ? <img src={src} alt={alt ?? ""} title={title} loading="lazy" /> : <span className="research-markdown-image-placeholder">{alt || t("图片")}  {t("· 待填写图片路径")}</span>,
 });
 const inlineComponents: Components = { ...components(), p: ({ children }) => <>{children}</> };
-const remarkPlugins = [remarkGfm, remarkMath, remarkTableCellBreaks];
+const remarkPlugins = [remarkGfm, remarkMath, remarkTableCellBreaks, remarkMarkdownHighlights];
 const rehypePlugins: ComponentProps<typeof Markdown>["rehypePlugins"] = [[rehypeHighlight, { detect: false, ignoreMissing: true }]];
 const remarkRehypeOptions = () => ({ footnoteLabel: t("注释"), footnoteBackLabel: t("返回正文") });
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { Bold, Code, Highlighter, Italic, Strikethrough } from 'lucide-react';
 import AiMascot from './AiMascot.tsx';
 import { t } from '../i18n/locale.ts';
 import { useLocale } from '../i18n/react.ts';
@@ -7,9 +8,28 @@ import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { createAiTextSelection, type AiTextSelection } from '../ai/textSelection.ts';
 import type { AiSelectionHint } from '../ai/selectionRanges.ts';
 import type { AiPanelBounds } from './aiFloatingPanelLayout.ts';
+import { researchSelectionEditor, researchSelectionFormat, type ResearchSelectionFormat } from './researchSelectionFormat.ts';
 import './AiSelectionToolbar.css';
 
-interface Candidate { noteId: string; blockIds: string[]; text: string; hints: AiSelectionHint[]; anchor: AiPanelBounds; host: Element }
+const formats = [
+  { type: 'strong', label: '加粗', Icon: Bold },
+  { type: 'em', label: '斜体', Icon: Italic },
+  { type: 'strike', label: '删除线', Icon: Strikethrough },
+  { type: 'highlight', label: '高亮标记', Icon: Highlighter },
+  { type: 'code', label: '行内代码', Icon: Code },
+] as const;
+
+interface Candidate {
+  noteId: string;
+  blockIds: string[];
+  text: string;
+  hints: AiSelectionHint[];
+  anchor: AiPanelBounds;
+  host: Element;
+  range: Range;
+  activeFormats: Partial<Record<ResearchSelectionFormat, boolean>>;
+  canAskAi: boolean;
+}
 function selectedDocumentText(range: Range): string {
   const fragment = range.cloneContents();
   fragment.querySelectorAll('.research-heading-number, .research-text-view-toggle').forEach(element => element.remove());
@@ -42,7 +62,13 @@ function candidateFromDom(root: HTMLElement, state: ResearchNotebookState): Cand
     !block.classList.contains('is-examples') && !block.closest('.research-note-embed'));
   const blockIds = selected.map(block => block.dataset.blockId!);
   const text = (range.cloneContents().querySelector('.research-heading-number, .katex, [data-mewiki-reference]') ? selectedDocumentText(range) : selection.toString()).trim();
-  const hints: AiSelectionHint[] = selected.map(block => {
+  if (!text) return null;
+  const editor = researchSelectionEditor(range);
+  const activeFormats: Candidate['activeFormats'] = {};
+  if (editor) for (const { type } of formats) activeFormats[type] = researchSelectionFormat(editor, range, type);
+
+  let canAskAi = text.length <= 4000 && blockIds.length > 0 && blockIds.length <= 20;
+  const hints: AiSelectionHint[] = !canAskAi ? [] : selected.map(block => {
     const content = block.querySelector('.research-read-text, .research-editable-text');
     if (!content || !range.intersectsNode(content)) return { id: block.dataset.blockId!, text: '', prefix: '' };
     const clipped = range.cloneRange(), bounds = range.cloneRange();
@@ -52,15 +78,17 @@ function candidateFromDom(root: HTMLElement, state: ResearchNotebookState): Cand
     const before = bounds.cloneRange(); before.setEnd(clipped.startContainer, clipped.startOffset);
     return { id: block.dataset.blockId!, text: selectedDocumentText(clipped), prefix: selectedDocumentText(before) };
   });
-  if (!text || text.length > 4000 || !blockIds.length || blockIds.length > 20 || hints.some(hint => !hint.text.trim())) return null;
+  canAskAi &&= hints.every(hint => !!hint.text.trim());
   // An active editor may contain text not committed to the controller until blur.
   // Validate its exact ranges after that commit; read surfaces can be checked now.
-  if (!start.closest('.research-editable-text') || !pane.contains(pane.ownerDocument.activeElement)) {
-    try { createAiTextSelection(state, '', noteId, blockIds, text, hints); } catch { return null; }
+  if (canAskAi && (!start.closest('.research-editable-text') || !pane.contains(pane.ownerDocument.activeElement))) {
+    try { createAiTextSelection(state, '', noteId, blockIds, text, hints); } catch { canAskAi = false; }
   }
+  if (!canAskAi && !Object.values(activeFormats).some(value => value !== undefined)) return null;
   const rect = range.getBoundingClientRect();
   if (!rect.width || !rect.height || rect.bottom < 0 || rect.top > window.innerHeight) return null;
-  return { noteId, blockIds, text, hints, anchor: { left: rect.left, top: rect.top, width: rect.width, height: rect.height }, host: pane.closest('dialog') ?? root.ownerDocument.body };
+  return { noteId, blockIds, text, hints, range: range.cloneRange(), activeFormats, canAskAi,
+    anchor: { left: rect.left, top: rect.top, width: rect.width, height: rect.height }, host: pane.closest('dialog') ?? root.ownerDocument.body };
 }
 
 export default function AiSelectionToolbar({ rootRef, state, libraryId, disabled, getState, onSelect, onError }: {
@@ -83,8 +111,10 @@ export default function AiSelectionToolbar({ rootRef, state, libraryId, disabled
     element.style.top = `${below + rect.height <= window.innerHeight - 8 ? below : Math.max(8, anchor.top - rect.height - 5)}px`;
   }, [candidate, locale, disabled]);
   const choose = useCallback(() => {
-    const root = rootRef.current, current = root && candidateFromDom(root, latest.current.getState());
-    if (!current || latest.current.disabled) return;
+    const root = rootRef.current;
+    if (!root) return;
+    const current = candidateFromDom(root, latest.current.getState());
+    if (!current?.canAskAi || latest.current.disabled) return;
     // Commit the ordinary text editor before taking the source baseline.
     const active = document.activeElement;
     if (active instanceof HTMLElement && root.contains(active)) active.blur();
@@ -136,7 +166,7 @@ export default function AiSelectionToolbar({ rootRef, state, libraryId, disabled
         dismissed = signature(rootRef.current && candidateFromDom(rootRef.current, latest.current.state));
         cancelAnimationFrame(frame); setCandidate(null); return;
       }
-      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === 'Enter' && rootRef.current && candidateFromDom(rootRef.current, latest.current.getState())) {
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === 'Enter' && rootRef.current && candidateFromDom(rootRef.current, latest.current.getState())?.canAskAi) {
         event.preventDefault(); event.stopPropagation(); choose();
       }
     };
@@ -154,7 +184,17 @@ export default function AiSelectionToolbar({ rootRef, state, libraryId, disabled
     };
   }, [rootRef, choose]);
   if (!candidate || disabled) return null;
-  return createPortal(<div ref={toolbar} className="mewiki-ai-selection-toolbar">
-    <button type="button" data-ui="menu-action" aria-label={t('用 AI 处理选中文字')} title={t('用 AI 处理选中文字')} aria-keyshortcuts="Alt+Enter" onPointerDown={event => event.preventDefault()} onClick={choose}><AiMascot size={22} /><span>{t('用 AI 处理选中文字')}</span></button>
+  const showFormats = Object.values(candidate.activeFormats).some(value => value !== undefined);
+  return createPortal(<div ref={toolbar} className="mewiki-ai-selection-toolbar" role="toolbar" aria-label={t('选中文字工具')}
+    onPointerDown={event => event.preventDefault()}>
+    {showFormats && formats.map(({ type, label, Icon }) => <button key={type} type="button" data-ui="menu-action"
+      aria-label={t(label)} title={t(label)} aria-pressed={candidate.activeFormats[type] ?? false}
+      disabled={candidate.activeFormats[type] === undefined} onClick={() => {
+        const editor = researchSelectionEditor(candidate.range), root = rootRef.current;
+        if (!editor || !root?.contains(editor.dom)) return;
+        researchSelectionFormat(editor, candidate.range, type, true);
+        setCandidate(candidateFromDom(root, latest.current.getState()));
+      }}><Icon size={16} aria-hidden="true" /></button>)}
+    {candidate.canAskAi && <button type="button" data-ui="menu-action" className={showFormats ? 'mewiki-selection-ai-action is-separated' : 'mewiki-selection-ai-action'} aria-label={t('用 AI 处理选中文字')} title={t('用 AI 处理选中文字')} aria-keyshortcuts="Alt+Enter" onClick={choose}><AiMascot size={22} /></button>}
   </div>, candidate.host);
 }

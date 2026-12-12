@@ -2,6 +2,7 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
+import { applyMarkdownHighlights } from './researchMarkdownHighlight.ts';
 import type { Root, RootContent } from 'mdast';
 import katex from 'katex';
 import highlight from 'highlight.js/lib/common';
@@ -37,6 +38,7 @@ async function renderNode(node: MarkdownNode, images: Set<string>, headerCell = 
     case 'strong': return `<strong>${await children()}</strong>`;
     case 'emphasis': return `<em>${await children()}</em>`;
     case 'delete': return `<del>${await children()}</del>`;
+    case 'highlight': return `<mark>${await children()}</mark>`;
     case 'inlineCode': return `<code class="document-inline-code">${escaped()}</code>`;
     case 'code': {
       const language = ((node as { lang?: string }).lang ?? '').split(/\s+/)[0];
@@ -96,7 +98,7 @@ export async function publicationMarkup(input: PublicationRequest, fontCss = '',
         const parsed = parsePublicationDom(block.content); parsed.images.forEach(image => images.add(image));
         html = `<div class="publication-dom" style="zoom:${o.fontSize / documentTheme.fontSize};width:${(sheet.width - 2 * o.margin) * documentTheme.fontSize / o.fontSize}px">${renderDom(parsed.tree)}</div>`;
       }
-      else if (block.kind === 'markdown') html = await renderNode(parser.parse(block.content), images);
+      else if (block.kind === 'markdown') html = await renderNode(applyMarkdownHighlights(parser.parse(block.content)), images);
       else if (block.kind === 'formula') html = `<figure class="formula">${math(block.content, true)}${block.caption ? `<figcaption>${escapePublicationText(block.caption)}</figcaption>` : ''}</figure>`;
       else {
         images.add(block.content);

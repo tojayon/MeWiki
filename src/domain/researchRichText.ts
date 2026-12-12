@@ -6,6 +6,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import type { RootContent, PhrasingContent } from "mdast";
 import { researchReferenceTokens } from "./researchReferenceEditor.ts";
+import { applyMarkdownHighlights } from "./researchMarkdownHighlight.ts";
 
 type Point = { position: number; offset: number };
 type Projection = { source: string; points: Point[] };
@@ -44,6 +45,7 @@ export const referenceEditorSchema = new Schema({
     strong: { attrs: { delimiter: { default: "**" } }, toDOM: () => ["strong", 0], parseDOM: [{ tag: "strong" }, { tag: "b" }] },
     em: { attrs: { delimiter: { default: "*" } }, toDOM: () => ["em", 0], parseDOM: [{ tag: "em" }, { tag: "i" }] },
     strike: { toDOM: () => ["del", 0], parseDOM: [{ tag: "del" }, { tag: "s" }] },
+    highlight: { toDOM: () => ["mark", 0], parseDOM: [{ tag: "mark" }] },
     code: { code: true, excludes: "_", attrs: { delimiter: { default: "`" } }, toDOM: () => ["code", 0], parseDOM: [{ tag: "code" }] },
     link: { inclusive: false, attrs: { href: {}, title: { default: null } }, toDOM: mark => ["a", { href: safeHref(mark.attrs.href), title: mark.attrs.title }, 0], parseDOM: [{ tag: "a[href]", getAttrs: dom => ({ href: safeHref(dom.getAttribute("href") ?? ""), title: dom.getAttribute("title") }) }] },
     literal: { inclusive: false, attrs: { source: {}, value: {} }, toDOM: () => ["span", 0] },
@@ -82,7 +84,7 @@ function codePoints(raw: string, value: string, offset: number, position = 0): P
 }
 
 export function createReferenceDocument(source: string): EditorNode {
-  const tree = parser.parse(source), tokens = new Map(researchReferenceTokens(source).map(token => [token.start, token]));
+  const tree = applyMarkdownHighlights(parser.parse(source)), tokens = new Map(researchReferenceTokens(source).map(token => [token.start, token]));
   const definitions = new Map<string, { url: string; title?: string | null }>();
   const collectDefinitions = (node: { type: string; identifier?: string; url?: string; title?: string | null; children?: unknown[] }) => {
     if (node.type === "definition" && node.identifier && node.url && !definitions.has(node.identifier)) definitions.set(node.identifier, { url: node.url, title: node.title });
@@ -98,8 +100,8 @@ export function createReferenceDocument(source: string): EditorNode {
     for (const ast of children) {
       const from = start(ast), to = end(ast), raw = source.slice(from, to), token = tokens.get(from);
       if (token) { push(referenceEditorSchema.nodes.reference.create(token, null, marks), [{ position: 0, offset: from }, { position: 1, offset: to }]); continue; }
-      if (ast.type === "strong" || ast.type === "emphasis" || ast.type === "delete" || ast.type === "link" || ast.type === "linkReference") {
-        const type = ast.type === "strong" ? "strong" : ast.type === "emphasis" ? "em" : ast.type === "delete" ? "strike" : "link";
+      if (ast.type === "strong" || ast.type === "emphasis" || ast.type === "delete" || ast.type === "highlight" || ast.type === "link" || ast.type === "linkReference") {
+        const type = ast.type === "emphasis" ? "em" : ast.type === "delete" ? "strike" : ast.type === "linkReference" ? "link" : ast.type;
         const definition = ast.type === "linkReference" ? definitions.get(ast.identifier) : undefined;
         const attrs = type === "strong" || type === "em" ? { delimiter: raw.slice(0, type === "strong" ? 2 : 1) }
           : type === "link" ? { href: ast.type === "link" ? ast.url : definition?.url ?? "", title: ast.type === "link" ? ast.title : definition?.title } : null;
@@ -233,6 +235,7 @@ function serializer(clipboard: boolean) {
     strong: { ...defaultMarkdownSerializer.marks.strong, open: (_state, mark) => mark.attrs.delimiter, close: (_state, mark) => mark.attrs.delimiter },
     em: { ...defaultMarkdownSerializer.marks.em, open: (_state, mark) => mark.attrs.delimiter, close: (_state, mark) => mark.attrs.delimiter },
     strike: { open: "~~", close: "~~", mixable: true, expelEnclosingWhitespace: true },
+    highlight: { open: "<mark>", close: "</mark>", mixable: true },
     link: { open: "[", close: (_state, mark) => "](<" + String(mark.attrs.href).replace(/[<>\\\r\n]/g, char => encodeURIComponent(char)) + ">" + (mark.attrs.title ? " \"" + String(mark.attrs.title).replaceAll("\"", "\\\"") + "\"" : "") + ")" },
     literal: { open: "", close: "", mixable: true },
   }, { escapeExtraCharacters: /[$<&|]/g });
