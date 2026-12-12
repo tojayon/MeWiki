@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title description">
 <title id="title">MeWiki App 圆角图标</title>
-<desc id="description">深蓝底与亮青、白色 M 统一裁切为圆角方形，圆角之外透明。</desc>
-<defs><clipPath id="app-shape"><rect width="1024" height="1024" rx="224"/></clipPath></defs>
-<g clip-path="url(#app-shape)"><rect id="background" width="1024" height="1024" fill="#01357c"/><g id="monogram" transform="matrix(4.7 0 0 4.7 -168 -54)"><path id="white-ribbon" fill="#fff" d="M 20 203
+<desc id="description">深蓝底与亮青、白色 M 统一裁切为连续圆角方形，四周透明。</desc>
+<defs><clipPath id="app-shape"><path d="M512 32C916 32 992 108 992 512S916 992 512 992S32 916 32 512S108 32 512 32Z"/></clipPath></defs>
+<g clip-path="url(#app-shape)"><rect id="background" width="1024" height="1024" fill="#01357c"/><g transform="translate(32 32) scale(.9375)"><g id="monogram" transform="matrix(4.7 0 0 4.7 -168 -54)"><path id="white-ribbon" fill="#fff" d="M 20 203
   C 47 128 82 74 116.8 58.4
   C 128.2 53.2 137.1 54.1 140.1 62.2
   C 144.4 73.8 135.1 94.9 141.8 94.1
@@ -35,5 +35,5 @@
   C 114.7 147.7 111.5 141.6 112 130.5
   C 112.4 121 114.3 109.1 108 110.2
   C 98.1 111.9 82 169 62 234
-  L 20 234 L 28 213 Z"/></g></g>
+  L 20 234 L 28 213 Z"/></g></g></g>
 </svg>

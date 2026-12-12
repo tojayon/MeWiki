@@ -27,8 +27,10 @@ const appSvg = (title, description, body) => Buffer.from(`<?xml version="1.0" en
 ${body}
 </svg>
 `);
-const rounded = appSvg('MeWiki App 圆角图标', '深蓝底与亮青、白色 M 统一裁切为圆角方形，圆角之外透明。', `<defs><clipPath id="app-shape"><rect width="1024" height="1024" rx="224"/></clipPath></defs>
-<g clip-path="url(#app-shape)">${background[0]}${monogram}</g>`);
+// MeInc's continuous corners at 4× its 256-unit viewBox, including the 32px inset.
+const roundedPlate = 'M512 32C916 32 992 108 992 512S916 992 512 992S32 916 32 512S108 32 512 32Z';
+const rounded = appSvg('MeWiki App 圆角图标', '深蓝底与亮青、白色 M 统一裁切为连续圆角方形，四周透明。', `<defs><clipPath id="app-shape"><path d="${roundedPlate}"/></clipPath></defs>
+<g clip-path="url(#app-shape)">${background[0]}<g transform="translate(32 32) scale(.9375)">${monogram}</g></g>`);
 const light = appSvg('MeWiki App 白底图标', '白色满版方形背景，M 笔画使用深蓝与亮青。', `${background[0].replace(background[1], '#fff')}${monogram.replace('fill="#fff"', `fill="${background[1]}"`)}`);
 const foreground = appSvg('MeWiki App 前景标志', '为方形画幅延展的蓝白 M，背景透明。', monogram);
 for (const [name, svg] of [['rounded', rounded], ['light', light], ['foreground', foreground]]) {

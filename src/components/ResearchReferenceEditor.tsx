@@ -11,7 +11,7 @@ import { splitListItem } from "prosemirror-schema-list";
 import { InputRule, inputRules, textblockTypeInputRule, wrappingInputRule, undoInputRule } from "prosemirror-inputrules";
 import katex from "katex";
 import { Code2, Pilcrow } from "lucide-react";
-import { createReferenceDocument, referenceDocumentSource, referenceClipboardSource, referencePositionAt, referenceSourceOffset, referenceEditorSchema } from "../domain/researchReferenceEditor.ts";
+import { createReferenceDocument, referenceDocumentSource, referenceClipboardSource, referencePositionAt, referenceSourceOffset, referenceEditorSchema, referenceClipboardType, writeResearchReferenceClipboard } from "../domain/researchReferenceEditor.ts";
 import { findResearchNoteMention, insertResearchNoteMention } from "../domain/researchNoteLinks.ts";
 import { listResearchNoteAtoms } from '../domain/researchNoteAtoms.ts';
 import { findResearchSymbolMention, insertResearchSymbolMention, searchResearchSymbols } from "../domain/researchSymbolMentions.ts";
@@ -59,7 +59,6 @@ interface Props {
   headings?: readonly ResearchOutlineHeading[];
 }
 type Inspection = { node: EditorNode; position: number; target: HTMLElement; detail?: boolean; inlineTex?: string; inlineSymbol?: InlineSymbolEdit };
-const clipboardType = "application/x-mewiki-references+json";
 
 function insertionSlice(source: string) {
   const doc = createReferenceDocument(source);
@@ -423,10 +422,11 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
       handlePaste: (current, event) => {
         syncDOMSelection(current);
         let source = event.clipboardData?.getData("text/plain") ?? "";
-        const internal = event.clipboardData?.getData(clipboardType);
+        const internal = event.clipboardData?.getData(referenceClipboardType);
         if (internal) try {
           const data = JSON.parse(internal);
           if (data.library === latest.current.workspace?.profile.id && typeof data.source === "string") source = data.source;
+          else if (typeof data.readable === "string") source = data.readable;
         } catch { /* A foreign clipboard falls back to readable plain text. */ }
         latest.current.props.onPaste?.(event, source); if (event.defaultPrevented) return true;
         event.preventDefault();
@@ -461,8 +461,10 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
         }); return result;
       };
       event.preventDefault();
-      event.clipboardData.setData("text/plain", readable(fragment));
-      event.clipboardData.setData(clipboardType, JSON.stringify({ library: latest.current.workspace?.profile.id, source: referenceClipboardSource(fragment) }));
+      const selection = current.state.selection;
+      const node = selection instanceof NodeSelection ? selection.node : null;
+      const copySource = node?.type.name === "reference" && ["term", "symbol"].includes(node.attrs.kind);
+      writeResearchReferenceClipboard(event.clipboardData, referenceClipboardSource(fragment), readable(fragment), latest.current.workspace?.profile.id, copySource);
       if (cut) current.dispatch(closeHistory(current.state.tr).deleteSelection());
       return true;
     }

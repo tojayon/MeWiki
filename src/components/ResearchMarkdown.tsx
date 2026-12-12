@@ -1,6 +1,6 @@
 import { useLocale } from "../i18n/react.ts";
 import { t } from "../i18n/locale.ts";
-import { Children, createElement, isValidElement, memo, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent as ReactMouseEvent } from "react";
+import { Children, createElement, isValidElement, memo, useContext, useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type ComponentProps, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -29,11 +29,33 @@ import { ResearchTableSwapControls } from "./ResearchTableSwapControls.tsx";
 import { ResearchTermDisplayContext } from "./ResearchTermDisplayContext.ts";
 import { FormulaSymbolPopover } from "./ResearchFormulaRelations.tsx";
 import { remarkResearchMarkdownChanges, type ResearchMarkdownChanges } from '../domain/researchMarkdownChanges.ts';
+import { standaloneResearchReferenceSource, writeResearchReferenceClipboard } from "../domain/researchReferenceEditor.ts";
+import { LibraryWorkspaceContext } from "../state/LibraryWorkspaceContext.ts";
 
-function ResearchTermReference({ entry, href, selection }: { entry: ResearchTermEntry; href?: string; selection: TermReferenceSelection }) {
+function selectDictionaryReference(target: HTMLElement) {
+  const range = target.ownerDocument.createRange();
+  range.selectNodeContents(target);
+  const selection = target.ownerDocument.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
+function copyDictionaryReference(event: ReactClipboardEvent<HTMLElement>, source: string, readable: string, library: string | undefined) {
+  const target = event.currentTarget;
+  const selection = target.ownerDocument.getSelection();
+  if (!source || !selection || selection.isCollapsed) return;
+  const range = selection.getRangeAt(0);
+  if (range.startContainer !== target || range.startOffset !== 0 ||
+      range.endContainer !== target || range.endOffset !== target.childNodes.length) return;
+  event.preventDefault();
+  writeResearchReferenceClipboard(event.clipboardData, source, readable, library, true);
+}
+
+function ResearchTermReference({ entry, href, source, selection }: { entry: ResearchTermEntry; href?: string; source: string; selection: TermReferenceSelection }) {
   useLocale();
   const changeDisplay = useContext(ResearchTermDisplayContext);
   const context = useContext(ResearchNoteLinkContext);
+  const workspace = useContext(LibraryWorkspaceContext);
   const root = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
   const [trigger, setTrigger] = useState<HTMLSpanElement | null>(null);
@@ -44,17 +66,10 @@ function ResearchTermReference({ entry, href, selection }: { entry: ResearchTerm
     setTrigger(target);
     setOpen(true);
   };
-  const selectReference = (target: HTMLSpanElement) => {
-    const range = document.createRange();
-    range.selectNodeContents(target);
-    const selected = window.getSelection();
-    selected?.removeAllRanges();
-    selected?.addRange(range);
-  };
   const selectionClick = (event: ReactMouseEvent<HTMLSpanElement>) => {
     event.preventDefault();
     event.stopPropagation();
-    selectReference(event.currentTarget);
+    selectDictionaryReference(event.currentTarget);
   };
   useEffect(() => {
     if (!open) return;
@@ -74,6 +89,7 @@ function ResearchTermReference({ entry, href, selection }: { entry: ResearchTerm
         event.preventDefault(); event.stopPropagation(); openDetails(event.currentTarget);
       }}
       onClick={selectionClick}
+      onCopy={event => copyDictionaryReference(event, source, symbol?.tex ? `${label} $${symbol.tex}$` : label, workspace?.profile.id)}
       onDoubleClick={event => {
         event.preventDefault();
         event.stopPropagation();
@@ -91,9 +107,10 @@ function ResearchTermReference({ entry, href, selection }: { entry: ResearchTerm
   </>;
 }
 
-function ResearchSymbolReference({ href, entry, bindings }: { href?: string; entry: ResearchSymbolEntry; bindings: Record<string, string> }) {
+function ResearchSymbolReference({ href, source, entry, bindings }: { href?: string; source: string; entry: ResearchSymbolEntry; bindings: Record<string, string> }) {
   useLocale();
   const context = useContext(ResearchNoteLinkContext);
+  const workspace = useContext(LibraryWorkspaceContext);
   const root = useRef<HTMLButtonElement>(null);
   const edit = useContext(EditInlineSymbolContext);
   const [inspection, setInspection] = useState<{ target: HTMLButtonElement; sourceNoteId?: string } | null>(null);
@@ -112,24 +129,19 @@ function ResearchSymbolReference({ href, entry, bindings }: { href?: string; ent
     window.dispatchEvent(new CustomEvent("research-inline-symbol-inspect", { detail: root.current }));
     setInspection({ target, sourceNoteId: context?.sourceNoteId });
   };
-  const selectReference = (target: HTMLButtonElement) => {
-    const range = document.createRange();
-    range.selectNodeContents(target);
-    const selected = window.getSelection();
-    selected?.removeAllRanges();
-    selected?.addRange(range);
-  };
+  const tex = resolveSymbolEntry(entry, bindings).tex;
   return <>
-    <button ref={root} type="button" data-reference-href={href} className="research-dictionary-symbol-reference" aria-label={t`符号：${entry.name}`} title={t`符号：${entry.name} · ${termForSymbol(context?.terms, entry.id)?.meaning ?? entry.meaning}`} aria-haspopup="dialog" aria-expanded={Boolean(target)} onClick={event => {
+    <button ref={root} type="button" data-reference-href={href} className="research-dictionary-symbol-reference" aria-label={t`符号：${entry.name}`} title={t`符号：${entry.name} · ${termForSymbol(context?.terms, entry.id)?.meaning ?? entry.meaning}`} aria-haspopup="dialog" aria-expanded={Boolean(target)}
+      onCopy={event => copyDictionaryReference(event, source, tex, workspace?.profile.id)} onClick={event => {
       event.preventDefault(); event.stopPropagation();
-      selectReference(event.currentTarget);
+      selectDictionaryReference(event.currentTarget);
     }} onDoubleClick={event => {
       event.preventDefault(); event.stopPropagation(); openDetails(event.currentTarget);
     }} onKeyDown={event => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault(); event.stopPropagation(); openDetails(event.currentTarget);
     }}>
-      <InlineSymbolDetailsContext.Provider value={false}><ResearchInlineFormula tex={resolveSymbolEntry(entry, bindings).tex} /></InlineSymbolDetailsContext.Provider>
+      <InlineSymbolDetailsContext.Provider value={false}><ResearchInlineFormula tex={tex} /></InlineSymbolDetailsContext.Provider>
     </button>
     {target && context && createPortal(<FormulaSymbolPopover state={context.state} part={{ type: "symbol", entryId: entry.id, bindings }} target={target} onCancel={close}
       onEdit={edit ? () => { close(); edit(target); } : undefined}
@@ -137,7 +149,7 @@ function ResearchSymbolReference({ href, entry, bindings }: { href?: string; ent
   </>;
 }
 
-function NoteAnchor({ href, children, ...props }: ComponentProps<"a">) {
+function NoteAnchor({ href, children, raw, ...props }: ComponentProps<"a"> & { raw: string }) {
   useLocale();
   const context = useContext(ResearchNoteLinkContext);
   const moduleId = href && aiProductModuleId(href);
@@ -146,13 +158,16 @@ function NoteAnchor({ href, children, ...props }: ComponentProps<"a">) {
   if (dictionary.kind === "term") {
     const entry = dictionary.entry as ResearchTermEntry | undefined;
     if (!entry) return <span data-reference-href={href} className="research-dictionary-term-reference is-missing" title={t("词典术语已移除")}>{children}</span>;
-    return <ResearchTermReference entry={entry} href={href} selection={termReferenceSelection(href)} />;
+    const selection = termReferenceSelection(href);
+    const source = standaloneResearchReferenceSource(raw, formatTermReference(entry, selection), href!);
+    return <ResearchTermReference entry={entry} href={href} source={source} selection={selection} />;
   }
   if (dictionary.kind === "symbol") {
     const entry = dictionary.entry && "notation" in dictionary.entry ? dictionary.entry : undefined;
     if (!entry) return <span data-reference-href={href} className="research-dictionary-symbol-reference is-missing" title={t("词典符号已移除")}>{children}</span>;
     const bindings = { ...Object.fromEntries(entry.slots.map(slot => [slot.key, slot.defaultValue])), ...dictionary.bindings };
-    return <ResearchSymbolReference href={href} entry={entry} bindings={bindings} />;
+    const source = standaloneResearchReferenceSource(raw, `$${resolveSymbolEntry(entry, bindings).tex}$`, href!);
+    return <ResearchSymbolReference href={href} source={source} entry={entry} bindings={bindings} />;
   }
   const link = parseResearchNoteLink(href);
   if (href?.startsWith("webbench-asset:")) return <ResearchMediaInlineLink href={href}>{children}</ResearchMediaInlineLink>;
@@ -194,7 +209,7 @@ function CodeBlock({ children }: ComponentProps<"pre">) {
   </div>;
 }
 
-const components: () => Components = () => ({
+const components: (text: string) => Components = text => ({
   pre: ({ children, node }) => {
     const code = Children.toArray(children).find((child) => isValidElement<{ className?: string; children?: string }>(child));
     if (isValidElement<{ className?: string; children?: string }>(code) && code.props.className?.split(" ").includes("math-display")) {
@@ -209,10 +224,9 @@ const components: () => Components = () => ({
   table: ({ children, node: _node, ...props }) => <div className="research-markdown-table" tabIndex={-1}><table {...props}>{children}</table></div>,
   th: ({ children, node: _node, ...props }) => <th {...props}><ResearchTableSwapControls header /><span className="research-table-cell-content">{children}</span></th>,
   td: ({ children, node: _node, ...props }) => <td {...props}><ResearchTableSwapControls header={false} /><span className="research-table-cell-content">{children}</span></td>,
-  a: ({ node: _node, ...props }) => <NoteAnchor {...props} />,
+  a: ({ node, ...props }) => <NoteAnchor {...props} raw={node?.position ? text.slice(node.position.start.offset, node.position.end.offset) : ""} />,
   img: ({ src, alt, title }) => typeof src === "string" && src.startsWith("webbench-asset:") ? <ResearchMediaInlineImage src={src} alt={alt} title={title} /> : src ? <img src={src} alt={alt ?? ""} title={title} loading="lazy" /> : <span className="research-markdown-image-placeholder">{alt || t("图片")}  {t("· 待填写图片路径")}</span>,
 });
-const inlineComponents: Components = { ...components(), p: ({ children }) => <>{children}</> };
 const remarkPlugins = [remarkGfm, remarkMath, remarkTableCellBreaks, remarkMarkdownHighlights];
 const rehypePlugins: ComponentProps<typeof Markdown>["rehypePlugins"] = [[rehypeHighlight, { detect: false, ignoreMissing: true }]];
 const remarkRehypeOptions = () => ({ footnoteLabel: t("注释"), footnoteBackLabel: t("返回正文") });
@@ -223,7 +237,9 @@ export default memo(function ResearchMarkdown({ text, inline = false, headings, 
   const activeRemarkPlugins = useMemo<ComponentProps<typeof Markdown>['remarkPlugins']>(() => changes
     ? [...remarkPlugins, [remarkResearchMarkdownChanges, { ...changes, source: text }]] : remarkPlugins, [changes, text]);
   const numberedComponents = useMemo<Components>(() => {
-    if (!headings?.length) return components();
+    const markdownComponents = components(text);
+    if (inline) return { ...markdownComponents, p: ({ children }) => <>{children}</> };
+    if (!headings?.length) return markdownComponents;
     const byOffset = new Map(headings.map(heading => [heading.offset, heading]));
     const heading: Components["h1"] = ({ node, children, ...props }) => {
       const entry = node?.position?.start.offset === undefined ? undefined : byOffset.get(node.position.start.offset);
@@ -231,7 +247,7 @@ export default memo(function ResearchMarkdown({ text, inline = false, headings, 
         id: `research-heading-${entry.id}`, "data-outline-id": entry.id, tabIndex: -1,
       } : {}) }, entry ? <><span className="research-heading-number">{entry.number}</span>{" "}{children}</> : children);
     };
-    return { ...components(), h1: heading, h2: heading, h3: heading, h4: heading, h5: heading, h6: heading };
-  }, [headings]);
-  return <Markdown remarkPlugins={activeRemarkPlugins} rehypePlugins={rehypePlugins} remarkRehypeOptions={remarkRehypeOptions()} components={inline ? inlineComponents : numberedComponents} urlTransform={url => aiProductModuleId(url) || /^webbench-asset:[a-f0-9]{64}(#page=[1-9]\d*)?$/.test(url) || dictionaryReferenceKind(url) ? url : defaultUrlTransform(url)} skipHtml>{text}</Markdown>;
+    return { ...markdownComponents, h1: heading, h2: heading, h3: heading, h4: heading, h5: heading, h6: heading };
+  }, [headings, inline, text]);
+  return <Markdown remarkPlugins={activeRemarkPlugins} rehypePlugins={rehypePlugins} remarkRehypeOptions={remarkRehypeOptions()} components={numberedComponents} urlTransform={url => aiProductModuleId(url) || /^webbench-asset:[a-f0-9]{64}(#page=[1-9]\d*)?$/.test(url) || dictionaryReferenceKind(url) ? url : defaultUrlTransform(url)} skipHtml>{text}</Markdown>;
 });

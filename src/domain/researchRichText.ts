@@ -5,7 +5,7 @@ import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import type { RootContent, PhrasingContent } from "mdast";
-import { researchReferenceTokens } from "./researchReferenceEditor.ts";
+import { researchReferenceTokens, standaloneResearchReferenceSource } from "./researchReferenceEditor.ts";
 import { applyMarkdownHighlights } from "./researchMarkdownHighlight.ts";
 
 type Point = { position: number; offset: number };
@@ -218,13 +218,8 @@ function serializer(clipboard: boolean) {
     bullet_list(state, node) { state.renderList(node, "  ", () => "- "); },
     list_item(state, node) { if (node.attrs.checked !== null) state.write(node.attrs.checked ? "[x] " : "[ ] "); state.renderContent(node); },
     reference(state, node) {
-      let raw = String(node.attrs.source);
-      if (clipboard && (/[\t\r\n]/.test(raw) || !researchReferenceTokens(raw).length)) {
-        const label = String(node.attrs.label).replace(/[\r\n]+/g, " ").replace(/[\\[\]]/g, "\\$&");
-        const href = String(node.attrs.href).replace(/[\s()<>"\\]/g, char => char === "(" ? "%28" : char === ")" ? "%29" : encodeURIComponent(char));
-        raw = "[" + label + "](" + href + ")";
-      }
-      state.write(raw);
+      const raw = String(node.attrs.source);
+      state.write(clipboard ? standaloneResearchReferenceSource(raw, node.attrs.label, node.attrs.href) : raw);
     },
     inline_math(state, node) { state.write(node.attrs.source); },
     image(state, node) { state.write(node.attrs.source); },

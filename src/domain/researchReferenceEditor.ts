@@ -10,6 +10,12 @@ export interface ResearchReferenceToken {
   start: number; end: number; source: string; href: string; label: string; kind: ResearchReferenceKind;
 }
 export const referenceAssetPattern = /^webbench-asset:([a-f0-9]{64})(?:#page=([1-9]\d*))?$/;
+export const referenceClipboardType = "application/x-mewiki-references+json";
+
+export function writeResearchReferenceClipboard(clipboard: DataTransfer, source: string, readable: string, library: string | undefined, copySource: boolean) {
+  clipboard.setData("text/plain", copySource ? source : readable);
+  clipboard.setData(referenceClipboardType, JSON.stringify({ library, source, ...(copySource ? { readable } : {}) }));
+}
 
 export function validatedInlineMathSource(tex: string, original?: { source: string; tex: string }): string | null {
   if (!tex.trim()) return null;
@@ -40,6 +46,13 @@ export function editedResearchSymbolReference(entry: ResearchSymbolEntry, overri
 
 export function researchReferenceKind(href: string): ResearchReferenceKind | null {
   return dictionaryReferenceKind(href) ?? (researchNoteLinkId(href) ? "note" : referenceAssetPattern.test(href) ? "file" : null);
+}
+
+export function standaloneResearchReferenceSource(raw: string, label: string, href: string): string {
+  if (!/[\t\r\n]/.test(raw) && researchReferenceTokens(raw).length) return raw;
+  const escapedLabel = label.replace(/[\r\n]+/g, " ").replace(/[\\[\]]/g, "\\$&");
+  const destination = href.replace(/[\s()<>"\\]/g, char => char === "(" ? "%28" : char === ")" ? "%29" : encodeURIComponent(char));
+  return `[${escapedLabel}](${destination})`;
 }
 
 /** Only known, sourced links become atoms. Positions always refer to the unmodified Markdown. */

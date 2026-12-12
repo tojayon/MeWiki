@@ -8,7 +8,7 @@ async function openInspectionNote(page: Page) {
   const state = createNotebookFixture();
   state.symbols = [createSymbolEntry({ name: '观测状态', notation: 'x_{[x2]}', meaning: '每个样本的观测状态。', slots: [{ key: 'x2', label: '下标', defaultValue: 'n', description: '样本编号' }] }, 'inspect-symbol')];
   state.terms = [{ id: 'inspect-term', name: '均方误差', aliases: [], meaning: '误差平方的均值。' }];
-  const text = '查看 **定义**：[均方误差](mewiki-term:inspect-term) 和 [$x_i$](mewiki-symbol:inspect-symbol?x2=i)。';
+  const text = '查看 **定义**：[旧术语](mewiki-term:inspect-term) 和 [$x_i$](mewiki-symbol:inspect-symbol?x2=i)。';
   const note = { ...createResearchNote('词典引用查看'), id: 'inspect-note', blocks: [
     { id: 'inspect-paragraph', type: 'paragraph' as const, text },
     { id: 'inspect-heading', type: 'heading' as const, level: 2 as const, text },
@@ -16,6 +16,7 @@ async function openInspectionNote(page: Page) {
     { id: 'inspect-callout', type: 'callout' as const, title: '提示', text, appearance: { ...defaultCalloutAppearance } },
     { id: 'inspect-table', type: 'paragraph' as const, text: `| 定义 |\n| --- |\n| ${text} |` },
     { id: 'inspect-tabs', type: 'examples' as const, tabs: [{ id: 'inspect-tab', title: '词典引用', blocks: [{ id: 'inspect-tab-body', type: 'paragraph' as const, text }] }] },
+    { id: 'inspect-paste', type: 'paragraph' as const, text: '粘贴到这里' },
   ] };
   state.notes = [note]; state.activeNoteId = note.id; state.view = 'notes'; state.open = true;
   await page.addInitScript(value => {
@@ -92,7 +93,13 @@ test("selects rendered references on single click and opens their details on dou
   await expect(details).toHaveCount(0);
   await expect.poll(selectedText).toContain("均方误差");
   await page.keyboard.press("Control+c");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("均方误差");
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("[旧术语](mewiki-term:inspect-term)");
+  const destination = page.locator('[data-block-id="inspect-paste"]');
+  await destination.getByText("粘贴到这里").click();
+  const editor = destination.locator('[contenteditable="true"]');
+  await editor.press("Control+End");
+  await editor.press("Control+v");
+  await expect(editor.locator('[data-reference-kind="term"]')).toHaveText("均方误差");
   await term.dblclick();
   await expect(details).toBeVisible();
   await page.keyboard.press("Escape");
@@ -101,7 +108,11 @@ test("selects rendered references on single click and opens their details on dou
   await expect(page.getByRole("dialog", { name: "符号含义与推导来源", exact: true })).toHaveCount(0);
   await expect.poll(selectedText).toContain("x");
   await page.keyboard.press("Control+c");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("x");
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("[$x_i$](mewiki-symbol:inspect-symbol?x2=i)");
+  await destination.getByText("粘贴到这里").click();
+  await editor.press("Control+End");
+  await editor.press("Control+v");
+  await expect(editor.locator('[data-reference-kind="symbol"] annotation')).toHaveText("x_{i}");
   await symbol.dblclick();
   await expect(page.getByRole("dialog", { name: "符号含义与推导来源", exact: true })).toBeVisible();
 });
@@ -120,7 +131,7 @@ test("selects ProseMirror references for copying before a double click opens the
   await expect(dialog).toHaveCount(0);
   await expect(term).toHaveClass(/ProseMirror-selectednode/);
   await editor.press("Control+c");
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("均方误差");
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("[旧术语](mewiki-term:inspect-term)");
   await term.dblclick();
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
@@ -129,7 +140,7 @@ test("selects ProseMirror references for copying before a double click opens the
   await expect(page.getByRole("dialog", { name: "符号含义与推导来源", exact: true })).toHaveCount(0);
   await expect(symbol).toHaveClass(/ProseMirror-selectednode/);
   await editor.press("Control+c");
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("x_{i}");
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("[$x_i$](mewiki-symbol:inspect-symbol?x2=i)");
   await symbol.dblclick();
   await expect(page.getByRole("dialog", { name: "符号含义与推导来源", exact: true })).toBeVisible();
 });
