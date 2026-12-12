@@ -111,6 +111,7 @@ function CalloutSettings({ block, trigger, onPatch, onClose }: {
 }) {
   const { profile } = useLibraryWorkspace();
   const { formats, save } = useCalloutFormats(profile.id);
+  const [appliedFormats, setAppliedFormats] = useState(0);
   const [showFormatForm, setShowFormatForm] = useState(false);
   const [name, setName] = useState((block.title.trim() || t("提示")).slice(0, CALLOUT_FORMAT_NAME_LIMIT));
   const [includeText, setIncludeText] = useState(false);
@@ -142,10 +143,20 @@ function CalloutSettings({ block, trigger, onPatch, onClose }: {
   </form>;
   return <FrameAppearanceSettings title={t("Callout 设置")} appearance={block.appearance} defaults={defaultCalloutAppearance}
     trigger={trigger} onChange={apply} onClose={onClose} footerAction={formatAction} footerContent={formatForm}>
-    <label className="research-callout-title-field"><span>{t("标签文字")}</span><input aria-label={t("标签文字")} defaultValue={block.title === "提示" ? "" : block.title} placeholder={t("提示")} onChange={event => onPatch({ title: event.target.value })} /></label>
+    {formats.length > 0 && <select className="research-callout-format-picker" aria-label={t("应用收藏格式")} value="" onChange={event => {
+      const format = formats.find(item => item.id === event.target.value);
+      if (!format) return;
+      const { title, subtitle, appearance } = format;
+      onPatch({ title, subtitle, appearance });
+      setAppliedFormats(count => count + 1);
+    }}>
+      <option value="" disabled>{t("应用收藏格式")}</option>
+      {formats.map(format => <option key={format.id} value={format.id}>{format.name}</option>)}
+    </select>}
+    <label className="research-callout-title-field"><span>{t("标签文字")}</span><input key={appliedFormats} aria-label={t("标签文字")} defaultValue={block.title === "提示" ? "" : block.title} placeholder={t("提示")} onChange={event => onPatch({ title: event.target.value })} /></label>
     <CalloutLabelColors appearance={block.appearance} onChange={patch => apply({ ...block.appearance, ...patch })} />
     <div className="research-callout-subtitle-settings">
-      <label className="research-callout-title-field"><span>{t("副标题")}</span><input defaultValue={block.subtitle?.text ?? ""}
+      <label className="research-callout-title-field"><span>{t("副标题")}</span><input key={appliedFormats} defaultValue={block.subtitle?.text ?? ""}
         maxLength={calloutSubtitleMaxLength} onChange={event => updateSubtitle({ text: event.target.value })} /></label>
       {block.subtitle && <div className="research-callout-label-colors">
         <ColorField label={t("副标题背景色")} value={block.subtitle.backgroundColor} onChange={backgroundColor => updateSubtitle({ backgroundColor })} />

@@ -114,10 +114,12 @@ for (const width of [1440, 390]) test("reuses saved Callout formats at " + width
   const panel = page.getByTestId("research-notebook");
   const source = panel.locator('[data-block-id="source-callout"]');
   const settings = panel.getByRole("dialog", { name: "Callout 设置", exact: true });
+  const savedFormats = settings.getByRole("combobox", { name: "应用收藏格式", exact: true });
   const subtitle = source.locator(".research-callout-subtitle");
   await expect(subtitle).toHaveCount(0);
   await source.hover();
   await source.getByRole("button", { name: "Callout 设置", exact: true }).click();
+  await expect(savedFormats).toHaveCount(0);
   await settings.getByRole("textbox", { name: "副标题", exact: true }).fill("连续时间 CARE");
   await expect(subtitle).toHaveText("连续时间 CARE");
   await settings.getByRole("textbox", { name: "副标题背景色 HEX", exact: true }).fill("#f1e4cb");
@@ -194,6 +196,19 @@ for (const width of [1440, 390]) test("reuses saved Callout formats at " + width
   expect(retainedBlank).toEqual(blankWithFormula);
   expect(updated.appearance.labelBackground).toBe("#145a57");
 
+  await blankCallout.getByRole("button", { name: "Callout 设置", exact: true }).click();
+  const labelInput = settings.getByRole("textbox", { name: "标签文字", exact: true });
+  const subtitleInput = settings.getByRole("textbox", { name: "副标题", exact: true });
+  await labelInput.fill("临时标题");
+  await subtitleInput.fill("临时副标题");
+  await savedFormats.selectOption({ label: "定理外观" });
+  await expect(blankCallout.locator(".research-callout-label").first()).toHaveCSS("background-color", "rgb(20, 90, 87)");
+  await savedFormats.selectOption({ label: "定理提纲" });
+  await expect(labelInput).toHaveValue("定理");
+  await expect(subtitleInput).toHaveValue("连续时间 CARE");
+  await expect.poll(async () => (await blocks())[2]).toEqual(blankWithFormula);
+  await settings.getByRole("button", { name: "关闭 Callout 设置", exact: true }).click();
+
   await tail.click();
   await picker.getByRole("button", { name: "移除收藏格式“定理提纲”", exact: true }).click();
   await expect(picker.getByRole("button", { name: "定理提纲", exact: true })).toHaveCount(0);
@@ -201,7 +216,6 @@ for (const width of [1440, 390]) test("reuses saved Callout formats at " + width
   await page.keyboard.press("Escape");
   await source.hover();
   await source.getByRole("button", { name: "Callout 设置", exact: true }).click();
-  const subtitleInput = settings.getByRole("textbox", { name: "副标题", exact: true });
   if (width === 390) {
     await subtitleInput.fill("连续时间代数 Riccati 方程".repeat(12));
     const frame = (await source.locator(".research-callout").boundingBox())!;
@@ -220,6 +234,10 @@ for (const width of [1440, 390]) test("reuses saved Callout formats at " + width
   await expect(blankCallout.locator("[data-formula-id]")).toHaveCount(1);
   await expect(blankCallout.getByRole("textbox", { name: "Callout 正文", exact: true })).toHaveCount(0);
   const outlineCallout = panel.locator(`[data-block-id="${outline.id}"]`);
+  await outlineCallout.getByRole("button", { name: "Callout 设置", exact: true }).click();
+  await savedFormats.selectOption({ label: "定理外观" });
+  await expect.poll(async () => (await blocks())[1]).toEqual({ ...outline, appearance: updated.appearance });
+  await settings.getByRole("button", { name: "关闭 Callout 设置", exact: true }).click();
   await outlineCallout.getByRole("button", { name: "在提示块中插入", exact: true }).click();
   await picker.getByRole("button", { name: "公式", exact: true }).click();
   const outlineFormula = outlineCallout.locator("[data-formula-id]");
@@ -239,6 +257,9 @@ for (const width of [1440, 390]) test("reuses saved Callout formats at " + width
 
   await page.goto("/?page=research-notebook&library=other");
   await expect(source).toBeVisible();
+  await source.getByRole("button", { name: "Callout 设置", exact: true }).click();
+  await expect(savedFormats).toHaveCount(0);
+  await settings.getByRole("button", { name: "关闭 Callout 设置", exact: true }).click();
   await tail.click();
   await expect(picker.getByRole("group", { name: "收藏格式", exact: true })).toHaveCount(0);
   await expect(picker.getByRole("button", { name: "Callout 提示框", exact: true })).toBeVisible();

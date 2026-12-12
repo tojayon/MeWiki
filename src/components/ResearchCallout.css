@@ -17,8 +17,9 @@
 .research-callout-settings { position: fixed; pointer-events: auto; inset: auto; box-sizing: border-box; width: min(300px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; margin: 0; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 10px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); box-shadow: 0 5px 20px var(--mewiki-ui-shadow); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
 .research-callout-settings > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .research-callout-settings > header > strong { color: var(--mewiki-ui-ink); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
-.research-callout-settings :is(input, button) { font: inherit; }
-.research-callout-settings input:is([type="text"], [type="number"], :not([type])) { box-sizing: border-box; width: 100%; min-width: 0; height: 30px; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 3px 7px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); }
+.research-callout-settings :is(input, button, select) { font: inherit; }
+.research-callout-settings :is(input:is([type="text"], [type="number"], :not([type])), .research-callout-format-picker) { box-sizing: border-box; width: 100%; min-width: 0; height: 30px; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 3px 7px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); }
+.research-callout-format-picker { margin-bottom: 10px; }
 .research-callout-title-field, .research-callout-color-field, .research-callout-width-field, .research-callout-line-field { display: flex; min-width: 0; flex-direction: column; gap: 5px; margin: 0; }
 .research-callout-settings label > span:first-child, .research-callout-line-field > span { color: var(--mewiki-ui-secondary); font-weight: 600; }
 .research-callout-label-colors, .research-callout-border-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

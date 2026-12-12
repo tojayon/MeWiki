@@ -1018,6 +1018,7 @@ export const english: Readonly<Record<string, string>> = {
   "副标题背景色": "Subtitle background color",
   "副标题文字色": "Subtitle text color",
   "收藏格式": "Saved formats",
+  "应用收藏格式": "Apply saved format",
   "收藏名称": "Format name",
   "保留正文": "Keep body text",
   "保存收藏格式": "Save format",
