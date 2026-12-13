@@ -9,13 +9,13 @@ const symbol = (entryId: string, x2 = "", x3 = ""): FormulaPart => ({ type: "sym
 const op = (operator: Extract<FormulaPart, { type: "operator" }>["operator"]): FormulaPart => ({ type: "operator", operator });
 const source = { noteId: "formula-input-note", formulaId: "definition", outputId: "state-output" };
 
-async function openInputNote(page: Page, tags: Record<string, string[]> = {}, explanation?: string, includeLegacyTex = false) {
+async function openInputNote(page: Page, tags: Record<string, string[]> = {}, explanation?: string, includeLegacyTex = false, mainParts?: FormulaPart[]) {
   const state = createResearchNotebook();
   state.terms = [{ id: "formula-state", name: "状态变量", aliases: [], meaning: "描述系统状态的量。", tags: [] }];
   state.symbols = state.symbols.map(entry => tags[entry.id] ? { ...entry, tags: tags[entry.id] } : entry);
   const first = symbol("example-vector", "j", "(t)");
   const blocks: ResearchNotebookBlock[] = [
-    { id: "main", type: "formula", tex: "", caption: "可编辑公式", conditions: explanation, parts: [{ ...first, source } as FormulaPart, op("plus"), symbol("example-input", "k", "(s)")] },
+    { id: "main", type: "formula", tex: "", caption: "可编辑公式", conditions: explanation, showExplanation: mainParts ? true : undefined, parts: mainParts ?? [{ ...first, source } as FormulaPart, op("plus"), symbol("example-input", "k", "(s)")] },
     { id: "target", type: "formula", tex: "", caption: "粘贴目标", parts: [symbol("example-index")] },
     { id: "fraction", type: "formula", tex: "", caption: "完整结构", parts: [symbol("example-index"), op("equals"), op("fractionStart"), symbol("example-count"), op("plus"), op("one"), op("fractionDivide"), symbol("example-step"), op("groupClose"), op("plus"), op("two")] },
     { id: "definition", type: "formula", tex: "", caption: "状态定义", parts: [symbol("example-vector", "j", "(t)")], outputs: [{ id: "state-output", entryId: "example-vector", bindings: { x1: "(p)", x2: "j", x3: "(t)" } }] },
@@ -190,6 +190,29 @@ for (const width of [1440, 390]) test(`keeps the equation and following block in
   const copyButton = await block.locator(".research-formula-copy-button").boundingBox();
   expect(toolbar!.y + toolbar!.height).toBeLessThanOrEqual(after[1]!.y + 0.5);
   expect(toolbar!.x + toolbar!.width).toBeLessThanOrEqual(copyButton!.x);
+});
+
+for (const width of [1440, 390]) test(`keeps tall equations and their explanations in place at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 960 });
+  const panel = await openInputNote(page, {}, "积分公式说明", false, [
+    { type: "latex", tex: "\\int_0^T \\sum_{i=1}^n \\frac{x_i(t)}{1+x_i^2(t)}\\,dt" },
+    { type: "lineBreak" },
+    { type: "latex", tex: "w_i=\\frac{1}{s_i}" },
+  ]);
+  const block = formula(panel);
+  const measure = () => Promise.all([
+    block.boundingBox(), block.locator(".katex-display").first().boundingBox(),
+    block.locator(".research-formula-caption").boundingBox(), block.locator(".research-formula-explanation").boundingBox(),
+    formula(panel, "target").boundingBox(),
+  ]);
+  await page.evaluate(() => document.fonts.ready.then(() => true));
+  const before = await measure();
+  await edit(block);
+  expect(await measure()).toEqual(before);
+  await selectFirst(block);
+  expect(await measure()).toEqual(before);
+  await block.getByRole("button", { name: "完成公式编辑", exact: true }).click();
+  expect(await measure()).toEqual(before);
 });
 
 for (const width of [1440, 390]) test(`keeps a legacy TeX editor in its formula row at ${width}px`, async ({ page }) => {

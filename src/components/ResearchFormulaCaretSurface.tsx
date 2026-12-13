@@ -347,7 +347,7 @@ export function FormulaCaretSurface({
             style={{ left: drag.target.x, top: drag.target.top, height: drag.target.height }} />}
         </div>
       </div>
-      {selection && <span className="research-formula-selection-status" role="status">{t("已选择")} {selection.end - selection.start}  {t("项 · Ctrl/Cmd+C 复制 · Ctrl/Cmd+X 剪切")}</span>}
+      {selection && <span className="visually-hidden" role="status">{t("已选择")} {selection.end - selection.start}  {t("项 · Ctrl/Cmd+C 复制 · Ctrl/Cmd+X 剪切")}</span>}
       <div className="research-formula-layout-toolbar" role="toolbar" aria-label={t("多行公式工具")}>
         <div className="research-formula-layout-modes" role="group" aria-label={t("公式对齐方式")}>
           <button data-ui="icon-action" type="button" aria-label={t("居中多行")} aria-pressed={layout === "centered"} disabled={hasAlignmentPoint} title={hasAlignmentPoint ? t("居中多行 · 请先移除公式中的对齐点") : t("居中多行")} onClick={() => onLayout("centered")}><AlignCenter size={15} /></button>

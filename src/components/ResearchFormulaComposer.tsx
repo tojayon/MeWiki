@@ -348,7 +348,7 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
   };
   return (
     <div className="research-formula-composer">
-      <div className={"research-formula-inline-expression" + (isEditing && !readOnly ? " is-editing" : "")} aria-label={t("公式预览")}
+      <div className="research-formula-inline-expression" aria-label={t("公式预览")}
         onKeyDown={event => {
           if (!onComplete || !isEditing || readOnly || event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (!(event.target instanceof Element) || !event.target.closest(".research-formula-interactive-expression")) return;
@@ -358,7 +358,7 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
         {isEditing && !readOnly
           ? block.parts !== undefined
             ? <FormulaCaretSurface parts={parts} symbols={state.symbols} position={position} selection={selection} layout={layout} onPosition={moveCaret} onSelect={selectRange} onInsert={openInsert} onInsertStructure={insertStructure} onLayout={changeLayout} onEdit={openPart} onRemove={removeAt} onRemoveSelection={() => removeSelection()} onCopy={copySelection} onCut={(clipboard, range) => { if (copySelection(clipboard, range)) removeSelection(true, range); }} onPaste={pasteSelection} onMove={moveSelection} onHistory={restoreHistory} onTexInput={toggleTexInput} texInputId={texInputId} texInputOpen={!!texInput} apiRef={surfaceRef} />
-            : <div className="research-formula-tex-editor">
+            : <><div className="research-formula-tex-editor">
               <label>{t("公式 LaTeX")}<textarea ref={texRef} aria-label={t("公式 LaTeX")} value={texDraft} rows={3} spellCheck={false}
                 onChange={event => { setTexDraft(event.target.value); setError(""); }}
                 onKeyDown={event => {
@@ -374,7 +374,7 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
                 <button type="button" onClick={cancelTexEdit}>{t("取消公式编辑")}</button>
                 <button type="button" onClick={saveTex}>{t("保存公式")}</button>
               </div>
-            </div>
+            </div><div className="research-formula-read-expression research-formula-layout-placeholder" aria-hidden="true"><Formula tex={block.tex} block /></div></>
           : block.parts !== undefined ? <FormulaReadSurface parts={parts} symbols={state.symbols} layout={layout} onInspect={(index, target) => {
             close(); closeSettings(); setInspection((previous) => previous?.index === index ? null : { index, target });
           }} /> : <div className="research-formula-read-expression"><Formula tex={block.tex} block /></div>}

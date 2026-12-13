@@ -78,7 +78,6 @@
 .research-formula-drop-caret::before { top: -1px; }
 .research-formula-drop-caret::after { bottom: -1px; }
 .research-formula-drop-caret.is-unchanged { background: var(--mewiki-ui-muted); }
-.research-formula-selection-status,
 .research-formula-transfer-status {
   display: block;
   color: var(--mewiki-ui-secondary);

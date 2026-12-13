@@ -1401,9 +1401,6 @@
   color: var(--mewiki-ui-ink);
   font-size: calc(var(--mewiki-document-unit, 1px) * 22);
 }
-.research-formula-inline-expression.is-editing {
-  height: 72px;
-}
 .research-formula-interactive-expression {
   position: relative;
   min-width: 0;
@@ -1452,7 +1449,7 @@
 .research-formula-layout-toolbar {
   position: absolute;
   z-index: 2;
-  top: -3px;
+  top: -8px;
   right: 44px;
   display: flex;
   min-width: 0;
@@ -1470,16 +1467,15 @@
   width: max-content;
   min-width: 30px;
   margin-inline: auto;
-  padding: 4px 10px 12px;
+  padding-inline: 10px;
 }
 .research-formula-math-canvas > .formula {
   display: block;
 }
 .research-formula-math-canvas .katex-display {
   margin: 0;
-  /* Keep the KaTeX glyphs on the same optical center as the read surface. */
-  transform: translateY(-0.4px);
 }
+.research-formula-layout-placeholder { visibility: hidden; }
 .research-formula-math-canvas [data-formula-index] {
   border-radius: 4px;
   cursor: text;
@@ -2445,21 +2441,12 @@
     padding: 10px 0;
     font-size: calc(var(--mewiki-document-unit, 1px) * 16);
   }
-  .research-formula-inline-expression.is-editing {
-    height: 60px;
-  }
   .research-formula-layout-toolbar {
-    top: -5px;
+    top: -9px;
     right: 44px;
   }
   .research-formula-tex-editor textarea {
     top: -3px;
-  }
-  .research-formula-math-canvas {
-    padding: 4px 10px 12px;
-  }
-  .research-formula-math-canvas .katex-display {
-    transform: translateY(0.4px);
   }
   .research-formula-edit-dialog .research-formula-preview {
     min-height: 60px;
