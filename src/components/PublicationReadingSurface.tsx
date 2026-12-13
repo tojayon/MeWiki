@@ -1,6 +1,8 @@
 import type { CSSProperties, ReactNode, Ref } from 'react';
 import type { PublicationOptions } from '../domain/publicationTypes.ts';
-import type { ResearchNotebookState, ResearchNotebookBlock } from '../domain/researchNotebook.ts';
+import { researchNoteCitationNumbers, type ResearchNotebookState, type ResearchNotebookBlock } from '../domain/researchNotebook.ts';
+import { literatureBibliographyMarkdown } from '../domain/researchCitation.ts';
+import ResearchMarkdown from './ResearchMarkdown.tsx';
 import { buildResearchOutline } from '../domain/researchOutline.ts';
 import { documentTheme } from '../styles/documentTheme.ts';
 import { publicationFontFamily } from '../domain/researchFonts.ts';
@@ -17,6 +19,9 @@ export default function PublicationReadingSurface({ state, noteId, directory, se
   pdfPages?: Readonly<Record<string, number>>;
 }) {
   const note = state.notes.find(item => item.id === noteId)!;
+  const blocks = note.blocks.filter(block => selected.includes(block.id));
+  const citationNumbers = researchNoteCitationNumbers({ ...note, blocks }, state.notes);
+  const bibliography = literatureBibliographyMarkdown(citationNumbers, state.literature ?? [], "参考文献", false);
   const headings = buildResearchOutline(note.blocks);
   const render = (block: ResearchNotebookBlock): ReactNode => <section key={block.id} className={`research-note-block is-${block.type}`} data-block-id={block.id}>
     <ResearchReadOnlyContent block={block} note={note} state={state} onOpenNote={() => {}} headings={headings.filter(heading => heading.blockId === block.id)} selectedTabs={selectedTabs} allTabs={allTabs} staticView
@@ -36,9 +41,11 @@ export default function PublicationReadingSurface({ state, noteId, directory, se
     '--mewiki-document-text': options.textColor, '--mewiki-document-heading': options.headingColor,
     '--mewiki-document-accent': options.accentColor, '--mewiki-document-line-height': options.lineHeight,
   } as CSSProperties;
-  return <ResearchContentLibraryContext.Provider value={{ notebook: state, directory, busy: false, status: directory ? 'saved' : 'browser', pixelRatio: options.fontSize / documentTheme.fontSize, pdfPages, publication: true }}><ResearchNoteLinkContext.Provider value={{ notes: state.notes, symbols: state.symbols, terms: state.terms ?? [], state, sourceNoteId: noteId, openNote: () => {} }}>
+  return <ResearchContentLibraryContext.Provider value={{ notebook: state, directory, busy: false, status: directory ? 'saved' : 'browser', pixelRatio: options.fontSize / documentTheme.fontSize, pdfPages, publication: true }}><ResearchNoteLinkContext.Provider value={{ notes: state.notes, symbols: state.symbols, terms: state.terms ?? [], state, citationNumbers, staticCitations: true, sourceNoteId: noteId, openNote: () => {} }}>
     <div ref={surfaceRef} className="publication-reading-surface research-notebook-editor is-readonly" data-mewiki-paper style={style} aria-hidden="true" inert>
-      <div className="research-note-blocks" style={{ marginLeft: 0 }}>{note.blocks.filter(block => selected.includes(block.id)).map(render)}</div>
+      <div className="research-note-blocks" style={{ marginLeft: 0 }}>{blocks.map(render)}
+        {bibliography && <section className="research-note-block" data-block-id={blocks.at(-1)?.id} data-publication-bibliography><div className="research-markdown"><ResearchMarkdown text={bibliography} /></div></section>}
+      </div>
     </div>
   </ResearchNoteLinkContext.Provider></ResearchContentLibraryContext.Provider>;
 }

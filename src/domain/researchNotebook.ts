@@ -10,6 +10,7 @@ import {
 } from "./researchDictionary.ts";
 import { normalizeTermEntries, type ResearchTermEntry } from "./researchTerms.ts";
 import { cleanResearchMarkdownReferences } from "./researchMarkdownReferences.ts";
+import { literatureReferencesInMarkdown, normalizeLiterature, registerLiteratureReferences, renderLiteratureMarkdown, type ResearchLiteratureEntry } from "./researchCitation.ts";
 import { listFormulaConsumers } from "./researchFormulaLinks.ts";
 import { createResearchFlow } from "./researchFlow.ts";
 import { isResearchRichBlock, normalizeResearchRichBlock, serializeResearchRichMarkdown, type ResearchRichContentBlock } from "./researchRichContent.ts";
@@ -90,7 +91,7 @@ import {
 import { legacyResearchImage, migrateResearchMediaNotebook, normalizeMediaBlock, normalizeResearchImageLibrary, serializeResearchMediaMarkdown, type ResearchLibraryImage, type ResearchMediaBlock } from "./researchMedia.ts";
 import { normalizeBookmarkBlock, serializeBookmarkMarkdown, type ResearchBookmarkBlock } from "./researchBookmark.ts";
 import { normalizeExternalBlock, externalContentText, type ExternalContentBlock } from '../integrations/externalContent.ts';
-import { normalizeNoteEmbed, resolveNoteEmbed, noteEmbedSelectionError, noteEmbedBlockLabel, type ResearchNoteEmbedBlock } from './researchNoteEmbed.ts';
+import { expandNoteEmbedBlocks, normalizeNoteEmbed, resolveNoteEmbed, noteEmbedSelectionError, noteEmbedBlockLabel, type ResearchNoteEmbedBlock } from './researchNoteEmbed.ts';
 
 export interface ResearchFormulaBlock {
   id: string;
@@ -168,6 +169,7 @@ export interface ResearchNotebookState {
   terms?: ResearchTermEntry[];
   notes: ResearchNote[];
   imageLibrary?: ResearchLibraryImage[];
+  literature?: ResearchLiteratureEntry[];
   modelLibraryVersion?: number;
   noteFilters?: ResearchNoteFilters;
   symbolFilters?: ResearchSymbolFilters;
@@ -335,6 +337,20 @@ function researchBlockText(block: ResearchNotebookBlock) {
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+export function researchNoteCitationNumbers(note: ResearchNote, notes: ResearchNote[] = []): Map<string, number> {
+  const numbers = new Map<string, number>();
+  for (const block of flattenResearchBlocks(expandNoteEmbedBlocks(notes, note.blocks, note.id))) {
+    if (block.type === "examples") continue;
+    for (const { items } of literatureReferencesInMarkdown(researchBlockText(block))) registerLiteratureReferences(numbers, items);
+  }
+  return numbers;
+}
+
+export function researchNoteCitationAssetIds(note: ResearchNote, notes: ResearchNote[], literature: readonly ResearchLiteratureEntry[] = []): string[] {
+  const ids = researchNoteCitationNumbers(note, notes);
+  return literature.flatMap(entry => ids.has(entry.id) && entry.pdf?.type === "asset" ? [entry.pdf.assetId] : []);
 }
 
 export function convertResearchBlockType(
@@ -977,6 +993,7 @@ export function normalizeResearchNotebook(
       : {}),
     notes: migratedNotes,
     ...(Array.isArray(state.imageLibrary) ? { imageLibrary: normalizeResearchImageLibrary(state.imageLibrary) } : {}),
+    ...(Array.isArray(state.literature) ? { literature: normalizeLiterature(state.literature) } : {}),
     ...(state.noteFilters
       ? { noteFilters: normalizeNoteFilters(state.noteFilters) }
       : {}),
@@ -1122,6 +1139,7 @@ export function serializeResearchMarkdown(
   symbols: ResearchSymbolEntry[] = [],
   notes: ResearchNote[] = [],
   terms: ResearchTermEntry[] = [],
+  literature: readonly ResearchLiteratureEntry[] = [],
 ): string {
   const renderBlocks = (blocks: ResearchNotebookBlock[], ownerNoteId = note.id, path: string[] = []): string =>
     blocks.map(block => renderBlock(block, ownerNoteId, path)).join("\n\n");
@@ -1214,9 +1232,10 @@ export function serializeResearchMarkdown(
   });
   const metadata = serializeMetadataYaml(getResearchNoteMetadata(note));
   const originalReadable = [`# ${note.title}`, ...sectionedBody].join("\n\n");
-  const readable = terms.length && originalReadable.includes("mewiki-term:") && originalReadable.includes("symbol=")
+  const withTerms = terms.length && originalReadable.includes("mewiki-term:") && originalReadable.includes("symbol=")
     ? cleanResearchMarkdownReferences(originalReadable, { notes, symbols, terms }, "combined-terms")
     : originalReadable;
+  const readable = renderLiteratureMarkdown(withTerms, literature);
   const snapshot = readable !== originalReadable || readable.includes(`${researchNoteLinkUrl(note.id)}?atom=`) || flattenResearchBlocks(note.blocks).some(
     (block) => block.type === "noteEmbed" || block.type === "external" || block.type === "examples" || block.type === "media" || block.type === "bookmark" || isResearchRichBlock(block)
       || block.type === "callout" && !!block.blocks?.length

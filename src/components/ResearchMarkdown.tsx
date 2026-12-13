@@ -31,6 +31,8 @@ import { FormulaSymbolPopover } from "./ResearchFormulaRelations.tsx";
 import { remarkResearchMarkdownChanges, type ResearchMarkdownChanges } from '../domain/researchMarkdownChanges.ts';
 import { standaloneResearchReferenceSource, writeResearchReferenceClipboard } from "../domain/researchReferenceEditor.ts";
 import { LibraryWorkspaceContext } from "../state/LibraryWorkspaceContext.ts";
+import { parseLiteratureReference } from "../domain/researchCitation.ts";
+import { ResearchLiteratureReference } from "./ResearchLiterature.tsx";
 
 function selectDictionaryReference(target: HTMLElement) {
   const range = target.ownerDocument.createRange();
@@ -152,6 +154,8 @@ function ResearchSymbolReference({ href, source, entry, bindings }: { href?: str
 function NoteAnchor({ href, children, raw, ...props }: ComponentProps<"a"> & { raw: string }) {
   useLocale();
   const context = useContext(ResearchNoteLinkContext);
+  const citations = parseLiteratureReference(href);
+  if (citations) return <ResearchLiteratureReference items={citations} staticView={context?.staticCitations} />;
   const moduleId = href && aiProductModuleId(href);
   if (moduleId) return <a {...props} href={href} onClick={event => { event.preventDefault(); event.stopPropagation(); context?.openProductModule?.(moduleId); }} aria-disabled={!context?.openProductModule || undefined}>{children}</a>;
   const dictionary = resolveDictionaryReference(href, context?.symbols ?? [], context?.terms ?? []);
@@ -249,5 +253,5 @@ export default memo(function ResearchMarkdown({ text, inline = false, headings, 
     };
     return { ...markdownComponents, h1: heading, h2: heading, h3: heading, h4: heading, h5: heading, h6: heading };
   }, [headings, inline, text]);
-  return <Markdown remarkPlugins={activeRemarkPlugins} rehypePlugins={rehypePlugins} remarkRehypeOptions={remarkRehypeOptions()} components={numberedComponents} urlTransform={url => aiProductModuleId(url) || /^webbench-asset:[a-f0-9]{64}(#page=[1-9]\d*)?$/.test(url) || dictionaryReferenceKind(url) ? url : defaultUrlTransform(url)} skipHtml>{text}</Markdown>;
+  return <Markdown remarkPlugins={activeRemarkPlugins} rehypePlugins={rehypePlugins} remarkRehypeOptions={remarkRehypeOptions()} components={numberedComponents} urlTransform={url => aiProductModuleId(url) || /^webbench-asset:[a-f0-9]{64}(#page=[1-9]\d*)?$/.test(url) || dictionaryReferenceKind(url) || parseLiteratureReference(url) ? url : defaultUrlTransform(url)} skipHtml>{text}</Markdown>;
 });

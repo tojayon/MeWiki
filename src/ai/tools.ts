@@ -59,7 +59,7 @@ const allowedNote = (ctx: AiToolContext, id: unknown) => {
   if (!note || !ctx.noteIds.has(note.id)) throw new Error('笔记不在本次授权范围内。');
   return note;
 };
-const noteMarkdown = (ctx: AiToolContext, noteId: string) => readableAiNote(allowedNote(ctx, noteId), ctx.state.notes.filter(note => ctx.noteIds.has(note.id)), ctx.state.symbols);
+const noteMarkdown = (ctx: AiToolContext, noteId: string) => readableAiNote(allowedNote(ctx, noteId), ctx.state.notes.filter(note => ctx.noteIds.has(note.id)), ctx.state.symbols, ctx.state.literature);
 type Tool = AiToolDefinition & { execute: (ctx: AiToolContext, args: Record<string, unknown>) => unknown };
 
 /** Carry only evidence of progress. Native write checks still require current-run original reads. */

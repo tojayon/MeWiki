@@ -134,7 +134,7 @@ function SourceTextBlock({ value, label, readOnly = false, kind = "paragraph", p
     }}
     onClickCapture={event => {
       if (editing || kind === "code" || !(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return;
-      if (event.target.closest('[role="button"].research-dictionary-term-reference, button.research-dictionary-symbol-reference')) return;
+      if (event.target.closest('[role="button"].research-dictionary-term-reference, button.research-dictionary-symbol-reference, .research-literature-reference')) return;
       const reference = event.target.closest<HTMLElement>("[data-reference-href]");
       if (!reference?.dataset.referenceHref) return;
       event.preventDefault(); event.stopPropagation();

@@ -3,9 +3,10 @@ import type { ResearchSymbolEntry } from '../domain/researchDictionary.ts';
 import { expandNoteEmbedBlocks } from '../domain/researchNoteEmbed.ts';
 import { externalContentText } from '../integrations/externalContent.ts';
 import { researchRichText, isResearchRichBlock } from '../domain/researchRichContent.ts';
+import { renderLiteratureMarkdown, type ResearchLiteratureEntry } from '../domain/researchCitation.ts';
 
 /** A readable projection, deliberately independent of lossless backup serialization. */
-export function readableAiNote(note: ResearchNote, allowedNotes: ResearchNote[], symbols: ResearchSymbolEntry[] = []): string {
+export function readableAiNote(note: ResearchNote, allowedNotes: ResearchNote[], symbols: ResearchSymbolEntry[] = [], literature: readonly ResearchLiteratureEntry[] = []): string {
   const render = (block: ResearchNotebookBlock): string => {
     if (block.type === 'paragraph' || block.type === 'heading' || block.type === 'markdown') return block.text;
     if (block.type === 'external') return externalContentText(block);
@@ -25,5 +26,5 @@ export function readableAiNote(note: ResearchNote, allowedNotes: ResearchNote[],
     return exhaustive;
   };
   const content = [note.title, ...expandNoteEmbedBlocks(allowedNotes, note.blocks, note.id).map(render)].join('\n\n');
-  return content.replace(/<!--[\s\S]*?-->/g, '').replace(/data:[^\s)"'<>]+/gi, '[内联附件已省略]');
+  return renderLiteratureMarkdown(content, literature, '参考文献', false).replace(/<!--[\s\S]*?-->/g, '').replace(/data:[^\s)"'<>]+/gi, '[内联附件已省略]');
 }

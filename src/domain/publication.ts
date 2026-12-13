@@ -12,6 +12,7 @@ import { formatTermReference, resolveDictionaryReference, resolveTermReferenceSy
 import { parseResearchNoteLink } from './researchNoteLinks.ts';
 import { resolveResearchNoteAtom } from './researchNoteAtoms.ts';
 import { researchInlineMathMarkdown } from './researchMarkdownReferences.ts';
+import { literatureBibliographyMarkdown, literatureReferenceLabel, parseLiteratureReference, registerLiteratureReferences } from './researchCitation.ts';
 import { defaultDatasetChart, type ResearchDatasetBlock } from './researchDataset.ts';
 import type { ResearchDiagramBlock } from './researchDiagram.ts';
 import { mediaAssetIdPattern, type ResearchMediaSource } from './researchMedia.ts';
@@ -39,6 +40,7 @@ export async function buildPublicationDocument(state: ResearchNotebookState, not
   if (selectedIds?.some(id => !findResearchBlock(note.blocks, id))) throw new Error('所选内容已改变，请重新选择导出范围。');
   if (!selected.length) throw new Error('请至少选择一个内容块。');
   const blocks: PublicationBlock[] = [];
+  const citationNumbers = new Map<string, number>();
   let visited = 0, size = 0;
   const append = (root: string, kind: PublicationBlock['kind'], content: string, caption?: string) => {
     if (!content.trim()) return;
@@ -64,6 +66,12 @@ export async function buildPublicationDocument(state: ResearchNotebookState, not
       if (node.type === 'code' || node.type === 'inlineCode' || node.type === 'math' || node.type === 'inlineMath') return;
       const url = node.type === 'link' || node.type === 'image' ? node.url : node.type === 'linkReference' || node.type === 'imageReference' ? definitions.get(node.identifier ?? '') : undefined;
       if (node.type === 'link' || node.type === 'linkReference') {
+        const citations = parseLiteratureReference(url);
+        if (citations) {
+          registerLiteratureReferences(citationNumbers, citations);
+          changes.push({ start, end, value: literal(literatureReferenceLabel(citations, citationNumbers, "页")) });
+          return;
+        }
         // Drop only the link wrapper around images, keeping the pixels at their original position.
         if (containsImage(node) && node.children?.length) {
           const first = node.children[0].position?.start.offset, last = node.children.at(-1)?.position?.end.offset;
@@ -199,6 +207,7 @@ export async function buildPublicationDocument(state: ResearchNotebookState, not
     }
   };
   for (const block of selected) await walk([block], note.id, block.id, []);
+  if (citationNumbers.size) append(selected.at(-1)!.id, 'markdown', literatureBibliographyMarkdown(citationNumbers, state.literature ?? [], "参考文献", false));
   if (!blocks.length) throw new Error('所选内容没有可导出的正文或图像。');
   const text = blocks.map(block => block.kind === 'image' ? block.caption || '' : block.kind === 'formula' ? [block.content, block.caption].filter(Boolean).join('\n') : plain(markdown.parse(block.content) as TextNode)).filter(Boolean).join('\n\n');
   return { title: note.title, text, blocks };

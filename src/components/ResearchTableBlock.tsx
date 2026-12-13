@@ -283,7 +283,7 @@ export default function ResearchTableBlock({ value, model, label, headings, onCh
     onClickCapture={event => {
       if (swapping) return;
       if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target) || event.target.closest(".research-reference-editor")) return;
-      if (event.target.closest('[role="button"].research-dictionary-term-reference, button.research-dictionary-symbol-reference')) return;
+      if (event.target.closest('[role="button"].research-dictionary-term-reference, button.research-dictionary-symbol-reference, .research-literature-reference')) return;
       const reference = event.target.closest<HTMLElement>("[data-reference-href]"), cell = reference?.closest<HTMLTableCellElement>("td, th");
       if (!reference?.dataset.referenceHref || !cell) return;
       event.preventDefault(); event.stopPropagation();

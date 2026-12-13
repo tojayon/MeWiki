@@ -5,7 +5,7 @@ import { resolveSymbolEntry, type ResearchSymbolEntry } from "./researchDictiona
 import { createReferenceDocument } from "./researchRichText.ts";
 import { literalNodes, markdownLabel, parseMarkdownReferences, type MarkdownNode } from "./researchMarkdownReferences.ts";
 
-export type ResearchReferenceKind = "term" | "symbol" | "note" | "file";
+export type ResearchReferenceKind = "term" | "symbol" | "note" | "file" | "citation";
 export interface ResearchReferenceToken {
   start: number; end: number; source: string; href: string; label: string; kind: ResearchReferenceKind;
 }
@@ -45,7 +45,7 @@ export function editedResearchSymbolReference(entry: ResearchSymbolEntry, overri
 }
 
 export function researchReferenceKind(href: string): ResearchReferenceKind | null {
-  return dictionaryReferenceKind(href) ?? (researchNoteLinkId(href) ? "note" : referenceAssetPattern.test(href) ? "file" : null);
+  return dictionaryReferenceKind(href) ?? (parseLiteratureReference(href) ? "citation" : researchNoteLinkId(href) ? "note" : referenceAssetPattern.test(href) ? "file" : null);
 }
 
 export function standaloneResearchReferenceSource(raw: string, label: string, href: string): string {
@@ -74,3 +74,4 @@ export function researchReferenceTokens(source: string): ResearchReferenceToken[
 }
 
 export { referenceEditorSchema, createReferenceDocument, referenceFragmentSource, referenceDocumentSource, referenceClipboardSource, referencePositionAt, referenceSourceOffset, referenceDocumentsEqual } from "./researchRichText.ts";
+import { parseLiteratureReference } from "./researchCitation.ts";

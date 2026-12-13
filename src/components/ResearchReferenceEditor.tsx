@@ -10,7 +10,7 @@ import { keymap } from "prosemirror-keymap";
 import { splitListItem } from "prosemirror-schema-list";
 import { InputRule, inputRules, textblockTypeInputRule, wrappingInputRule, undoInputRule } from "prosemirror-inputrules";
 import katex from "katex";
-import { Code2, Pilcrow } from "lucide-react";
+import { BookMarked, Code2, Pilcrow } from "lucide-react";
 import { createReferenceDocument, referenceDocumentSource, referenceClipboardSource, referencePositionAt, referenceSourceOffset, referenceEditorSchema, referenceClipboardType, writeResearchReferenceClipboard } from "../domain/researchReferenceEditor.ts";
 import { findResearchNoteMention, insertResearchNoteMention } from "../domain/researchNoteLinks.ts";
 import { listResearchNoteAtoms } from '../domain/researchNoteAtoms.ts';
@@ -34,6 +34,8 @@ import { LibraryWorkspaceContext } from "../state/LibraryWorkspaceContext.ts";
 import { t } from "../i18n/locale.ts";
 import { useLocale } from "../i18n/react.ts";
 import { editorsByElement } from "./researchSelectionFormat.ts";
+import { literatureReferenceMarkdown, parseLiteratureReference } from "../domain/researchCitation.ts";
+import { ResearchLiteraturePicker } from "./ResearchLiterature.tsx";
 import "./ResearchReferenceEditor.css";
 
 export interface ResearchReferenceEditorHandle {
@@ -121,17 +123,18 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
   const [mention, setMention] = useState<TextMention | null>(null), mentionRef = useRef<TextMention | null>(null);
   const [search, setSearch] = useState(""), [active, setActive] = useState("");
   const [inspection, setInspection] = useState<Inspection | null>(null), inspectionRef = useRef<Inspection | null>(null);
+  const [literatureOpen, setLiteratureOpen] = useState(false);
   const list = useRef<ResearchChoiceListHandle>(null), searchComposing = useRef(false), id = useId();
   const views = useRef(new Set<{ refresh: () => void }>());
   const clearMention = () => { mentionRef.current = null; setMention(null); searchComposing.current = false; };
   const setInspect = (value: Inspection | null) => { inspectionRef.current = value; setInspection(value); };
   const sessionContains = (target: EventTarget | null) => target instanceof Node && (
     root.current?.contains(target) || viewToggle.current?.contains(target) || popup.current?.contains(target) || panel.current?.contains(target) ||
-    target instanceof Element && !!target.closest('.research-selection-popup, .research-media-preview-dialog, .mewiki-ai-selection-toolbar')
+    target instanceof Element && !!target.closest('.research-selection-popup, .research-media-preview-dialog, .mewiki-ai-selection-toolbar, .research-insert-citation')
   );
   const finishBlur = (target: EventTarget | null) => {
     if (sessionContains(target)) return;
-    clearMention(); setInspect(null); latest.current.props.onBlur?.(handle.current);
+    clearMention(); setInspect(null); setLiteratureOpen(false); latest.current.props.onBlur?.(handle.current);
   };
   const detect = (value: string, caret: number): TextMention | null => {
     if (!latest.current.context) return null;
@@ -314,7 +317,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
             if (position !== undefined) { clearMention(); actions.current.setInspect({ node: current, position, target: dom, detail: detail && !referencePresentation(current, latest.current.context).missing && ["term", "symbol"].includes(current.attrs.kind) }); }
           };
           const doubleClick = (event: Event) => {
-            if (current.attrs.kind === "term" || current.attrs.kind === "symbol") inspect(event);
+            if (["term", "symbol", "citation"].includes(current.attrs.kind)) inspect(event);
           };
           const keydown = (event: KeyboardEvent) => {
             if (event.key === "F2") inspect(event, false);
@@ -341,6 +344,10 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
       handleKeyDown: (current, event) => {
         if (composing.current || event.isComposing || event.keyCode === 229) { if (["Enter", "Escape"].includes(event.key)) event.stopPropagation(); return false; }
         syncDOMSelection(current);
+        if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "l" && latest.current.context && !current.state.selection.$from.parent.type.spec.code && !current.state.selection.$from.marks().some(mark => mark.type.name === "code")) {
+          event.preventDefault(); event.stopPropagation();
+          clearMention(); setLiteratureOpen(true); return true;
+        }
         if (keys.current(event)) return true;
         if (event.key === "F2" && !event.ctrlKey && !event.metaKey && !event.altKey) {
           const selection = current.state.selection;
@@ -463,7 +470,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
       event.preventDefault();
       const selection = current.state.selection;
       const node = selection instanceof NodeSelection ? selection.node : null;
-      const copySource = node?.type.name === "reference" && ["term", "symbol"].includes(node.attrs.kind);
+      const copySource = node?.type.name === "reference" && ["term", "symbol", "citation"].includes(node.attrs.kind);
       writeResearchReferenceClipboard(event.clipboardData, referenceClipboardSource(fragment), readable(fragment), latest.current.workspace?.profile.id, copySource);
       if (cut) current.dispatch(closeHistory(current.state.tr).deleteSelection());
       return true;
@@ -536,19 +543,44 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
   const sourceToggle = !props.className?.includes("research-table-cell-editor") && <button ref={viewToggle} type="button" data-ui="icon-action" className="research-text-view-toggle" aria-label={sourceValue === null ? t("编辑 Markdown 源码") : t("返回排版编辑")} title={sourceValue === null ? t("编辑 Markdown 源码") : t("返回排版编辑")}
     onPointerDown={event => event.preventDefault()} onClick={toggleSource}
     onBlur={event => { if (!sessionContains(event.relatedTarget)) actions.current.finishBlur(event.relatedTarget); }}>{sourceValue === null ? <Code2 size={14} /> : <Pilcrow size={14} />}</button>;
+  const citationInspection = inspection?.node.attrs.kind === "citation" ? inspection : null;
+  const citationTool = context && sourceValue === null && <button type="button" data-ui="icon-action" className="research-insert-citation"
+    aria-label={t("插入文献引用")} title={t("插入文献引用")} aria-expanded={literatureOpen}
+    onPointerDown={event => event.preventDefault()} onClick={() => { clearMention(); setLiteratureOpen(true); }}><BookMarked size={14} /></button>;
   return <><div ref={attachRoot} className={["research-reference-editor", props.className].filter(Boolean).join(" ")} style={props.style}>
     <div ref={mount} hidden={sourceValue !== null} />
     {sourceValue !== null && <textarea ref={sourceInput} className="research-text-source research-markdown-source" aria-label={props["aria-label"]} defaultValue={sourceValue} spellCheck={false}
       onBlur={event => { if (!sessionContains(event.relatedTarget)) actions.current.finishBlur(event.relatedTarget); }}
       onKeyDown={event => { if (!event.nativeEvent.isComposing) props.onKeyDown?.(event.nativeEvent, handle.current); }} />}
     {!toolsHost && sourceToggle}
+    {!toolsHost && citationTool}
     </div>
     {toolsHost && createPortal(sourceToggle, toolsHost)}
+    {toolsHost && createPortal(citationTool, toolsHost)}
     {mention && <MentionPicker key={id + mention.kind} id={id} popupRef={popup} getAnchor={() => viewRef.current!.coordsAtPos(viewRef.current!.state.selection.from)} kind={mention.kind} choices={choices} total={choices.length} active={active} listRef={list} onActiveChange={setActive} query={search}
       onQuery={query => { setSearch(query); setActive(""); }} onPick={pick} onCancel={cancelMention}
       onKeyDown={event => { mentionKeys(event.nativeEvent); }} onComposition={value => { searchComposing.current = value; }}
       onSessionBlur={event => { if (!sessionContains(event.relatedTarget)) finishBlur(event.relatedTarget); }} />}
-    {inspection && createPortal(<div ref={panel} onBlur={event => {
+    {(literatureOpen || citationInspection) && <ResearchLiteraturePicker key={citationInspection?.position ?? "new"} popup={popup} entries={context?.state.literature ?? []}
+      initial={citationInspection ? parseLiteratureReference(citationInspection.node.attrs.href) ?? [] : undefined}
+      getAnchor={() => citationInspection?.target.getBoundingClientRect() ?? viewRef.current!.coordsAtPos(viewRef.current!.state.selection.from)}
+      onCancel={(restore, target) => {
+        setLiteratureOpen(false);
+        if (citationInspection) closeInspection(restore, target);
+        else if (restore) viewRef.current?.focus();
+        else if (!sessionContains(target ?? null)) finishBlur(target ?? null);
+      }}
+      onApply={items => {
+        const source = items.length ? literatureReferenceMarkdown(items) : "";
+        if (citationInspection) changeReference(source);
+        else {
+          const editor = handle.current, start = editor.selectionStart;
+          editor.replaceRange(source, start, start);
+          setLiteratureOpen(false);
+          editor.focus();
+        }
+      }} />}
+    {inspection && !citationInspection && createPortal(<div ref={panel} onBlur={event => {
       if (!event.relatedTarget) return;
       if (!sessionContains(event.relatedTarget)) finishBlur(event.relatedTarget);
     }}>{inspection.inlineTex !== undefined

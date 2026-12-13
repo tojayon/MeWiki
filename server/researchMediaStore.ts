@@ -39,6 +39,7 @@ import {
 } from "../src/domain/researchMedia.ts";
 import {
   serializeResearchMarkdown,
+  researchNoteCitationAssetIds,
   type ResearchNotebookState,
 } from "../src/domain/researchNotebook.ts";
 import {
@@ -1217,11 +1218,13 @@ export class ResearchMediaStore {
       );
       if (!note) fail("要导出的笔记不存在。", 404);
       for (const id of researchMediaAssetIds(expandNoteEmbedBlocks(request.notebook.notes, note.blocks, note.id))) ids.add(id);
+      for (const id of researchNoteCitationAssetIds(note, request.notebook.notes, request.notebook.literature)) ids.add(id);
       let markdown = serializeResearchMarkdown(
         note,
         request.notebook.symbols,
         request.notebook.notes,
         request.notebook.terms,
+        request.notebook.literature,
       );
       for (const id of ids) {
         const asset = await this.assetAt(directory, id);

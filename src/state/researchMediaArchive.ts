@@ -1,5 +1,5 @@
 import { BlobWriter, TextReader, ZipWriter } from "@zip.js/zip.js";
-import { serializeResearchMarkdown, type ResearchNotebookState } from "../domain/researchNotebook.ts";
+import { researchNoteCitationAssetIds, serializeResearchMarkdown, type ResearchNotebookState } from "../domain/researchNotebook.ts";
 import { researchLibraryMediaAssetIds, researchMediaAssetIds, mediaMimeExtensions } from "../domain/researchMedia.ts";
 import { browserMediaStore, browserFontStore } from "./researchMediaStorage.ts";
 import { createResearchLibraryFile } from "./researchLibraryFile.ts";
@@ -60,7 +60,10 @@ type StoredMedia = NonNullable<Awaited<ReturnType<typeof browserMediaStore.get>>
 export async function createBrowserMediaArchive(state: ResearchNotebookState, format: "library" | "markdown", noteId?: string, sourceStore: Pick<typeof browserMediaStore, 'get'> = browserMediaStore, libraryId = 'default'): Promise<Blob> {
   const notes = format === "markdown" && noteId ? state.notes.filter(note => note.id === noteId) : state.notes;
   const ids = format === 'library' ? researchLibraryMediaAssetIds(state)
-    : researchMediaAssetIds(notes.flatMap(note => expandNoteEmbedBlocks(state.notes, note.blocks, note.id)));
+    : [...new Set([
+      ...researchMediaAssetIds(notes.flatMap(note => expandNoteEmbedBlocks(state.notes, note.blocks, note.id))),
+      ...notes.flatMap(note => researchNoteCitationAssetIds(note, state.notes, state.literature)),
+    ])];
   const fontStore = browserFontStore(libraryId);
   const fonts = format === 'library' && typeof indexedDB !== 'undefined' ? await fontStore.listFonts() : [];
   ids.push(...fonts.map(font => font.id).filter(id => !ids.includes(id)));
@@ -98,7 +101,10 @@ export async function createBrowserMediaArchive(state: ResearchNotebookState, fo
   try {
     if (format === "library") await writer.add("research-library.webbench.json", new TextReader(JSON.stringify(await createResearchLibraryFile(state), null, 2) + "\n"));
     for (const [index, note] of (format === "markdown" ? notes : []).entries()) {
-      const markdown = serializeResearchMarkdown(note, state.symbols, state.notes, state.terms).replaceAll(/webbench-asset:([a-f0-9]{64})/g, (_match, id: string) => `../assets/${id}.${ext(resources.get(id)!.asset.mimeType)}`);
+      const markdown = serializeResearchMarkdown(note, state.symbols, state.notes, state.terms, state.literature).replaceAll(/webbench-asset:([a-f0-9]{64})/g, (match, id: string) => {
+        const resource = resources.get(id);
+        return resource ? "../assets/" + id + "." + ext(resource.asset.mimeType) : match;
+      });
       await writer.add(`notes/${index + 1}-${archivePart(note.id)}.md`, new TextReader(markdown));
     }
     for (const id of ids) {

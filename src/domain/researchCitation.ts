@@ -1,4 +1,5 @@
 import { normalizeMediaBlock, normalizeMediaUrl, type ResearchMediaSource } from "./researchMedia.ts";
+import { parseMarkdownReferences, literalNodes, type MarkdownNode } from "./researchMarkdownReferences.ts";
 
 export interface ResearchCitationBlock {
   id: string;
@@ -22,6 +23,117 @@ export interface ResearchCitationMetadata {
   year?: string;
   venue?: string;
   url?: string;
+}
+
+export type ResearchLiteratureEntry = Omit<ResearchCitationBlock, "type" | "notes" | "pdfPage">;
+export type ResearchCitationItem = { id: string; page?: number };
+
+export function normalizeLiteratureEntry(value: unknown): ResearchLiteratureEntry {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("文献内容无效。");
+  const { type: _type, notes: _notes, pdfPage: _page, ...entry } = normalizeCitationBlock({ ...value, type: "citation" });
+  if (entry.id.length > 256 || entry.id.includes(",")) throw new Error("文献内容无效。");
+  return entry;
+}
+
+export function literatureDoiKey(doi: string | undefined) {
+  return doi?.trim().toLowerCase() || "";
+}
+
+export function normalizeLiterature(value: unknown): ResearchLiteratureEntry[] {
+  if (!Array.isArray(value)) return [];
+  const ids = new Set<string>(), dois = new Set<string>();
+  return value.flatMap(item => {
+    try {
+      const entry = normalizeLiteratureEntry(item), doi = literatureDoiKey(entry.doi);
+      if (ids.has(entry.id) || doi && dois.has(doi)) return [];
+      ids.add(entry.id);
+      if (doi) dois.add(doi);
+      return [entry];
+    } catch { return []; }
+  });
+}
+
+export function searchLiterature(entries: readonly ResearchLiteratureEntry[], query: string) {
+  const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  return entries.filter(entry => {
+    const text = [entry.title, entry.authors, entry.year, entry.venue, entry.doi, entry.url].join(" ").toLocaleLowerCase();
+    return words.every(word => text.includes(word));
+  });
+}
+
+const literaturePrefix = "mewiki-cite:";
+export function parseLiteratureReference(href?: string): ResearchCitationItem[] | null {
+  if (!href?.startsWith(literaturePrefix)) return null;
+  const items = new URLSearchParams(href.slice(literaturePrefix.length)).getAll("ref");
+  if (!items.length || items.length > 100) return null;
+  const references = items.map(value => {
+    const [id, page, ...extra] = value.split(",");
+    if (!id || id.length > 256 || extra.length || page !== undefined && (!/^[1-9]\d*$/.test(page) || !Number.isSafeInteger(Number(page)))) return null;
+    return { id, ...(page ? { page: Number(page) } : {}) };
+  });
+  if (references.some(item => !item) || new Set(references.map(item => item?.id)).size !== references.length) return null;
+  return references as ResearchCitationItem[];
+}
+
+export function literatureReferenceMarkdown(items: readonly ResearchCitationItem[]) {
+  const query = new URLSearchParams(items.map(({ id, page }) => ["ref", page ? id + "," + page : id]));
+  return "[文献](" + literaturePrefix + query + ")";
+}
+
+export function literatureReferencesInMarkdown(source: string) {
+  const references: { start: number; end: number; items: ResearchCitationItem[] }[] = [];
+  if (!source.includes(literaturePrefix)) return references;
+  const { root, definitions } = parseMarkdownReferences(source);
+  const visit = (node: MarkdownNode) => {
+    if (literalNodes.has(node.type)) return;
+    const items = parseLiteratureReference(node.type === "link" ? node.url : node.type === "linkReference" ? definitions.get(node.identifier ?? "") : undefined);
+    const start = node.position?.start.offset, end = node.position?.end.offset;
+    if (items && start !== undefined && end !== undefined) references.push({ start, end, items });
+    else node.children?.forEach(visit);
+  };
+  visit(root);
+  return references;
+}
+
+export function registerLiteratureReferences(numbers: Map<string, number>, items: readonly ResearchCitationItem[]) {
+  for (const { id } of items) if (!numbers.has(id)) numbers.set(id, numbers.size + 1);
+}
+
+export function literatureReferenceLabel(items: readonly ResearchCitationItem[], numbers: ReadonlyMap<string, number>, pageLabel = "p.") {
+  const sorted = items.map(item => ({ ...item, number: numbers.get(item.id) })).sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity));
+  const parts: string[] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const { number, page } = sorted[i];
+    if (number === undefined) { parts.push("?"); continue; }
+    if (page) { parts.push(pageLabel === "页" ? number + " 第 " + page + " 页" : number + " " + pageLabel + " " + page); continue; }
+    let end = i;
+    while (sorted[end + 1]?.number === number + end - i + 1 && !sorted[end + 1].page) end++;
+    if (end - i >= 2) { parts.push(number + "–" + sorted[end].number); i = end; }
+    else parts.push(String(number));
+  }
+  return "[" + parts.join(", ") + "]";
+}
+
+export function renderLiteratureMarkdown(source: string, entries: readonly ResearchLiteratureEntry[], heading = "参考文献", includePdf = true) {
+  const references = literatureReferencesInMarkdown(source);
+  if (!references.length) return source;
+  const numbers = new Map<string, number>();
+  for (const { items } of references) registerLiteratureReferences(numbers, items);
+  let result = source;
+  for (const { start, end, items } of references.reverse()) {
+    result = result.slice(0, start) + literatureReferenceLabel(items, numbers, "页") + result.slice(end);
+  }
+  return result + "\n\n" + literatureBibliographyMarkdown(numbers, entries, heading, includePdf);
+}
+
+export function literatureBibliographyMarkdown(numbers: ReadonlyMap<string, number>, entries: readonly ResearchLiteratureEntry[], heading = "参考文献", includePdf = true) {
+  if (!numbers.size) return "";
+  const byId = new Map(entries.map(entry => [entry.id, entry]));
+  const bibliography = [...numbers].map(([id, number]) => {
+    const entry = byId.get(id);
+    return number + ". " + (entry ? serializeCitationMarkdown({ ...entry, type: "citation", ...(includePdf ? {} : { pdf: undefined }) }).replace(/\n\n/g, " · ") : "文献未收录");
+  });
+  return "## " + heading + "\n\n" + bibliography.join("\n");
 }
 
 export function normalizeCitationDoi(value: string): string {

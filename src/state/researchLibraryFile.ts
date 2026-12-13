@@ -4,6 +4,7 @@ import { flattenResearchBlocks } from "../domain/researchBlockTree.ts";
 import { normalizeResearchSymbolOrganization } from "../domain/researchSymbolOrganization.ts";
 import { formulaLatexError } from "../domain/formulaLatex.ts";
 import { imageLibraryNameLimit, mediaAssetIdPattern, migrateResearchMediaNotebook, normalizeMediaBlock } from "../domain/researchMedia.ts";
+import { literatureDoiKey, normalizeLiteratureEntry } from "../domain/researchCitation.ts";
 import { normalizeBookmarkBlock } from "../domain/researchBookmark.ts";
 import { isResearchRichBlock, normalizeResearchRichBlock } from "../domain/researchRichContent.ts";
 import { normalizeNoteEmbed } from '../domain/researchNoteEmbed.ts';
@@ -61,6 +62,7 @@ const schema = {
     activeNoteId: string,
     activeSymbolId: string,
     activeTermId: string,
+    literature: { type: "array", items: { type: "object", required: ["id"], properties: { id: { type: "string", minLength: 1, maxLength: 256 } } } },
     imageLibrary: {
       type: 'array',
       items: {
@@ -419,6 +421,11 @@ export function assertResearchLibraryNotebook(
   uniqueIds(state.symbols);
   if (state.terms) uniqueIds(state.terms);
   if (state.imageLibrary) uniqueIds(state.imageLibrary.map(image => ({ id: image.assetId })));
+  if (state.literature) {
+    uniqueIds(state.literature);
+    const dois = state.literature.map(entry => literatureDoiKey(normalizeLiteratureEntry(entry).doi)).filter(Boolean);
+    if (new Set(dois).size !== dois.length) throw new Error("文献库包含重复 DOI。");
+  }
   state.terms?.forEach(term => {
     if (!term.aliasEntries) return;
     uniqueIds(term.aliasEntries);

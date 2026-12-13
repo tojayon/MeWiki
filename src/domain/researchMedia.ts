@@ -169,8 +169,9 @@ export function researchMediaAssetIds(blocks: ResearchNotebookBlock[]): string[]
   return [...ids];
 }
 
-export function researchLibraryMediaAssetIds(notebook: Pick<ResearchNotebookState, 'notes' | 'imageLibrary'>): string[] {
+export function researchLibraryMediaAssetIds(notebook: Pick<ResearchNotebookState, 'notes' | 'imageLibrary' | 'literature'>): string[] {
   const ids = new Set<string>();
+  for (const entry of notebook.literature ?? []) if (entry.pdf?.type === "asset") ids.add(entry.pdf.assetId);
   for (const image of notebook.imageLibrary ?? []) {
     ids.add(image.assetId);
     if (image.originalAssetId && mediaAssetIdPattern.test(image.originalAssetId)) ids.add(image.originalAssetId);

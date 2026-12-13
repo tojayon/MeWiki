@@ -9,10 +9,11 @@ import { useResearchContentLibrary } from "../state/ResearchContentLibraryContex
 import ResearchMarkdown from "./ResearchMarkdown.tsx";
 import ResearchMediaBlock from "./ResearchMediaBlock.tsx";
 import { useCitationDoiMetadata } from "./useCitationDoiMetadata.ts";
+import { CollectLiterature } from "./ResearchLiterature.tsx";
 import "./ResearchCitationBlock.css";
 
-export default function ResearchCitationBlock({ block, readOnly = false, onPatch }: {
-  block: CitationBlock; readOnly?: boolean; onPatch: (patch: Partial<CitationBlock>) => void;
+export default function ResearchCitationBlock({ block, readOnly = false, onPatch, libraryEntry = false }: {
+  block: CitationBlock; readOnly?: boolean; onPatch: (patch: Partial<CitationBlock>) => void; libraryEntry?: boolean;
 }) {
   useLocale();
   const library = useResearchContentLibrary();
@@ -27,7 +28,7 @@ export default function ResearchCitationBlock({ block, readOnly = false, onPatch
   const canEdit = !readOnly && !library.busy && library.status !== "loading";
   const metadata = useCitationDoiMetadata({ block, canEdit, directory: library.directory, onPatch });
   const hasDetails = Boolean(block.title || block.authors || block.venue || block.year || block.doi || block.url || block.notes);
-  const showEditor = canEdit && (editing || !hasDetails);
+  const showEditor = canEdit && (libraryEntry || editing || !hasDetails);
   const url = urlDraft.original === block.url ? urlDraft.value : block.url ?? "";
   useEffect(() => () => { copyOperation.current++; clearTimeout(copyTimer.current); }, [block.id]);
   const patch = metadata.patch;
@@ -62,7 +63,7 @@ export default function ResearchCitationBlock({ block, readOnly = false, onPatch
       <div className="research-citation-summary"><strong>{block.title || t("文献待填写")}</strong>{(block.authors || block.year || block.venue) && <p>{[block.authors, block.year, block.venue].filter(Boolean).join(" · ")}</p>}</div>
       <div className="research-citation-tools">
         <button type="button" data-ui="icon-action" aria-label={t("复制文献引用")} title={t("复制作者、年份、标题与来源")} disabled={!hasDetails} onClick={() => void copy()}>{status === "已复制引用" ? <Check size={15} /> : <Copy size={15} />}</button>
-        {canEdit && <button type="button" data-ui="icon-action" aria-label={t("编辑文献资料")} title={t("编辑文献资料")} aria-expanded={showEditor} onClick={() => setEditing(value => !value)}><Pencil size={15} /></button>}
+        {canEdit && !libraryEntry && <><CollectLiterature block={block} /><button type="button" data-ui="icon-action" aria-label={t("编辑文献资料")} title={t("编辑文献资料")} aria-expanded={showEditor} onClick={() => setEditing(value => !value)}><Pencil size={15} /></button></>}
       </div>
     </div>
     {(block.doi || block.url) && <div className="research-citation-links">
@@ -75,7 +76,7 @@ export default function ResearchCitationBlock({ block, readOnly = false, onPatch
       <label>{t("作者")}<input aria-label={t("文献作者")} placeholder={t("多位作者用分号分隔")} maxLength={16000} value={block.authors ?? ""} onChange={event => patch({ authors: event.target.value })} /></label>
       <label>{t("年份")}<input aria-label={t("文献年份")} placeholder={t("例如 2026")} maxLength={16000} value={block.year ?? ""} onChange={event => patch({ year: event.target.value })} /></label>
       <label className="research-citation-title-field">{t("期刊 / 来源")}<input aria-label={t("文献期刊或来源")} maxLength={16000} value={block.venue ?? ""} onChange={event => patch({ venue: event.target.value })} /></label>
-      <label className="research-citation-title-field">{t("阅读笔记")}<textarea aria-label={t("文献阅读笔记")} rows={3} maxLength={160000} value={block.notes ?? ""} onChange={event => patch({ notes: event.target.value })} /></label>
+      {!libraryEntry && <label className="research-citation-title-field">{t("阅读笔记")}<textarea aria-label={t("文献阅读笔记")} rows={3} maxLength={160000} value={block.notes ?? ""} onChange={event => patch({ notes: event.target.value })} /></label>}
       <div className="research-citation-advanced-toggle"><button type="button" data-ui="icon-action" aria-label={t("文献链接设置")} title={t("填写来源网址")} aria-expanded={advanced} onClick={() => setAdvanced(value => !value)}><Settings2 size={15} /></button>{advanced && <span>{t("来源链接")}</span>}</div>
       {advanced && <>
         <label className="research-citation-title-field">{t("网址")}<input aria-label={t("文献来源网址")} type="url" placeholder="https://…" value={url} onChange={event => { metadata.editUrlDraft(); setUrlDraft({ original: block.url, value: event.target.value }); }} onBlur={() => saveLink(url)} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); saveLink(url); } }} /></label>

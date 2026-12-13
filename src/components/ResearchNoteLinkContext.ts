@@ -10,6 +10,8 @@ export const ResearchNoteLinkContext = createContext<{
   terms: readonly ResearchTermEntry[];
   sourceNoteId: string;
   state: ResearchNotebookState;
+  citationNumbers?: ReadonlyMap<string, number>;
+  staticCitations?: boolean;
   openNote: (noteId: string, blockId?: string, source?: HTMLElement, atom?: ResearchNoteAtomAddress) => void;
   openProductModule?: (id: string) => void;
 } | null>(null);

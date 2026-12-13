@@ -150,7 +150,7 @@ export async function capturePublicationSurface(root: HTMLElement, signal: Abort
   for (const element of root.querySelectorAll<HTMLElement>(':scope > .research-note-blocks > [data-block-id]')) {
     const tree = visit(element)[0]; if (!tree) continue;
     const content = JSON.stringify(tree); parsePublicationDom(content);
-    blocks.push({ id: `${element.dataset.blockId}:native`, sourceId: element.dataset.blockId, kind: 'native', content });
+    blocks.push({ id: `${element.dataset.blockId}:${element.hasAttribute('data-publication-bibliography') ? 'bibliography' : 'native'}`, sourceId: element.dataset.blockId, kind: 'native', content });
     text.push(element.innerText);
   }
   if (!blocks.length) throw new Error('请至少选择一个内容块。');

@@ -383,7 +383,7 @@ export const readAiNoteSections: AiExecutableTool = {
     const end = offset + page.length;
     const shown = section.blocks.slice(offset, end).filter((_, index) => !page[index]?.readBlockRequired && page[index]?.type !== 'examples')
       .map(block => block.type === 'callout' ? { ...block, blocks: undefined } : block);
-    const readable = readableAiNote({ ...note, title: '', blocks: shown }, [], ctx.state.symbols);
+    const readable = readableAiNote({ ...note, title: '', blocks: shown }, [], ctx.state.symbols, ctx.state.literature);
     const result = budgetAiRead(ctx, { noteId: note.id, sectionId: section.id, title: section.title, ...draftStatus, blocks: page, symbolConventions: aiSymbolConventions(readable, ctx.state.symbols),
       nextOffset: end < section.blocks.length ? end : null });
     ctx.sourceIds.add(note.id);
@@ -413,7 +413,7 @@ export const nativeAiTools: AiExecutableTool[] = [
   } },
   { name: 'read_block', description: '读取授权笔记中一个内容块的完整可编辑字段、容器路径、子块 ID 和操作列表。修改、删除或移动前先读取。删除容器需要逐个读取子块。不读取附件原件和插件私有数据。', parameters: aiObject({ noteId: aiString, blockId: aiString }, ['noteId', 'blockId']), execute: (ctx, args) => {
     const note = nativeReadNote(ctx, args.noteId), block = findResearchBlock(note.blocks, id(args.blockId))?.block ?? fail('目标内容块已不存在。');
-    const readable = readableAiNote({ ...note, title: '', blocks: [block] }, ctx.state.notes.filter(item => ctx.noteIds.has(item.id)), ctx.state.symbols).slice(0, 12000);
+    const readable = readableAiNote({ ...note, title: '', blocks: [block] }, ctx.state.notes.filter(item => ctx.noteIds.has(item.id)), ctx.state.symbols, ctx.state.literature).slice(0, 12000);
     const result = budgetAiRead(ctx, { noteId: note.id, ...nativeBlockLocation(note, block), fields: blockFields(block),
       readable, symbolConventions: aiSymbolConventions(readable, ctx.state.symbols) });
     ctx.readBlockIds.add(blockKey(note.id, block.id)); ctx.sourceIds.add(note.id);

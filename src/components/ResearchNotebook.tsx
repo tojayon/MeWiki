@@ -26,6 +26,7 @@ import { isMeWikiManualNote } from "../domain/meWikiManual.ts";
 import { ensureMeWikiManual } from "../domain/meWikiWorkspace.ts";
 import ResearchManualSidebar from "./ResearchManualSidebar.tsx";
 import ResearchImageLibrary from "./ResearchImageLibrary.tsx";
+import ResearchLiterature from "./ResearchLiterature.tsx";
 import ResearchImageWorkspacePage from "./ResearchImageWorkspacePage.tsx";
 import ResearchFooterQuickSettings from './ResearchFooterQuickSettings.tsx';
 import { ResearchTagTreeToolbarContext } from "./ResearchTagTreeToolbarContext.ts";
@@ -89,6 +90,7 @@ import {
   restoreRemovedResearchBlock,
   researchContentType,
   serializeResearchMarkdown,
+  researchNoteCitationNumbers,
   updateResearchNote,
   type ResearchNotebookBlock,
   type ResearchContentType,
@@ -230,6 +232,7 @@ const sidebarModes = [
   { view: "symbols", label: "符号", Icon: Sigma },
   { view: "terms", label: "术语", Icon: Atom },
   { view: "images", label: "图片库", Icon: Images },
+  { view: "literature", label: "文献库", Icon: BookMarked },
   { view: "foundations", label: "基础理论", Icon: BookOpen },
   { view: "notes", label: "研究记录", Icon: NotebookPen },
   { view: "maps", label: "理论地图", Icon: Network },
@@ -598,6 +601,7 @@ export default function ResearchNotebook({
       updatedAt: "",
       blocks: [],
     };
+  const citationNumbers = researchNoteCitationNumbers(note, state.notes);
   useLayoutEffect(
     () => () => {
       externalInsertion.current?.abort();
@@ -1770,7 +1774,7 @@ export default function ResearchNotebook({
 
   const exportNote = () => {
     const url = URL.createObjectURL(
-      new Blob([serializeResearchMarkdown(note, state.symbols, state.notes, state.terms)], {
+      new Blob([serializeResearchMarkdown(note, state.symbols, state.notes, state.terms, state.literature)], {
         type: "text/markdown;charset=utf-8",
       }),
     );
@@ -2277,7 +2281,7 @@ export default function ResearchNotebook({
         aria-label={sidebarCollapsed ? t("展开笔记左侧面板") : t("收起笔记左侧面板")}
         title={sidebarCollapsed ? t("展开左侧面板") : t("收起左侧面板")}
         aria-expanded={!sidebarCollapsed}
-        aria-controls="research-notebook-sidebar research-dictionary-sidebar research-term-dictionary-sidebar research-image-library-sidebar research-theory-sidebar research-manual-sidebar"
+        aria-controls="research-notebook-sidebar research-dictionary-sidebar research-term-dictionary-sidebar research-image-library-sidebar research-literature-sidebar research-theory-sidebar research-manual-sidebar"
         onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
       >
         {sidebarCollapsed ? (
@@ -2691,7 +2695,7 @@ export default function ResearchNotebook({
                   <ResearchSidebarTabs className={`research-notebook-mode-tabs${sidebarCollapsed ? ' research-sidebar-ribbon' : ''}`}
                     label={t('科研笔记视图')} vertical={sidebarCollapsed} selected={sidebarView} expanded={leftPeek ? sidebarView : undefined}
                     tabs={visibleSidebarModes.map(({ view, label, Icon }) => ({ id: view, label: t(label), icon: <Icon size={18} aria-hidden="true" />,
-                      controls: view === 'symbols' ? 'research-dictionary-sidebar' : view === 'terms' ? 'research-term-dictionary-sidebar' : view === 'images' ? 'research-image-library-sidebar' : view === 'maps' ? 'research-theory-sidebar' : view === 'manual' ? 'research-manual-sidebar' : 'research-notebook-sidebar' }))}
+                      controls: view === 'symbols' ? 'research-dictionary-sidebar' : view === 'terms' ? 'research-term-dictionary-sidebar' : view === 'images' ? 'research-image-library-sidebar' : view === 'literature' ? 'research-literature-sidebar' : view === 'maps' ? 'research-theory-sidebar' : view === 'manual' ? 'research-manual-sidebar' : 'research-notebook-sidebar' }))}
                     onSelect={(view, trigger) => {
                       edgeTrigger.current = trigger;
                       if (sidebarCollapsed) setEdgePanel(leftPeek && sidebarView === view ? null : { side: 'left', scope: edgeScope });
@@ -2748,6 +2752,7 @@ export default function ResearchNotebook({
                 {sidebarView === "manual" && <ResearchManualSidebar state={manualSidebarState} query={manualQuery} onQuery={setManualQuery}
                   onClose={closeManual} onOpenNote={id => applyNavigationChange(patchTheoryMapView(openLibraryNote(manualSidebarState, id, false), { open: false }))} />}
                 {sidebarView === "images" && <ResearchImageLibrary onOpenImage={openImageWorkspacePage} />}
+                {sidebarView === "literature" && <ResearchLiterature key={`literature:${workspace.profile.id}`} />}
                 <ResearchDictionary
                   active={state.view === "dictionary"}
                   sidebarKind={sidebarView === "symbols" ? "symbol" : sidebarView === "terms" ? "term" : null}
@@ -2851,6 +2856,7 @@ export default function ResearchNotebook({
                             notes: state.notes,
                             symbols: state.symbols,
                             terms: state.terms ?? [],
+                            citationNumbers,
                             state,
                             sourceNoteId: note.id,
                             openNote: (id, blockId, source, atom) =>

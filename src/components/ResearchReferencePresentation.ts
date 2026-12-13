@@ -8,9 +8,12 @@ import { createNoteReferenceIcon } from './researchNoteReferenceIcons.ts';
 import { t } from "../i18n/locale.ts";
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
 import type { ContextType } from "react";
+import { literatureReferenceLabel, parseLiteratureReference } from "../domain/researchCitation.ts";
 
 export function referencePresentation(node: EditorNode, context: ContextType<typeof ResearchNoteLinkContext>) {
   const { href, kind, label } = node.attrs;
+  const citations = kind === "citation" ? parseLiteratureReference(href) : null;
+  if (citations) return { text: literatureReferenceLabel(citations, context?.citationNumbers ?? new Map(), t("页")), missing: false, title: t("引用的文献") };
   const id = dictionaryReferenceId(href);
   const term = kind === "term" ? context?.terms.find(item => item.id === id) : undefined;
   const symbol = kind === "symbol" ? context?.symbols.find(item => item.id === id) : undefined;
@@ -32,7 +35,7 @@ export function paintReference(element: HTMLElement, node: EditorNode, context: 
   element.dataset.mewikiReference = node.attrs.source;
   element.dataset.mewikiReferenceLabel = node.attrs.label;
   const dictionaryClass = !presentation.missing && ["term", "symbol"].includes(node.attrs.kind) ? ` research-dictionary-${node.attrs.kind}-reference` : "";
-  const linkClass = node.attrs.kind === 'note' ? ' research-note-link' : node.attrs.kind === 'file' ? ' research-file-link' : '';
+  const linkClass = node.attrs.kind === 'note' ? ' research-note-link' : node.attrs.kind === 'file' ? ' research-file-link' : node.attrs.kind === 'citation' ? ' research-literature-reference' : '';
   element.className = `research-reference-atom${dictionaryClass}${linkClass}${presentation.missing ? " is-missing" : ""}`;
   element.title = presentation.title;
   element.setAttribute("aria-label", dictionaryClass ? node.attrs.kind === "term"

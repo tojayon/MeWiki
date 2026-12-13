@@ -2,7 +2,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { MEDIA_CHUNK_BYTES, normalizeMediaUrl, researchLibraryMediaAssetIds, researchMediaAssetIds, validateMediaFile, type ResearchMediaAsset } from "../domain/researchMedia.ts";
 import { meWikiManualAsset, readMeWikiManualAsset } from "../domain/meWikiManualAssets.ts";
 import { expandNoteEmbedBlocks } from "../domain/researchNoteEmbed.ts";
-import type { ResearchNotebookState } from "../domain/researchNotebook.ts";
+import { researchNoteCitationAssetIds, type ResearchNotebookState } from "../domain/researchNotebook.ts";
 import type { ObjectStorageInput, ObjectStorageStatus } from "../domain/researchObjectStorage.ts";
 import type { ResearchWebMetadata } from "../domain/researchBookmark.ts";
 import { normalizeCitationDoi, type ResearchCitationMetadata } from "../domain/researchCitation.ts";
@@ -126,7 +126,10 @@ export class ResearchMediaClient {
   async export(directory: string, notebook: ResearchNotebookState, format: "library" | "markdown", noteId?: string) {
     const notes = format === "markdown" && noteId ? notebook.notes.filter(note => note.id === noteId) : notebook.notes;
     const ids = format === 'library' ? researchLibraryMediaAssetIds(notebook)
-      : researchMediaAssetIds(notes.flatMap(note => expandNoteEmbedBlocks(notebook.notes, note.blocks, note.id)));
+      : [...new Set([
+        ...researchMediaAssetIds(notes.flatMap(note => expandNoteEmbedBlocks(notebook.notes, note.blocks, note.id))),
+        ...notes.flatMap(note => researchNoteCitationAssetIds(note, notebook.notes, notebook.literature)),
+      ])];
     for (const id of ids) if (meWikiManualAsset(id)) await this.metadata(directory, id);
     const { id } = await this.json<{ id: string }>("/exports", { directory, notebook, format, noteId });
     return `/api/research-library/media/exports/${encodeURIComponent(id)}?${new URLSearchParams({ directory })}`;

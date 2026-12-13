@@ -5,6 +5,7 @@ import ResearchRichBlock from "./ResearchRichBlock.tsx";
 import { isResearchRichBlock } from "../domain/researchRichContent.ts";
 import { Eye, FileText, Pencil, Trash2, Unlink, X } from "lucide-react";
 import type { ResearchNote, ResearchNotebookBlock, ResearchNotebookState } from "../domain/researchNotebook.ts";
+import { researchNoteCitationNumbers } from "../domain/researchNotebook.ts";
 import { getNoteLibrary } from "../domain/researchNoteLibraries.ts";
 import { buildResearchOutline } from "../domain/researchOutline.ts";
 import { findResearchBlock } from "../domain/researchBlockTree.ts";
@@ -119,7 +120,7 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
       : <ResearchNoteEmbedContent block={block} ownerNoteId={note.id} state={state} onOpenNote={onOpenNote} />)}
     {editing && block.type !== 'evidence' && <button type="button" data-tone="danger" data-ui="icon-action" className="research-remove-block" aria-label={t("删除笔记内容块")} disabled={!canDeleteBlock(block)} title={canDeleteBlock(block) ? t("删除此内容块") : t("内容中有公式结果仍被引用，请先解除来源关联")} onClick={event => onDeleteBlock(block, event.currentTarget, paneElement.current)}><Trash2 size={13} /></button>}
   </section>;
-  return <ResearchNoteLinkContext.Provider value={{ notes: state.notes, symbols: state.symbols, terms: state.terms ?? [], state, sourceNoteId: note.id, openNote: onOpenNote }}>
+  return <ResearchNoteLinkContext.Provider value={{ notes: state.notes, symbols: state.symbols, terms: state.terms ?? [], state, citationNumbers: researchNoteCitationNumbers(note, state.notes), sourceNoteId: note.id, openNote: onOpenNote }}>
     <section ref={paneElement} tabIndex={-1} className={`research-reading-pane${editing ? " is-editing" : " is-readonly"}`} data-reading-pane-id={pane.id} data-reading-note-id={note.id} data-note-library={getNoteLibrary(note)} data-reading-active={active} aria-label={t`阅读笔记 ${note.title || t("未命名笔记")}`}
       onPointerDownCapture={onActivate}
       onClickCapture={event => onSelectBlockActions(event.currentTarget, event.target)}
