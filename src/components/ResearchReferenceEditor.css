@@ -48,8 +48,6 @@
 .research-reference-file-source a { color: var(--mewiki-ui-accent); }
 .research-reference-popover footer { display: flex; align-items: center; gap: 6px; position: sticky; bottom: 0; border-top: 1px solid var(--mewiki-ui-border); padding: 10px; background: var(--mewiki-ui-surface); }
 .research-reference-popover footer > span { flex: 1; }
-.research-reference-popover footer > button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 30px; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; padding: 4px 9px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); font: inherit; cursor: pointer; }
-.research-reference-popover footer > .is-primary { border-color: var(--mewiki-ui-focus); background: var(--mewiki-ui-accent); color: var(--mewiki-ui-on-accent); }
 .research-reference-popover footer > .research-reference-remove { border-color: transparent; color: var(--mewiki-ui-danger); padding-inline: 4px; }
 .research-reference-popover button:disabled { opacity: .45; cursor: not-allowed; }
 .research-reference-editor.research-table-cell-editor { position: absolute; overflow: auto; }

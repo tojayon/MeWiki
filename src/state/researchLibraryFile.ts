@@ -241,7 +241,7 @@ const schema = {
                 },
                 {
                   if: { properties: { type: { const: "citation" } }, required: ["type"] },
-                  then: { properties: { authors: string, year: string, venue: string, doi: string, url: string, notes: string, pdfName: string, pdfPage: { type: "integer", minimum: 1 } } },
+                  then: { properties: { authors: string, year: string, venue: string, volume: string, issue: string, pages: string, articleNumber: string, doi: string, url: string, notes: string, pdfName: string, pdfPage: { type: "integer", minimum: 1 } } },
                 },
                 {
                   if: { properties: { type: { const: "dataset" } }, required: ["type"] },

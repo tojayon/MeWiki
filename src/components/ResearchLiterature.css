@@ -1,7 +1,7 @@
 .research-literature-sidebar { padding: 8px; min-width: 0; overflow: auto; }
 .research-literature-bar, .research-literature-popover > header { display: flex; align-items: center; gap: 6px; }
 .research-literature-bar > input, .research-literature-popover header input { flex: 1; min-width: 0; }
-.research-literature-list, .research-literature-results { list-style: none; margin: 8px 0; padding: 0; }
+.research-literature-list, .research-literature-popover > .research-literature-results { list-style: none; margin: 0; padding: 0; min-height: 0; overflow: auto; }
 .research-literature-list button, .research-literature-results li { display: flex; width: 100%; box-sizing: border-box; align-items: flex-start; gap: 8px; padding: 7px 5px; border-bottom: 1px solid var(--mewiki-ui-border); }
 .research-literature-list button { border: 0; border-bottom: 1px solid var(--mewiki-ui-border); background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .research-literature-list button:hover { background: var(--mewiki-ui-selected); }
@@ -9,14 +9,33 @@
 .research-literature-list svg { flex: none; }
 .research-literature-list strong, .research-literature-results strong { display: block; overflow-wrap: anywhere; }
 .research-literature-list small, .research-literature-results small { display: block; color: var(--mewiki-ui-secondary); overflow-wrap: anywhere; }
-.research-literature-popover { inset: auto; position: fixed; margin: 0; box-sizing: border-box; width: min(380px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: 10px; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); box-shadow: 0 5px 20px var(--mewiki-ui-shadow); }
-.research-literature-popover header { justify-content: space-between; }
-.research-literature-results label { display: flex; align-items: flex-start; gap: 6px; }
-.research-literature-results input[type="number"] { width: 68px; }
+.research-literature-popover { inset: auto; position: fixed; margin: 0; box-sizing: border-box; width: min(440px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: hidden; padding: 0; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); box-shadow: 0 5px 20px var(--mewiki-ui-shadow); font-size: calc(var(--mewiki-interface-unit, 1px) * 13); line-height: 1.45; }
+.research-literature-popover:popover-open { display: flex; flex-direction: column; }
+.research-literature-details:focus { outline: none; }
+.research-literature-popover > :is(header, footer) { flex: none; }
+.research-literature-picker > header { padding: 10px 12px; border-bottom: 1px solid var(--mewiki-ui-border); }
+.research-literature-search { display: flex; flex: 1; min-width: 0; align-items: center; gap: 7px; padding-inline: 8px; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; color: var(--mewiki-ui-secondary); }
+.research-literature-search svg { flex: none; }
+.research-literature-search input { flex: 1; width: 100%; min-width: 0; min-height: 30px; border: 0; padding: 0; background: transparent; color: var(--mewiki-ui-ink); font: inherit; }
+.research-literature-popover > .research-literature-results { padding: 0 12px; }
+.research-literature-popover .research-literature-results > li { padding: 9px 0; margin: 0; }
+.research-literature-results > li:last-child { border-bottom: 0; }
+.research-literature-results label { display: flex; align-items: flex-start; gap: 8px; }
+.research-literature-results input[type="checkbox"] { flex: none; margin: .22em 0 0; accent-color: var(--mewiki-ui-accent); }
+.research-literature-results input[type="number"] { box-sizing: border-box; width: 64px; min-height: 28px; padding: 3px 6px; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); font: inherit; }
+.research-literature-results small:empty { display: none; }
+.research-literature-links a { color: var(--mewiki-ui-accent); }
+.research-literature-empty { margin: 0; padding: 9px 12px; color: var(--mewiki-ui-muted); }
 .research-literature-links, .research-literature-popover footer, .research-literature-dialog footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.research-literature-popover footer, .research-literature-dialog footer { justify-content: flex-end; margin-top: 10px; }
+.research-literature-dialog footer { justify-content: flex-end; margin-top: 10px; }
+.research-literature-picker > footer { justify-content: flex-end; padding: 10px 12px; border-top: 1px solid var(--mewiki-ui-border); background: var(--mewiki-ui-sidebar); }
+.research-literature-apply { min-height: 30px; padding: 4px 10px; border: 1px solid transparent; border-radius: 4px; background: var(--mewiki-ui-accent); color: var(--mewiki-ui-on-accent); font: inherit; font-weight: 600; cursor: pointer; }
+.research-literature-apply:hover:not(:disabled) { filter: brightness(.92); }
+.research-literature-apply:disabled { background: var(--mewiki-ui-surface-muted); color: var(--mewiki-ui-muted); cursor: not-allowed; }
 .research-literature-reference { padding: 0; border: 0; background: transparent; color: var(--mewiki-ui-accent); font: inherit; cursor: pointer; }
 .research-literature-reference:hover { text-decoration: underline; }
+.research-bibliography { margin-top: 1.5em; }
+.research-bibliography > ol { padding: 0; list-style: none; }
+.research-bibliography > ol > li { display: grid; grid-template-columns: 3em minmax(0, 1fr); gap: .25em; margin: .35em 0; overflow-wrap: anywhere; }
+.research-bibliography > ol > li > span { font-variant-numeric: tabular-nums; }
 .research-literature-collect-status { font-size: smaller; max-width: 12em; overflow-wrap: anywhere; }
-:root .research-insert-citation[data-ui="icon-action"][aria-label] { position: absolute; z-index: 1; --action-size: 22px; right: 26px; top: -22px; }
-:root .research-note-block > .research-insert-citation[data-ui="icon-action"][aria-label] { top: 6px; right: 26px; }

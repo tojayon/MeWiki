@@ -1,7 +1,10 @@
 import { normalizeMediaBlock, normalizeMediaUrl, type ResearchMediaSource } from "./researchMedia.ts";
-import { parseMarkdownReferences, literalNodes, type MarkdownNode } from "./researchMarkdownReferences.ts";
+import { escapeResearchMarkdownLabel, parseMarkdownReferences, literalNodes, type MarkdownNode } from "./researchMarkdownReferences.ts";
 
-export interface ResearchCitationBlock {
+export const citationPublicationFields = ["volume", "issue", "pages", "articleNumber"] as const;
+type CitationPublicationDetails = Partial<Record<typeof citationPublicationFields[number], string>>;
+
+export interface ResearchCitationBlock extends CitationPublicationDetails {
   id: string;
   type: "citation";
   title?: string;
@@ -16,7 +19,7 @@ export interface ResearchCitationBlock {
   pdfPage?: number;
 }
 
-export interface ResearchCitationMetadata {
+export interface ResearchCitationMetadata extends CitationPublicationDetails {
   doi: string;
   title: string;
   authors?: string;
@@ -131,9 +134,37 @@ export function literatureBibliographyMarkdown(numbers: ReadonlyMap<string, numb
   const byId = new Map(entries.map(entry => [entry.id, entry]));
   const bibliography = [...numbers].map(([id, number]) => {
     const entry = byId.get(id);
-    return number + ". " + (entry ? serializeCitationMarkdown({ ...entry, type: "citation", ...(includePdf ? {} : { pdf: undefined }) }).replace(/\n\n/g, " · ") : "文献未收录");
+    return "\\[" + number + "\\] " + (entry ? ieeeLiteratureEntryMarkdown(entry, includePdf) : "文献未收录");
   });
-  return "## " + heading + "\n\n" + bibliography.join("\n");
+  return "## " + heading + "\n\n" + bibliography.join("\n\n");
+}
+
+export function ieeeLiteratureEntryMarkdown(entry: ResearchLiteratureEntry, includePdf = true): string {
+  const authors = (entry.authors ?? "").split(/[;；]/).map(name => name.trim()).filter(Boolean);
+  const author = authors.length > 6 ? authors[0] + " et al." : authors.length > 1
+    ? authors.slice(0, -1).join(", ") + (authors.length > 2 ? ", and " : " and ") + authors.at(-1) : authors[0];
+  const venue = entry.venue?.trim();
+  const pages = entry.pages?.trim().replace(/\s*[-–—]\s*/g, "–");
+  const articleNumber = entry.articleNumber?.trim();
+  const title = entry.title?.trim().replace(/[,。]$/, "");
+  const fields = [
+    author && escapeResearchMarkdownLabel(author),
+    title && "“" + escapeResearchMarkdownLabel(title) + "”",
+    venue && "*" + escapeResearchMarkdownLabel(venue) + "*",
+    entry.volume?.trim() && "vol. " + escapeResearchMarkdownLabel(entry.volume.trim()),
+    entry.issue?.trim() && "no. " + escapeResearchMarkdownLabel(entry.issue.trim()),
+    !articleNumber && pages && (pages.includes("–") ? "pp. " : "p. ") + escapeResearchMarkdownLabel(pages),
+    entry.year?.trim() && escapeResearchMarkdownLabel(entry.year.trim()),
+    articleNumber && "Art. no. " + escapeResearchMarkdownLabel(articleNumber),
+    entry.doi && "doi: [" + escapeResearchMarkdownLabel(entry.doi) + "](" + escapeUrl(citationDoiUrl(entry.doi)) + ")",
+  ].filter(Boolean);
+  const citation = (fields.join(", ").replace(/”, /, ",” ") || "文献待填写").replace(/\.$/, "") + ".";
+  const pdf = includePdf && entry.pdf;
+  const links = [
+    !entry.doi && entry.url && "[Online]. Available: [" + escapeResearchMarkdownLabel(entry.url) + "](" + escapeUrl(entry.url) + ")",
+    pdf && "[PDF](" + escapeUrl(pdf.type === "asset" ? "webbench-asset:" + pdf.assetId + "#page=1" : pdf.url) + ")",
+  ].filter(Boolean);
+  return [citation, ...links].join(" ");
 }
 
 export function normalizeCitationDoi(value: string): string {
@@ -152,7 +183,7 @@ export function normalizeCitationBlock(value: unknown): ResearchCitationBlock {
   const block = value as Record<string, unknown>;
   if (typeof block.id !== "string" || !block.id || block.type !== "citation") throw new Error("文献内容类型无效。");
   const result: ResearchCitationBlock = { id: block.id, type: "citation" };
-  for (const field of ["title", "authors", "year", "venue", "notes", "pdfName"] as const) {
+  for (const field of ["title", "authors", "year", "venue", ...citationPublicationFields, "notes", "pdfName"] as const) {
     if (block[field] === undefined) continue;
     if (typeof block[field] !== "string" || block[field].length > (field === "notes" ? 160_000 : 16_000)) throw new Error("文献字段内容无效或过长。");
     result[field] = block[field];
@@ -185,7 +216,7 @@ export function formatCitation(block: ResearchCitationBlock): string {
 }
 
 export function citationText(block: ResearchCitationBlock): string {
-  return [block.title, block.authors, block.year, block.venue, block.doi, block.url, block.notes, block.pdfName, block.pdf?.type === "asset" ? `webbench-asset:${block.pdf.assetId}` : block.pdf?.url].filter(Boolean).join("\n");
+  return [block.title, block.authors, block.year, block.venue, ...citationPublicationFields.map(field => block[field]), block.doi, block.url, block.notes, block.pdfName, block.pdf?.type === "asset" ? `webbench-asset:${block.pdf.assetId}` : block.pdf?.url].filter(Boolean).join("\n");
 }
 
 const escapeLabel = (value: string) => value.replace(/[\\[\]]/g, "\\$&").replace(/\r?\n/g, " ");

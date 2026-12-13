@@ -146,6 +146,10 @@ powershell.exe -NoProfile -NonInteractive -File scripts/build-local.ps1
 
 脚本复用 `npm run desktop:build`，成功后在日志中输出安装包的完整路径。默认生成 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/MeWiki_<版本>_x64-setup.exe`，可通过 `CARGO_TARGET_DIR` 指定产物目录，相对路径从仓库根目录解析。运行安装包后按当前用户安装。
 
+Vite 的 500 kB 分块提示属于构建警告。Windows 暂时占用打包目录时，准备脚本会重试文件操作。暂存目录仍无法移动时，脚本会复制已准备好的运行包，再继续生成安装程序。
+
+MeGit 构建入口会在编译前检查前端和服务源码。若发现无效的 NUL 字节，会列出文件路径并停止，请先从可用版本恢复对应源码。
+
 `scripts/prepare-desktop.mjs` 构建前端和独立启动入口，从锁文件准备运行依赖，并核验随包 Node.js 的完整性。`server/localServicePlugins.ts` 是源码版与桌面服务的共同 API 入口。桌面窗口待服务确认监听后才打开，弹出的同源觅维窗口共享 WebView2 环境和独立会话。没有向网页开放 Tauri 命令，外部网页交给系统浏览器。图文导出仍由本机 Edge 执行。
 
 Windows 应用窗口、任务栏、快捷方式及安装器使用 `src-tauri/mewiki.ico`。它由 `npm run brand:generate` 从圆角矩形图标生成，覆盖常用 Windows 缩放尺寸。托盘入口接入时也使用同一图标资源。

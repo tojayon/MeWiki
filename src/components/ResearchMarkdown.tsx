@@ -155,7 +155,7 @@ function NoteAnchor({ href, children, raw, ...props }: ComponentProps<"a"> & { r
   useLocale();
   const context = useContext(ResearchNoteLinkContext);
   const citations = parseLiteratureReference(href);
-  if (citations) return <ResearchLiteratureReference items={citations} staticView={context?.staticCitations} />;
+  if (citations) return <ResearchLiteratureReference href={href} items={citations} staticView={context?.staticCitations} />;
   const moduleId = href && aiProductModuleId(href);
   if (moduleId) return <a {...props} href={href} onClick={event => { event.preventDefault(); event.stopPropagation(); context?.openProductModule?.(moduleId); }} aria-disabled={!context?.openProductModule || undefined}>{children}</a>;
   const dictionary = resolveDictionaryReference(href, context?.symbols ?? [], context?.terms ?? []);

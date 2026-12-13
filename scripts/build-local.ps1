@@ -4,6 +4,14 @@ try {
     $repositoryRoot = Split-Path -Parent $PSScriptRoot
     Set-Location -LiteralPath $repositoryRoot
 
+    $sourceFiles = @(Get-ChildItem -LiteralPath @('src', 'server') -Recurse -File |
+        Where-Object { $_.Extension -in '.ts', '.tsx', '.js', '.jsx', '.mjs', '.css' } |
+        Where-Object { [Array]::IndexOf([IO.File]::ReadAllBytes($_.FullName), [byte]0) -ge 0 })
+    if ($sourceFiles.Count -gt 0) {
+        $paths = $sourceFiles | ForEach-Object { $_.FullName.Substring($repositoryRoot.Length + 1) }
+        throw ("Source files contain invalid NUL bytes. Restore valid source before building: " + ($paths -join ', '))
+    }
+
     $manifest = Get-Content -LiteralPath 'package.json' -Raw -Encoding UTF8 | ConvertFrom-Json
     $targetDirectory = $env:CARGO_TARGET_DIR
     if (-not $targetDirectory) {

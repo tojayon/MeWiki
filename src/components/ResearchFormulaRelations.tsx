@@ -4,7 +4,8 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import ResearchSelectionField from './ResearchSelectionField.tsx';
 import { researchSymbolChoice } from './researchChoices.ts';
 import { researchFormulaChoices } from './researchFormulaChoices.ts';
-import { ArrowUpRight, BookOpen, ChevronRight, FileText, Plus, SquareFunction, Trash2 } from "lucide-react";
+import { ArrowUpRight, BookOpen, ChevronRight, FileText, Pencil, Plus, SquareFunction, Trash2 } from "lucide-react";
+import "./ResearchReferenceActions.css";
 import { Formula } from "./Formula.tsx";
 import ResearchMathText from "./ResearchMathText.tsx";
 import { VariableRecipePreview, VariableRecipeSettings } from "./ResearchVariableRecipe.tsx";
@@ -127,17 +128,19 @@ export function FormulaSymbolPopover({ state, owner, part, target, instanceTex, 
   const linkedTerm = termForSymbol(state.terms, part.entryId);
   const definitions = owner ? [] : listFormulaOutputs(state, part.entryId);
   return <InlineSymbolDetailsContext.Provider value={false}><div ref={ref} className="research-formula-inline-editor research-formula-symbol-popover" popover="manual" role="dialog" tabIndex={-1} aria-label={t("符号含义与推导来源")}>
-    <header className="research-formula-symbol-heading">
+    <header className="research-reference-action-heading">
       <strong className="research-formula-settings-heading">{entry?.name ?? t("未知符号")}</strong>
-      {entry && <button data-ui="icon-action" className="research-formula-dictionary-button" aria-label={t("打开词典词条")} title={t("打开词典词条")}
-        onClick={() => { onCancel(); window.dispatchEvent(new CustomEvent("research-dictionary-open", { detail: entry.id })); }}><BookOpen size={14} /></button>}
+      {(entry || onEdit || onEditFormula) && <div className="research-reference-actions">
+        {entry && <button type="button" className="research-reference-action" aria-label={t("打开词典词条")} title={t("打开词典词条")}
+          onClick={() => { onCancel(); window.dispatchEvent(new CustomEvent("research-dictionary-open", { detail: entry.id })); }}><BookOpen size={14} aria-hidden="true" />{t("词条")}</button>}
+        {onEdit && <button type="button" className="research-reference-action" aria-label={t("编辑此处引用")} title={t("编辑此处引用")} onClick={onEdit}><Pencil size={14} aria-hidden="true" />{t("编辑")}</button>}
+        {onEditFormula && <button type="button" className="research-reference-action" aria-label={t("编辑行内公式")} title={t("编辑行内公式")} onClick={onEditFormula}><SquareFunction size={14} aria-hidden="true" />{t("公式")}</button>}
+      </div>}
     </header>
     {entry && <><div className="research-formula-symbol-instance"><Formula tex={instanceTex ?? resolveSymbolEntry(entry, part.bindings).tex} block /></div>
       {linkedTerm && <ResearchLinkedTermButton term={linkedTerm} onOpen={() => onCancel()} />}
       <p className="research-formula-symbol-meaning"><ResearchMathText text={linkedTerm?.meaning ?? entry.meaning} /></p>
       {(entry.unit || entry.scope) && <p className="research-formula-relation-hint">{[entry.unit, entry.scope].filter(Boolean).join(" · ")}</p>}</>}
-    {onEdit && <button type="button" className="research-reference-source-action" onClick={onEdit}>{t("编辑此处引用")}</button>}
-    {onEditFormula && <button type="button" className="research-reference-source-action" onClick={onEditFormula}>{t("编辑行内公式")}</button>}
     {onOpenRecipe && owner && <VariableRecipePreview state={state} owner={owner} part={part} onOpen={onOpenRecipe} />}
     {owner ? <FormulaSourcePreview state={state} owner={owner} part={part} onOpenFormula={onOpenFormula} showHeading />
       : <><div className="research-formula-relation-heading">{t("定义与计算公式")}</div>{definitions.length ? <div className="research-inline-symbol-definitions">{definitions.map(definition => <button type="button" key={formulaSourceKey(definition.reference)} onClick={() => onOpenFormula(definition.reference)}>

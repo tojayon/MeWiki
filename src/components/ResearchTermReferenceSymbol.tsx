@@ -4,21 +4,30 @@ import { formatTermReference, resolveTermReferenceSymbol, type ResearchTermEntry
 import { Formula } from "./Formula.tsx";
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
 import "./ResearchTermReferenceSymbol.css";
+import "./ResearchReferenceActions.css";
 
-export function ResearchTermReferenceSymbolOption({ term, selection, symbolId, onChange }: {
+export function ResearchTermReferenceSymbolToggle({ term, symbolId, onChange }: {
   term: ResearchTermEntry;
-  selection: TermReferenceSelection;
   symbolId?: string;
   onChange: (symbolId: string | undefined) => void;
 }) {
   const symbols = useContext(ResearchNoteLinkContext)?.symbols ?? [];
   const linked = resolveTermReferenceSymbol({ form: "name", symbolId: term.symbolId }, symbols);
+  if (!linked && !symbolId) return null;
+  return <label className="research-reference-action" title={t("附带关联符号")}>
+    <input type="checkbox" aria-label={t("附带关联符号")} checked={!!symbolId} onChange={event => onChange(event.target.checked ? linked?.entry.id : undefined)} />
+    {t("附带符号")}
+  </label>;
+}
+
+export function ResearchTermReferenceSymbolPreview({ term, selection, symbolId }: {
+  term: ResearchTermEntry;
+  selection: TermReferenceSelection;
+  symbolId?: string;
+}) {
+  const symbols = useContext(ResearchNoteLinkContext)?.symbols ?? [];
   const attached = resolveTermReferenceSymbol({ form: "name", symbolId }, symbols);
   return <>
-    {(linked || symbolId) && <label className="research-term-symbol-option">
-      <input type="checkbox" checked={!!symbolId} onChange={event => onChange(event.target.checked ? linked?.entry.id : undefined)} />
-      {t("附带关联符号")}
-    </label>}
     <p className="research-reference-preview" aria-label={t("本次引用预览")}>
       {formatTermReference(term, selection)}{attached && <> <Formula tex={attached.tex} /></>}
     </p>

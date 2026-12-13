@@ -1,5 +1,5 @@
 import { useContext, useMemo, useRef, useState } from "react";
-import { BookOpen, ExternalLink, Trash2, X } from "lucide-react";
+import { BookOpen, Check, ExternalLink, Trash2, X } from "lucide-react";
 import { t, translate, localizeError } from "../i18n/locale.ts";
 import { useLocale } from "../i18n/react.ts";
 import { dictionaryReferenceBindings, dictionaryReferenceId, termForSymbol, termReferenceMarkdown, termReferenceSelection } from "../domain/researchTerms.ts";
@@ -18,7 +18,7 @@ import { ResearchMediaInlineLink } from "./ResearchMediaInline.tsx";
 import ResearchMathText from "./ResearchMathText.tsx";
 import { termReferenceFormOptions, termReferenceOptionValue } from "./researchTermReferenceForms.ts";
 import { InlineSymbolDetailsContext, type InlineSymbolEdit } from "./ResearchInlineSymbolContext.ts";
-import { ResearchTermReferenceSymbolOption } from "./ResearchTermReferenceSymbol.tsx";
+import { ResearchTermReferenceSymbolPreview, ResearchTermReferenceSymbolToggle } from "./ResearchTermReferenceSymbol.tsx";
 
 function FileSource({ href }: { href: string }) {
   const match = referenceAssetPattern.exec(href);
@@ -109,7 +109,8 @@ export default function ResearchReferencePopover({ reference, target, onApply, o
         <label className="research-reference-field"><span>{t("术语引用形式")}</span><select aria-label={t("术语引用形式")} value={termReferenceOptionValue(selectedForm)} onChange={event => {
           setForm(event.target.value);
         }}>{formats.map(item => <option key={item.value} value={item.value} disabled={item.disabled}>{item.label}</option>)}</select></label>
-        <ResearchTermReferenceSymbolOption term={term} selection={selectedForm} symbolId={termSymbolId} onChange={setTermSymbolId} />
+        <div className="research-reference-actions"><ResearchTermReferenceSymbolToggle term={term} symbolId={termSymbolId} onChange={setTermSymbolId} /></div>
+        <ResearchTermReferenceSymbolPreview term={term} selection={selectedForm} symbolId={termSymbolId} />
         <p className="research-reference-description">{t("不同位置可引用同一术语并分别选择显示形式；缺少的名称请在词典中填写。")}</p>
       </>}
       {kind === "symbol" && symbol && <><p className="research-reference-description"><ResearchMathText text={termForSymbol(context?.terms, symbol.id)?.meaning ?? symbol.meaning} /></p>
@@ -130,6 +131,11 @@ export default function ResearchReferencePopover({ reference, target, onApply, o
       {(kind === "term" && term || kind === "symbol" && symbol) && <button type="button" className="research-reference-source-action" onClick={() => { onCancel(); window.dispatchEvent(new CustomEvent("research-dictionary-open", { detail: { kind, id: selected } })); }}><BookOpen size={14} />{t("打开词典词条")}</button>}
       {kind === "note" && note && <button type="button" className="research-reference-source-action" disabled={!canApply} onClick={() => { onCancel(); context?.openNote(note.id, atom?.blockId, target, atom); }}><ExternalLink size={14} />{t("打开引用来源")}</button>}
     </div>
-    <footer>{onDelete && <button type="button" className="research-reference-remove" onClick={onDelete}><Trash2 size={14} />{t("删除此引用")}</button>}<span /><button type="button" onClick={() => onCancel(true)}>{t("取消")}</button><button type="button" className="is-primary" disabled={!canApply} onClick={apply}>{t("应用引用修改")}</button></footer>
+    <footer className="research-reference-actions">
+      {onDelete && <button type="button" className="research-reference-action research-reference-remove" onClick={onDelete}><Trash2 size={14} />{t("删除此引用")}</button>}
+      <span />
+      <button type="button" className="research-reference-action" onClick={() => onCancel(true)}>{t("取消")}</button>
+      <button type="button" className="research-reference-action is-primary" disabled={!canApply} onClick={apply}><Check size={14} aria-hidden="true" />{t("应用引用修改")}</button>
+    </footer>
   </div>;
 }

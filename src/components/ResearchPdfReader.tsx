@@ -13,10 +13,10 @@ const MAX_MATCHES = 500;
 const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : "文档无法读取";
 interface SearchHit { page: number; count: number }
 
-export default function ResearchPdfReader({ src, name, referenceUrl, size, page: savedPage = 1, onPageChange, illustratorFilename, presentation = "document", fitHeight, onError }: {
+export default function ResearchPdfReader({ src, name, referenceUrl, size, page: savedPage = 1, onPageChange, illustratorFilename, presentation = "document", fitHeight, onError, onClose }: {
   src: string; name: string; referenceUrl: string; size?: number; page?: number; onPageChange?: (page: number) => void;
   illustratorFilename?: string;
-  presentation?: "document" | "inline-image"; fitHeight?: number; onError?: () => void;
+  presentation?: "document" | "inline-image"; fitHeight?: number; onError?: () => void; onClose?: () => void;
 }) {
   const locale = useLocale();
   const pixelRatio = useContext(ResearchContentLibraryContext)?.pixelRatio ?? 1;
@@ -222,6 +222,7 @@ export default function ResearchPdfReader({ src, name, referenceUrl, size, page:
         : <><button type="button" data-ui="icon-action" aria-label={t("复制当前页引用")} title={t("复制带页码的 Markdown 引用")} disabled={!document} onClick={() => void copy()}>{copyStatus.startsWith("已") ? <Check size={15} /> : <Copy size={15} />}</button>
           <a href={src.split("#")[0] + `#page=${page}`} target="_blank" rel="noopener noreferrer" title={t("在新窗口打开 PDF")} aria-label={t("在新窗口打开 PDF")}><ExternalLink size={15} /></a></>}
       <label className="research-pdf-search"><input type="search" data-ui="search-input" aria-label={t("搜索 PDF")} placeholder={t("搜索文档…")} value={query} disabled={!document} onChange={event => { searchOperation.current++; setSearching(false); setQuery(event.target.value); setHits([]); setSearchStatus(""); setSearched(""); }} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); void search(); } }} /><button type="button" data-ui="icon-action" aria-label={t("开始搜索 PDF")} title={t("搜索全文")} disabled={!document || !query.trim() || searching} onClick={() => void search()}><Search size={14} /></button></label>
+      {onClose && <button type="button" data-ui="icon-action" aria-label={t("关闭 PDF")} title={t("关闭 PDF")} onClick={onClose}><X size={16} /></button>}
     </div>
     {downloadError && <p className="research-pdf-message" role="alert">{t("PDF 下载失败，请重试。")}</p>}
     {passwordRequest && <form className="research-pdf-password" onSubmit={event => { event.preventDefault(); passwordRequest.update(password); setPassword(""); setPasswordRequest(undefined); }}><label>{passwordRequest.incorrect ? t("密码不正确，请重试") : t("此 PDF 已加密")}<input type="password" aria-label={t("PDF 密码")} value={password} onChange={event => setPassword(event.target.value)} autoComplete="off" /></label><button type="submit">{t("解锁")}</button></form>}

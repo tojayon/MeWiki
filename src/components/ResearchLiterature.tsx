@@ -1,6 +1,6 @@
-import { useContext, useRef, useState, type RefObject } from "react";
+import { useContext, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { BookmarkPlus, Pencil, Plus, X } from "lucide-react";
+import { BookmarkPlus, Pencil, Plus, Search, X } from "lucide-react";
 import { t } from "../i18n/locale.ts";
 import { useLocale } from "../i18n/react.ts";
 import { citationDoiUrl, literatureDoiKey, literatureReferenceLabel, normalizeLiteratureEntry, searchLiterature, type ResearchCitationItem, type ResearchLiteratureEntry, type ResearchCitationBlock as CitationBlock } from "../domain/researchCitation.ts";
@@ -8,10 +8,33 @@ import { useLibraryWorkspace } from "../state/LibraryWorkspaceContext.ts";
 import { useResearchContentLibrary } from "../state/ResearchContentLibraryContext.ts";
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
 import ResearchCitationBlock from "./ResearchCitationBlock.tsx";
+import ResearchMarkdown from "./ResearchMarkdown.tsx";
+import { ieeeLiteratureEntryMarkdown } from "../domain/researchCitation.ts";
 import DeviceInspectorModal from "./DeviceInspectorModal.tsx";
 import { ResearchMediaInlineLink } from "./ResearchMediaInline.tsx";
+import { ResearchPdfWindowContext } from "./ResearchPdfWindowContext.ts";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
 import "./ResearchLiterature.css";
+
+export function ResearchBibliography({ numbers, entries }: {
+  numbers: ReadonlyMap<string, number>;
+  entries: readonly ResearchLiteratureEntry[];
+}) {
+  useLocale();
+  if (!numbers.size) return null;
+  const byId = new Map(entries.map(entry => [entry.id, entry]));
+  const heading = t("参考文献");
+  return <section className="research-bibliography research-markdown" aria-label={heading}>
+    <h2>{heading}</h2>
+    <ol>{[...numbers].map(([id, number]) => {
+      const entry = byId.get(id);
+      return <li key={id}>
+        <span aria-hidden="true">[{number}]</span>
+        <div>{entry ? <ResearchMarkdown text={ieeeLiteratureEntryMarkdown(entry)} inline /> : t("文献未收录")}</div>
+      </li>;
+    })}</ol>
+  </section>;
+}
 
 function useSaveLiterature() {
   const { session } = useLibraryWorkspace();
@@ -105,8 +128,8 @@ export function ResearchLiteraturePicker({ entries, initial = [], popup, getAnch
   });
   const invalid = [...selected.values()].some(page => page && (!/^[1-9]\d*$/.test(page) || !Number.isSafeInteger(Number(page))));
   useFormulaPopover({ ref: popup, getAnchor, onCancel });
-  return <div ref={popup} popover="manual" role="dialog" aria-label={t("文献引用")} className="research-literature-popover research-selection-popup">
-    <header><input type="search" autoFocus aria-label={t("搜索文献")} placeholder={t("搜索文献")} value={query} onChange={event => setQuery(event.target.value)} />
+  return <div ref={popup} popover="manual" role="dialog" aria-label={t("文献引用")} className="research-literature-popover research-literature-picker research-selection-popup">
+    <header><label className="research-literature-search"><Search size={15} aria-hidden="true" /><input type="search" data-ui="search-input" autoFocus aria-label={t("搜索文献")} placeholder={t("搜索文献")} value={query} onChange={event => setQuery(event.target.value)} /></label>
       <button type="button" data-ui="icon-action" aria-label={t("关闭")} title={t("关闭")} onClick={() => onCancel(true)}><X size={15} /></button></header>
     <ul className="research-literature-results">
       {results.map(entry => <li key={entry.id}><label>
@@ -120,8 +143,8 @@ export function ResearchLiteraturePicker({ entries, initial = [], popup, getAnch
         {t("文献未收录")}
       </label></li>)}
     </ul>
-    {!results.length && <p role="status">{entries.length ? t("未找到文献") : t("文献库为空")}</p>}
-    <footer><button type="button" disabled={invalid || !selected.size && !initial.length} onClick={() =>
+    {!results.length && <p className="research-literature-empty" role="status">{entries.length ? t("未找到文献") : t("文献库为空")}</p>}
+    <footer><button type="button" className="research-literature-apply" disabled={invalid || !selected.size && !initial.length} onClick={() =>
       onApply([...selected].map(([id, page]) => ({ id, ...(page ? { page: Number(page) } : {}) })))}>
       {initial.length ? t("更新文献引用") : t("插入文献引用")} {selected.size || ""}
     </button></footer>
@@ -130,11 +153,13 @@ export function ResearchLiteraturePicker({ entries, initial = [], popup, getAnch
 
 function LiteratureDetails({ items, target, onClose }: { items: ResearchCitationItem[]; target: HTMLElement; onClose: (restore?: boolean) => void }) {
   const context = useContext(ResearchNoteLinkContext);
+  const openPdf = useContext(ResearchPdfWindowContext);
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLElement>(target);
   useFormulaPopover({ ref, triggerRef, getAnchor: () => target.getBoundingClientRect(), onCancel: onClose });
-  return <div ref={ref} popover="manual" role="dialog" aria-label={t("引用的文献")} className="research-literature-popover research-selection-popup">
-    <header><strong>{t("引用的文献")}</strong><button autoFocus type="button" data-ui="icon-action" aria-label={t("关闭")} title={t("关闭")} onClick={() => onClose(true)}><X size={15} /></button></header>
+  useLayoutEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
+  return <div ref={ref} tabIndex={-1} popover="manual" role="dialog" aria-label={t("引用的文献")} className="research-literature-popover research-literature-details research-selection-popup"
+    onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(true); } }}>
     <ul className="research-literature-results">
       {items.map(({ id, page }) => {
         const entry = context?.state.literature?.find(item => item.id === id);
@@ -145,8 +170,13 @@ function LiteratureDetails({ items, target, onClose }: { items: ResearchCitation
           <small>{[entry?.authors, entry?.year, entry?.venue, page ? t("页码") + " " + page : undefined].filter(Boolean).join(" · ")}</small>
           <div className="research-literature-links">
             {link && <a href={link} target="_blank" rel="noopener noreferrer">{entry?.doi ? "DOI" : t("来源网页")}</a>}
-            {pdf?.type === "asset" && <ResearchMediaInlineLink href={"webbench-asset:" + pdf.assetId + "#page=" + (page ?? 1)}>{t("PDF 原文")}</ResearchMediaInlineLink>}
-            {pdf?.type === "url" && <a href={pdf.url.split("#")[0] + "#page=" + (page ?? 1)} target="_blank" rel="noopener noreferrer">{t("PDF 原文")}</a>}
+            {pdf?.type === "asset" && <ResearchMediaInlineLink href={"webbench-asset:" + pdf.assetId + "#page=" + (page ?? 1)} pdfReturnFocus={target} onOpenPdf={() => onClose(true)}>{t("PDF 原文")}</ResearchMediaInlineLink>}
+            {pdf?.type === "url" && <a href={pdf.url.split("#")[0] + "#page=" + (page ?? 1)} target="_blank" rel="noopener noreferrer" onClick={event => {
+              if (!openPdf || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              openPdf({ source: pdf, name: entry?.pdfName || entry?.title || t("PDF 原文"), page: page ?? 1, returnFocus: target });
+              onClose(true);
+            }}>{t("PDF 原文")}</a>}
           </div>
         </div></li>;
       })}
@@ -154,13 +184,13 @@ function LiteratureDetails({ items, target, onClose }: { items: ResearchCitation
   </div>;
 }
 
-export function ResearchLiteratureReference({ items, staticView }: { items: ResearchCitationItem[]; staticView?: boolean }) {
+export function ResearchLiteratureReference({ href, items, staticView }: { href?: string; items: ResearchCitationItem[]; staticView?: boolean }) {
   const context = useContext(ResearchNoteLinkContext);
   const [target, setTarget] = useState<HTMLButtonElement | null>(null);
   const label = literatureReferenceLabel(items, context?.citationNumbers ?? new Map(), t("页"));
   if (staticView) return <span>{label}</span>;
   return <>
-    <button type="button" className="research-literature-reference" aria-haspopup="dialog" aria-expanded={!!target}
+    <button type="button" className="research-literature-reference" data-reference-href={href} aria-haspopup="dialog" aria-expanded={!!target}
       onClick={event => { event.stopPropagation(); setTarget(target ? null : event.currentTarget); }}>{label}</button>
     {target && createPortal(<LiteratureDetails items={items} target={target} onClose={restore => {
       if (restore) target.focus({ preventScroll: true });

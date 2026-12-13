@@ -76,6 +76,8 @@ export default function ResearchCitationBlock({ block, readOnly = false, onPatch
       <label>{t("作者")}<input aria-label={t("文献作者")} placeholder={t("多位作者用分号分隔")} maxLength={16000} value={block.authors ?? ""} onChange={event => patch({ authors: event.target.value })} /></label>
       <label>{t("年份")}<input aria-label={t("文献年份")} placeholder={t("例如 2026")} maxLength={16000} value={block.year ?? ""} onChange={event => patch({ year: event.target.value })} /></label>
       <label className="research-citation-title-field">{t("期刊 / 来源")}<input aria-label={t("文献期刊或来源")} maxLength={16000} value={block.venue ?? ""} onChange={event => patch({ venue: event.target.value })} /></label>
+      {([["volume", t("卷")], ["issue", t("期")], ["pages", t("出版页码")], ["articleNumber", t("文章号")]] as const).map(([field, label]) =>
+        <label key={field}>{label}<input maxLength={16000} value={block[field] ?? ""} onChange={event => patch({ [field]: event.target.value })} /></label>)}
       {!libraryEntry && <label className="research-citation-title-field">{t("阅读笔记")}<textarea aria-label={t("文献阅读笔记")} rows={3} maxLength={160000} value={block.notes ?? ""} onChange={event => patch({ notes: event.target.value })} /></label>}
       <div className="research-citation-advanced-toggle"><button type="button" data-ui="icon-action" aria-label={t("文献链接设置")} title={t("填写来源网址")} aria-expanded={advanced} onClick={() => setAdvanced(value => !value)}><Settings2 size={15} /></button>{advanced && <span>{t("来源链接")}</span>}</div>
       {advanced && <>

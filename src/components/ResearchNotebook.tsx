@@ -26,7 +26,7 @@ import { isMeWikiManualNote } from "../domain/meWikiManual.ts";
 import { ensureMeWikiManual } from "../domain/meWikiWorkspace.ts";
 import ResearchManualSidebar from "./ResearchManualSidebar.tsx";
 import ResearchImageLibrary from "./ResearchImageLibrary.tsx";
-import ResearchLiterature from "./ResearchLiterature.tsx";
+import ResearchLiterature, { ResearchBibliography } from "./ResearchLiterature.tsx";
 import ResearchImageWorkspacePage from "./ResearchImageWorkspacePage.tsx";
 import ResearchFooterQuickSettings from './ResearchFooterQuickSettings.tsx';
 import { ResearchTagTreeToolbarContext } from "./ResearchTagTreeToolbarContext.ts";
@@ -98,6 +98,7 @@ import {
   type RemovedResearchBlock,
 } from "../domain/researchNotebook.ts";
 import DeviceInspectorModal from "./DeviceInspectorModal.tsx";
+import ResearchPdfWindowProvider from "./ResearchPdfWindow.tsx";
 import ResearchFormulaComposer from "./ResearchFormulaComposer.tsx";
 import ResearchDictionary from "./ResearchDictionary.tsx";
 import ResearchSymbolBacklinks from "./ResearchSymbolBacklinks.tsx";
@@ -2633,6 +2634,7 @@ export default function ResearchNotebook({
       }
       testId="research-notebook"
     >
+      <ResearchPdfWindowProvider key={workspace.profile.id}>
       <ResearchVariableRecipeContext.Provider
         value={(request) => {
           const paneId = request.target.closest<HTMLElement>(
@@ -3214,6 +3216,7 @@ export default function ResearchNotebook({
                                             <p className="research-empty-note">
                                               {t("这篇笔记暂无内容。")}</p>
                                           )}
+                                        <ResearchBibliography numbers={citationNumbers} entries={state.literature ?? []} />
                                       </div>
                                     </div>
                                   </div>
@@ -3515,6 +3518,7 @@ export default function ResearchNotebook({
           </div>
         )}
       </ResearchVariableRecipeContext.Provider>
+      </ResearchPdfWindowProvider>
     </DeviceInspectorModal>
   );
 }

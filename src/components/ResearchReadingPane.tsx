@@ -15,6 +15,7 @@ import type { ResearchReadingPane as ReadingPane } from "../state/researchReadin
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
 import ResearchTextBlock from "./ResearchTextBlock.tsx";
 import ResearchMathText from "./ResearchMathText.tsx";
+import { ResearchBibliography } from "./ResearchLiterature.tsx";
 import ExternalContentCard from '../integrations/ExternalContentCard.tsx';
 import ResearchCallout from "./ResearchCallout.tsx";
 import ResearchExamples from "./ResearchExamples.tsx";
@@ -120,7 +121,8 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
       : <ResearchNoteEmbedContent block={block} ownerNoteId={note.id} state={state} onOpenNote={onOpenNote} />)}
     {editing && block.type !== 'evidence' && <button type="button" data-tone="danger" data-ui="icon-action" className="research-remove-block" aria-label={t("删除笔记内容块")} disabled={!canDeleteBlock(block)} title={canDeleteBlock(block) ? t("删除此内容块") : t("内容中有公式结果仍被引用，请先解除来源关联")} onClick={event => onDeleteBlock(block, event.currentTarget, paneElement.current)}><Trash2 size={13} /></button>}
   </section>;
-  return <ResearchNoteLinkContext.Provider value={{ notes: state.notes, symbols: state.symbols, terms: state.terms ?? [], state, citationNumbers: researchNoteCitationNumbers(note, state.notes), sourceNoteId: note.id, openNote: onOpenNote }}>
+  const citationNumbers = researchNoteCitationNumbers(note, state.notes);
+  return <ResearchNoteLinkContext.Provider value={{ notes: state.notes, symbols: state.symbols, terms: state.terms ?? [], state, citationNumbers, sourceNoteId: note.id, openNote: onOpenNote }}>
     <section ref={paneElement} tabIndex={-1} className={`research-reading-pane${editing ? " is-editing" : " is-readonly"}`} data-reading-pane-id={pane.id} data-reading-note-id={note.id} data-note-library={getNoteLibrary(note)} data-reading-active={active} aria-label={t`阅读笔记 ${note.title || t("未命名笔记")}`}
       onPointerDownCapture={onActivate}
       onClickCapture={event => onSelectBlockActions(event.currentTarget, event.target)}
@@ -142,7 +144,11 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
         onDrop={event => {
           if (editing && event.dataTransfer.types.includes(researchImageDragType)) onLibraryImageDrop(event, note.id);
         }}>
-        <div className="research-note-scroll"><div className="research-note-blocks research-note-blocks-with-controls">{note.blocks.map(block => render(block))}{!note.blocks.length && <p className="research-empty-note">{t("这篇笔记暂无内容。")}</p>}</div></div>
+        <div className="research-note-scroll"><div className="research-note-blocks research-note-blocks-with-controls">
+          {note.blocks.map(block => render(block))}
+          {!note.blocks.length && <p className="research-empty-note">{t("这篇笔记暂无内容。")}</p>}
+          <ResearchBibliography numbers={citationNumbers} entries={state.literature ?? []} />
+        </div></div>
       </div>
       <footer className="research-reading-pane-footer">{editing ? t("编辑模式") : t("只读对照")}<span>{pane.parentId ? t("随来源关闭 · 可解绑") : t("独立阅读")}</span></footer>
     </section>

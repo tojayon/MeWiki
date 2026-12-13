@@ -277,6 +277,18 @@ export default function ResearchTableBlock({ value, model, label, headings, onCh
     if (target && canSwapTablePositions(operation.kind, operation.from, target)) return target;
   };
 
+  const editRenderedReference = (reference: HTMLElement) => {
+    const table = rootRef.current?.querySelector<HTMLTableElement>(tableSelector);
+    const cell = reference.closest<HTMLTableCellElement>("td, th");
+    const position = table && tablePosition(table, cell);
+    const href = reference.dataset.referenceHref;
+    if (!position || !href || !cell) return false;
+    const matching = [...cell.querySelectorAll<HTMLElement>("[data-reference-href]")].filter(element => element.dataset.referenceHref === href);
+    pendingReference.current = { href, occurrence: matching.indexOf(reference) };
+    activate(position);
+    return true;
+  };
+
   return <div ref={rootRef} className="research-table-editor research-editable-text research-markdown" role="group" aria-label={label} tabIndex={0}
     data-table-swapping={swapping && !sourceMode}
     aria-description={t("点击单元格编辑，Tab 切换单元格，Enter 保存，Ctrl/Cmd+Enter 完成本块并选择下一内容块，Shift+Enter 换行，Esc 放弃当前输入。聚焦表格后按 Enter 开始编辑。")}
@@ -284,16 +296,25 @@ export default function ResearchTableBlock({ value, model, label, headings, onCh
       if (swapping) return;
       if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target) || event.target.closest(".research-reference-editor")) return;
       if (event.target.closest('[role="button"].research-dictionary-term-reference, button.research-dictionary-symbol-reference, .research-literature-reference')) return;
-      const reference = event.target.closest<HTMLElement>("[data-reference-href]"), cell = reference?.closest<HTMLTableCellElement>("td, th");
-      if (!reference?.dataset.referenceHref || !cell) return;
+      const reference = event.target.closest<HTMLElement>("[data-reference-href]");
+      if (!reference || !editRenderedReference(reference)) return;
       event.preventDefault(); event.stopPropagation();
-      const matching = [...cell.querySelectorAll<HTMLElement>("[data-reference-href]")].filter(element => element.dataset.referenceHref === reference.dataset.referenceHref);
-      pendingReference.current = { href: reference.dataset.referenceHref, occurrence: matching.indexOf(reference) };
-      activate({ row: (cell.parentElement as HTMLTableRowElement).rowIndex, column: cell.cellIndex });
+    }}
+    onDoubleClickCapture={event => {
+      if (swapping || !(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return;
+      const reference = event.target.closest<HTMLElement>("button.research-literature-reference[data-reference-href]");
+      if (!reference || !editRenderedReference(reference)) return;
+      event.preventDefault(); event.stopPropagation();
     }}
     onKeyDown={event => {
       if (event.key === "Escape" && swapping && (visibleSwap || event.target instanceof Element && event.target.closest("[data-table-swap]"))) {
         event.preventDefault(); event.stopPropagation(); clearSwap(); return;
+      }
+      if (!swapping && event.key === "F2" && !event.nativeEvent.isComposing && event.keyCode !== 229 && event.target instanceof Element && event.currentTarget.contains(event.target)) {
+        const reference = event.target.closest<HTMLElement>("button.research-literature-reference[data-reference-href]");
+        if (reference && editRenderedReference(reference)) {
+          event.preventDefault(); event.stopPropagation(); return;
+        }
       }
       if (event.target !== event.currentTarget) return;
       if (event.nativeEvent.isComposing || event.keyCode === 229) return;

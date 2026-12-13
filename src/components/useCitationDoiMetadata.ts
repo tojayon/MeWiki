@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { normalizeCitationDoi, type ResearchCitationBlock } from "../domain/researchCitation.ts";
+import { citationPublicationFields, normalizeCitationDoi, type ResearchCitationBlock } from "../domain/researchCitation.ts";
 import { researchMediaClient } from "../state/researchMediaClient.ts";
 
-const fields = ["title", "authors", "year", "venue", "url"] as const;
+const fields = ["title", "authors", "year", "venue", "url", ...citationPublicationFields] as const;
 const context = (block: ResearchCitationBlock, canEdit: boolean, directory: string | null) => JSON.stringify([block.id, block.doi, canEdit, directory]);
 function validDoi(value: string): string | undefined {
   try { return normalizeCitationDoi(value); } catch { return; }
@@ -26,7 +26,7 @@ export function useCitationDoiMetadata({ block, canEdit, directory, onPatch }: {
   }
   const sequence = useRef(0), lastAttempt = useRef<string>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined), abort = useRef<AbortController>(undefined);
-  const edits = useRef({ title: 0, authors: 0, year: 0, venue: 0, url: 0 });
+  const edits = useRef({ title: 0, authors: 0, year: 0, venue: 0, url: 0, volume: 0, issue: 0, pages: 0, articleNumber: 0 });
   const urlDraftEdited = useRef(false);
   const latest = useRef({ block, canEdit, directory, onPatch, doi, key });
   useLayoutEffect(() => { latest.current = { block, canEdit, directory, onPatch, doi, key }; }, [block, canEdit, directory, onPatch, doi, key]);

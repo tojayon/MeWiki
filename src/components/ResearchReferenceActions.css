@@ -1,0 +1,14 @@
+.research-reference-action-heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.research-reference-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.research-reference-action {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 30px; padding: 4px 9px; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px;
+  background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); font: inherit; cursor: pointer;
+}
+.research-reference-action svg { flex: none; }
+.research-reference-action:hover:not(:disabled) { background: var(--mewiki-ui-hover); }
+.research-reference-action.is-primary { border-color: var(--mewiki-ui-accent); background: var(--mewiki-ui-accent); color: var(--mewiki-ui-on-accent); }
+.research-reference-action.is-primary:hover:not(:disabled) { filter: brightness(.92); }
+.research-reference-action:disabled { opacity: .45; cursor: not-allowed; }
+.research-reference-action input[type="checkbox"] { width: auto; min-height: 0; margin: 0; accent-color: var(--mewiki-ui-accent); }
+.research-term-display-form > .research-reference-actions { justify-content: flex-end; }

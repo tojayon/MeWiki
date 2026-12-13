@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 
@@ -10,6 +11,18 @@ const workspace = path.join(root, '.mewiki');
 const runtime = path.join(workspace, 'desktop-runtime');
 const nodeVersion = '24.22.3';
 const nodeIntegrity = 'e612af99f626ab415ea225af6bce5c971feb448cb5cae250bb1c3fa50c5f7d9f';
+const isSharingError = error => ['EPERM', 'EACCES', 'EBUSY'].includes(error.code);
+
+async function retrySharingErrors(operation) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (!isSharingError(error) || attempt === 5) throw error;
+      await delay(100 * 2 ** attempt);
+    }
+  }
+}
 
 function run(command, args, cwd = root) {
   const result = spawnSync(command, args, { cwd, stdio: 'inherit', windowsHide: true });
@@ -39,7 +52,33 @@ async function removeStage(directory) {
   if (info.isSymbolicLink() || path.dirname(resolved) !== await realpath(workspace) || path.basename(resolved) !== path.basename(directory)) {
     throw new Error('The MeWiki desktop staging path is outside its build directory.');
   }
-  await rm(resolved, { recursive: true, force: true });
+  await retrySharingErrors(() => rm(resolved, { recursive: true, force: true }));
+}
+
+async function publishRuntime(stage) {
+  await removeStage(runtime);
+  try {
+    await retrySharingErrors(() => rename(stage, runtime));
+    return;
+  } catch (error) {
+    if (!isSharingError(error)) throw error;
+    console.warn(`Windows blocked the desktop staging directory move (${error.code}). Copying the prepared runtime instead.`);
+  }
+  await mkdir(runtime);
+  try {
+    await retrySharingErrors(() => cp(stage, runtime, { recursive: true }));
+  } catch (error) {
+    await cleanStage(runtime);
+    throw error;
+  }
+}
+
+async function cleanStage(directory) {
+  try {
+    await removeStage(directory);
+  } catch (error) {
+    console.warn(`Could not clean up desktop build files at ${directory}: ${error.message}`);
+  }
 }
 
 if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('Build this installer with x64 Node.js on Windows.');
@@ -92,8 +131,7 @@ try {
   await cp(path.join(root, 'LICENSE'), path.join(stage, 'LICENSE'));
   await cp(path.join(root, 'THIRD_PARTY_NOTICES.md'), path.join(stage, 'THIRD_PARTY_NOTICES.md'));
   await cp(path.join(root, 'docs/licenses/THIRD_PARTY_LICENSES.txt'), path.join(stage, 'THIRD_PARTY_LICENSES.txt'));
-  await removeStage(runtime);
-  await rename(stage, runtime);
+  await publishRuntime(stage);
 } finally {
-  await removeStage(stage);
+  await cleanStage(stage);
 }

@@ -146,14 +146,14 @@ test("binds a term to a symbol and controls the symbol on each reference", async
   await returnToNote();
   await refs.first().dblclick();
   await expect(explanation.getByRole("button", { name: "状态向量", exact: true })).toBeVisible();
-  await explanation.getByRole("button", { name: "设置显示", exact: true }).click();
+  await explanation.getByRole("button", { name: "显示形式", exact: true }).click();
   await expect(explanation.getByRole("checkbox", { name: "附带关联符号", exact: true })).toBeChecked();
   await explanation.getByRole("combobox", { name: "术语引用形式", exact: true }).selectOption("english-abbreviation");
   await explanation.getByRole("button", { name: "应用引用修改", exact: true }).click();
   await expect(refs.first()).toHaveAttribute("data-reference-href", "mewiki-term:term-mse?display=english-abbreviation&symbol=example-vector");
   await expect(block.locator('.katex annotation')).toHaveText("\\boldsymbol{x}(t)");
   await refs.first().dblclick();
-  await explanation.getByRole("button", { name: "设置显示", exact: true }).click();
+  await explanation.getByRole("button", { name: "显示形式", exact: true }).click();
   await explanation.getByRole("checkbox", { name: "附带关联符号", exact: true }).uncheck();
   await explanation.getByRole("button", { name: "应用引用修改", exact: true }).click();
   await expect(refs.first()).toHaveAttribute("data-reference-href", "mewiki-term:term-mse?display=english-abbreviation");
@@ -212,14 +212,14 @@ test("changes only the clicked term display directly from its explanation", asyn
   const details = page.getByRole("dialog", { name: "术语解释", exact: true });
   await expect(references).toHaveText(["均方误差", "均方误差"]);
   await references.last().dblclick();
-  await details.getByRole("button", { name: "设置显示", exact: true }).click();
+  await details.getByRole("button", { name: "显示形式", exact: true }).click();
   const forms = details.getByRole("combobox", { name: "术语引用形式", exact: true });
   await forms.selectOption("alias:alias-error");
   await expect(details.getByLabel("本次引用预览", { exact: true })).toHaveText("误差平方均值");
   await forms.press("Escape");
   await expect(references).toHaveText(["均方误差", "均方误差"]);
   await references.last().dblclick();
-  await details.getByRole("button", { name: "设置显示", exact: true }).click();
+  await details.getByRole("button", { name: "显示形式", exact: true }).click();
   await forms.selectOption("alias:alias-error");
   await details.getByRole("button", { name: "应用引用修改", exact: true }).click();
   await expect(references).toHaveText(["均方误差", "误差平方均值"]);
@@ -232,7 +232,7 @@ test("changes only the clicked term display directly from its explanation", asyn
   await runNotebookAction(panel, "切换为只读模式");
   await references.last().dblclick();
   await expect(details.getByRole("heading", { name: "均方误差", exact: true, level: 2 })).toBeVisible();
-  await expect(details.getByRole("button", { name: "设置显示", exact: true })).toHaveCount(0);
+  await expect(details.getByRole("button", { name: "显示形式", exact: true })).toHaveCount(0);
 });
 
 test("uses the same display settings in the live editor and in a table", async ({ page }) => {
@@ -244,7 +244,7 @@ test("uses the same display settings in the live editor and in a table", async (
   await editor.press("Enter");
   const details = page.getByRole("dialog", { name: "术语解释", exact: true });
   const selectAlias = async () => {
-    await details.getByRole("button", { name: "设置显示", exact: true }).click();
+    await details.getByRole("button", { name: "显示形式", exact: true }).click();
     await details.getByRole("combobox", { name: "术语引用形式", exact: true }).selectOption("alias:alias-square");
     await details.getByRole("button", { name: "应用引用修改", exact: true }).click();
   };

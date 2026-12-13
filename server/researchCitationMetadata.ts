@@ -38,11 +38,14 @@ export function parseCitationMetadata(value: unknown, requestedDoi: string): Res
   if (authors && authors.length > 16000) throw new ResearchLibraryError("文献作者元信息过长，请手动填写。");
   const dates = record(input.issued)["date-parts"];
   const year = Array.isArray(dates) && Array.isArray(dates[0]) ? dates[0][0] : undefined;
-  const venue = plainText(input["container-title"]);
+  const venue = plainText(input["container-title-short"]) || plainText(input["container-title"]);
+  const volume = plainText(input.volume), issue = plainText(input.issue);
+  const pages = plainText(input.page), articleNumber = plainText(input["article-number"]);
   let url = citationDoiUrl(doi);
   try { if (typeof input.URL === "string" && input.URL.length <= 8192) url = normalizeMediaUrl(input.URL); }
   catch { /* A malformed source URL does not prevent using the verified DOI. */ }
-  return { doi, title, ...(authors ? { authors } : {}), ...(Number.isInteger(year) && year > 0 && year <= 9999 ? { year: String(year) } : {}), ...(venue ? { venue } : {}), url };
+  return { doi, title, ...(authors ? { authors } : {}), ...(Number.isInteger(year) && year > 0 && year <= 9999 ? { year: String(year) } : {}), ...(venue ? { venue } : {}),
+    ...(volume ? { volume } : {}), ...(issue ? { issue } : {}), ...(pages ? { pages } : {}), ...(articleNumber ? { articleNumber } : {}), url };
 }
 
 export async function fetchCitationMetadata(value: string, request: RemoteRequest, signal?: AbortSignal): Promise<ResearchCitationMetadata> {

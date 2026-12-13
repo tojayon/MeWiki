@@ -127,8 +127,15 @@ function SourceTextBlock({ value, label, readOnly = false, kind = "paragraph", p
     role={editing ? undefined : "textbox"} aria-label={editing ? undefined : label} aria-multiline={editing ? undefined : true} tabIndex={editing ? undefined : 0}
     onKeyDownCapture={event => {
       if (editing || event.key !== "F2" || event.nativeEvent.isComposing || !(event.target instanceof Element)) return;
-      const reference = event.target.closest<HTMLElement>(".research-dictionary-symbol-reference[data-reference-href]");
+      const reference = event.target.closest<HTMLElement>(".research-dictionary-symbol-reference[data-reference-href], .research-literature-reference[data-reference-href]");
       if (!reference?.dataset.referenceHref || !event.currentTarget.contains(reference)) return;
+      event.preventDefault(); event.stopPropagation();
+      startInlineEdit(reference);
+    }}
+    onDoubleClickCapture={event => {
+      if (editing || !(event.target instanceof Element)) return;
+      const reference = event.target.closest<HTMLElement>("button.research-literature-reference[data-reference-href]");
+      if (!reference || !event.currentTarget.contains(reference)) return;
       event.preventDefault(); event.stopPropagation();
       startInlineEdit(reference);
     }}

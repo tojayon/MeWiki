@@ -18,7 +18,7 @@ test("collects, adds and cites sources with reusable numbers and page locators",
   }, state);
   await page.route(/\/api\/research-library\/catalog(?:\?|$)/, route => route.fulfill({ json: { libraries: [{ id: "default", name: "默认资料库", directory: null }], contextDefaults: {} } }));
   await page.route(/\/api\/research-library(?:\?|$)/, route => route.fulfill({ json: { directory: null, file: null } }));
-  await page.route("**/citation-metadata", route => route.fulfill({ json: { doi: "10.1234/second", title: "第二篇论文", authors: "陈宁", year: "2024" } }));
+  await page.route("**/citation-metadata", route => route.fulfill({ json: { doi: "10.1234/second", title: "第二篇论文", authors: "陈宁", year: "2024", venue: "IEEE Trans. Autom. Control", volume: "69", issue: "4", pages: "210-218" } }));
   await page.goto("/?page=research-notebook");
   await page.getByRole("button", { name: "收录到文献库", exact: true }).click();
   await expect(page.getByText("已收录到文献库")).toBeVisible();
@@ -34,16 +34,19 @@ test("collects, adds and cites sources with reusable numbers and page locators",
   await form.getByRole("button", { name: "保存", exact: true }).click();
   await expect(form).toHaveCount(0);
   const picker = page.getByRole("dialog", { name: "文献引用", exact: true });
-  const openPicker = async (id: string, body: string) => {
+  const openPicker = async (id: string, body: string, trigger: string) => {
     const block = page.locator('[data-block-id="' + id + '"]');
     await block.getByText(body, { exact: true }).click();
     const editor = block.locator('[contenteditable="true"]');
+    await expect(editor).toBeFocused();
+    await expect(block.getByRole("button", { name: "插入文献引用", exact: true })).toHaveCount(0);
     await editor.press("End");
-    await editor.press("Control+Shift+l");
+    await page.keyboard.insertText(trigger);
     await expect(picker).toBeVisible();
+    await expect(picker.getByRole("searchbox")).toBeFocused();
     return block;
   };
-  const claim = await openPicker("claim", "一个小观点。");
+  const claim = await openPicker("claim", "一个小观点。", "^");
   const search = picker.getByRole("searchbox");
   await search.fill("已有");
   await picker.getByRole("checkbox", { name: "已有论文" }).check();
@@ -51,7 +54,14 @@ test("collects, adds and cites sources with reusable numbers and page locators",
   await search.fill("陈宁");
   await picker.getByRole("checkbox", { name: /第二篇论文/ }).check();
   await picker.getByRole("button", { name: "插入文献引用 2" }).click();
-  const other = await openPicker("other-claim", "同一来源。");
+  const other = await openPicker("other-claim", "同一来源。", "……");
+  await page.keyboard.press("Escape");
+  const editor = other.locator('[contenteditable="true"]');
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveText("同一来源。……");
+  await editor.press("Backspace");
+  await page.keyboard.insertText("…");
+  await expect(picker).toBeVisible();
   await picker.getByRole("checkbox", { name: /第二篇论文/ }).check();
   await picker.getByRole("button", { name: "插入文献引用 1" }).click();
   await other.locator('[contenteditable="true"]').press("Escape");
@@ -60,12 +70,82 @@ test("collects, adds and cites sources with reusable numbers and page locators",
   const details = page.getByRole("dialog", { name: "引用的文献" });
   await expect(details.getByText("1. 已有论文")).toBeVisible();
   await expect(details.getByText("2. 第二篇论文")).toBeVisible();
+  await expect(details.getByRole("button", { name: "关闭", exact: true })).toHaveCount(0);
+  await expect(details.getByRole("listitem").last()).toHaveCSS("border-bottom-width", "0px");
   await page.reload();
   await expect(other.getByRole("button", { name: "[2]", exact: true })).toBeVisible();
   const download = page.waitForEvent("download");
   await runNotebookAction(page.getByTestId("research-notebook"), "导出 Markdown");
   const markdown = await readFile(await (await download).path(), "utf8");
+  expect(markdown).toContain("一个小观点。[1 第 18 页, 2]");
+  expect(markdown).toContain("同一来源。[2]");
   const [, bibliography] = markdown.split("\n## 参考文献\n");
-  expect(bibliography).toContain("1. 已有论文");
+  expect(bibliography).toContain("“已有论文,”");
   expect(bibliography.match(/第二篇论文/g)).toHaveLength(1);
+  const references = page.getByRole("region", { name: "参考文献", exact: true });
+  await expect(references.getByRole("listitem")).toHaveCount(2);
+  await expect(references.getByRole("listitem").nth(1)).toContainText("[2]陈宁, “第二篇论文,” IEEE Trans. Autom. Control, vol. 69, no. 4, pp. 210–218, 2024");
+  await expect(references.locator("em")).toHaveText("IEEE Trans. Autom. Control");
+
+  await claim.getByRole("button", { name: "[1 第 18 页, 2]", exact: true }).dblclick();
+  await expect(picker).toBeVisible();
+  await expect(details).toHaveCount(0);
+  await expect(picker.getByRole("checkbox", { name: "已有论文" })).toBeChecked();
+  await expect(picker.getByRole("checkbox", { name: /第二篇论文/ })).toBeChecked();
+  await expect(picker.getByRole("spinbutton").first()).toHaveValue("18");
+  await picker.getByRole("checkbox", { name: /第二篇论文/ }).uncheck();
+  await picker.getByRole("spinbutton").fill("21");
+  await picker.getByRole("button", { name: "更新文献引用 1" }).click();
+  await claim.locator('[contenteditable="true"]').press("Escape");
+  await expect(claim.getByRole("button", { name: "[1 第 21 页]", exact: true })).toBeVisible();
+  await expect(other.getByRole("button", { name: "[2]", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(claim.getByRole("button", { name: "[1 第 21 页]", exact: true })).toBeVisible();
+});
+
+test("keeps a resizable citation PDF open while editing the note", async ({ page }) => {
+  const pdf = "https://example.com/citation-fixture.pdf";
+  const note = { ...createResearchNote("PDF 对照"), id: "pdf-note", blocks: [
+    { id: "pdf-claim", type: "paragraph" as const, text: "参考[文献](mewiki-cite:ref=pdf-entry)。" },
+    { id: "pdf-text", type: "paragraph" as const, text: "可继续编辑" },
+  ] };
+  await page.addInitScript(snapshot => {
+    localStorage.setItem("mewiki:research-notebook", JSON.stringify(snapshot));
+    localStorage.setItem("mewiki:locale", "zh-CN");
+    localStorage.setItem("mewiki:research-notebook-mode", "edit");
+    localStorage.setItem("mewiki:research-notebook-sidebar-collapsed", "true");
+    localStorage.setItem("mewiki:research-notebook-outline-collapsed", "true");
+  }, { ...createNotebookFixture(), view: "notes", open: true, notes: [note], activeNoteId: note.id,
+    literature: [{ id: "pdf-entry", title: "示例论文", pdf: { type: "url", url: pdf } }] });
+  await page.route(/\/api\/research-library\/catalog(?:\?|$)/, route => route.fulfill({ json: { libraries: [{ id: "default", name: "默认资料库", directory: null }], contextDefaults: {} } }));
+  await page.route(/\/api\/research-library(?:\?|$)/, route => route.fulfill({ json: { directory: null, file: null } }));
+  await page.route(pdf, route => route.fulfill({
+    path: "docs/wiki/assets/showcase-document.pdf",
+    contentType: "application/pdf", headers: { "access-control-allow-origin": "*" },
+  }));
+  await page.goto("/?page=research-notebook");
+  const marker = page.getByRole("button", { name: "[1]", exact: true });
+  await marker.click();
+  const details = page.getByRole("dialog", { name: "引用的文献" });
+  await details.getByRole("link", { name: "PDF 原文" }).click();
+  const viewer = page.getByRole("dialog", { name: "示例论文" });
+  await expect(details).toHaveCount(0);
+  await expect(viewer.locator(".research-pdf-sheet canvas")).toBeVisible();
+  await expect(viewer.locator(".research-pdf-search + button")).toHaveAccessibleName("关闭 PDF");
+  const edge = viewer.getByRole("button", { name: "调整左边框" });
+  const box = (await edge.boundingBox())!;
+  const width = (await viewer.boundingBox())!.width;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 42, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await viewer.boundingBox())!.width).toBeLessThan(width - 20);
+  await page.getByText("可继续编辑", { exact: true }).click({ position: { x: 20, y: 8 } });
+  const editor = page.locator('[data-block-id="pdf-text"] [contenteditable="true"]');
+  await editor.press("End");
+  await page.keyboard.insertText("。");
+  await expect(editor).toHaveText("可继续编辑。");
+  await expect(viewer).toBeVisible();
+  await viewer.getByRole("button", { name: "关闭 PDF" }).click();
+  await expect(viewer).toHaveCount(0);
 });

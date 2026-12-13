@@ -1850,9 +1850,6 @@
 .research-term-popover {
   width: min(440px, calc(100vw - 24px));
 }
-.research-term-popover-heading {
-  align-items: flex-start;
-}
 .research-term-popover-title {
   min-width: 0;
   margin: 0;
@@ -1877,23 +1874,6 @@
 .research-term-display-form p {
   margin: 0;
   overflow-wrap: anywhere;
-}
-.research-term-display-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
-}
-.research-term-display-actions button {
-  padding: 5px 9px;
-  border: 1px solid var(--mewiki-ui-border);
-  border-radius: 4px;
-  background: var(--mewiki-ui-surface);
-  color: var(--mewiki-ui-ink);
-  font: inherit;
-}
-.research-term-display-actions button[type="submit"]:enabled {
-  color: var(--mewiki-ui-accent);
 }
 .research-term-popover-atoms {
   display: grid;

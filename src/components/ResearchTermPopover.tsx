@@ -1,5 +1,5 @@
 import { useContext, useLayoutEffect, useRef, useState } from "react";
-import { BookOpen } from "lucide-react";
+import { BookOpen, Check, Eye, X } from "lucide-react";
 import { researchTermAtoms, resolveTermReferenceSymbol, termReferenceMarkdown, type ResearchTermEntry, type TermReferenceSelection } from "../domain/researchTerms.ts";
 import { t } from "../i18n/locale.ts";
 import { useLocale } from "../i18n/react.ts";
@@ -7,7 +7,7 @@ import ResearchMathText from "./ResearchMathText.tsx";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
 import { termReferenceFormOptions, termReferenceOptionValue } from "./researchTermReferenceForms.ts";
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
-import { ResearchTermReferenceSymbolOption, ResearchTermSymbolLink } from "./ResearchTermReferenceSymbol.tsx";
+import { ResearchTermReferenceSymbolPreview, ResearchTermReferenceSymbolToggle, ResearchTermSymbolLink } from "./ResearchTermReferenceSymbol.tsx";
 import "./ResearchNotebook.css";
 
 export default function ResearchTermPopover({ entry, target, onCancel, selection, onApplyDisplay }: {
@@ -27,7 +27,7 @@ export default function ResearchTermPopover({ entry, target, onCancel, selection
   const editing = draft !== null;
   const current = termReferenceOptionValue(selection ?? { form: "name" });
   const forms = onApplyDisplay ? termReferenceFormOptions(entry) : [];
-  const selected = forms.find(option => option.value === draft && !option.disabled) ?? forms[0];
+  const selected = forms.find(option => option.value === (draft ?? current) && !option.disabled) ?? forms[0];
   const dirty = selected?.value !== current || symbolId !== selection?.symbolId;
   const atoms = researchTermAtoms(entry);
   const visibleSymbolId = selection?.symbolId ?? entry.symbolId;
@@ -38,16 +38,23 @@ export default function ResearchTermPopover({ entry, target, onCancel, selection
   }, []);
   useLayoutEffect(() => { if (editing) displaySelect.current?.focus({ preventScroll: true }); }, [editing]);
   return <div ref={ref} className="research-formula-inline-editor research-term-popover" popover="manual" role="dialog" tabIndex={-1} aria-label={t("术语解释")}>
-    <header className="research-formula-symbol-heading research-term-popover-heading">
+    <header className="research-reference-action-heading">
       <h2 className="research-term-popover-title">{entry.name}</h2>
-      <button data-ui="icon-action" className="research-formula-dictionary-button" aria-label={t("打开词典词条")} title={t("打开词典词条")}
-        onClick={() => { onCancel(); window.dispatchEvent(new CustomEvent("research-dictionary-open", { detail: { kind: "term", id: entry.id } })); }}><BookOpen size={14} /></button>
+      <div className="research-reference-actions">
+        {onApplyDisplay && <>
+          <button ref={displayButton} type="button" className="research-reference-action" aria-expanded={editing} aria-label={t("显示形式")} title={t("术语引用形式")} onClick={() => {
+            setDraft(editing ? null : current); setSymbolId(selection?.symbolId); setFailed(false);
+          }}><Eye size={14} aria-hidden="true" />{t("显示")}</button>
+          <ResearchTermReferenceSymbolToggle term={entry} symbolId={symbolId} onChange={next => {
+            setDraft(draft ?? current); setSymbolId(next); setFailed(false);
+          }} />
+        </>}
+        <button type="button" className="research-reference-action" aria-label={t("打开词典词条")} title={t("打开词典词条")}
+          onClick={() => { onCancel(); window.dispatchEvent(new CustomEvent("research-dictionary-open", { detail: { kind: "term", id: entry.id } })); }}><BookOpen size={14} aria-hidden="true" />{t("词条")}</button>
+      </div>
     </header>
     <p className="research-term-popover-meaning"><ResearchMathText text={entry.meaning} /></p>
     {onApplyDisplay && <>
-      <button ref={displayButton} type="button" className="research-reference-source-action" aria-expanded={editing} onClick={() => {
-        setDraft(editing ? null : current); setSymbolId(selection?.symbolId); setFailed(false);
-      }}>{t("设置显示")}</button>
       {editing && selected && <form className="research-term-display-form" onSubmit={event => {
         event.preventDefault();
         if (dirty) setFailed(!onApplyDisplay(termReferenceMarkdown(entry, { ...selected.selection, symbolId })));
@@ -57,11 +64,11 @@ export default function ResearchTermPopover({ entry, target, onCancel, selection
             {forms.map(option => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
           </select>
         </label>
-        <ResearchTermReferenceSymbolOption term={entry} selection={selected.selection} symbolId={symbolId} onChange={next => { setSymbolId(next); setFailed(false); }} />
+        <ResearchTermReferenceSymbolPreview term={entry} selection={selected.selection} symbolId={symbolId} />
         {failed && <p role="status">{t("无法保存此处引用，请关闭面板后重试。")}</p>}
-        <div className="research-term-display-actions">
-          <button type="button" onClick={() => { displayButton.current?.focus({ preventScroll: true }); setDraft(null); setFailed(false); }}>{t("取消")}</button>
-          <button type="submit" disabled={!dirty}>{t("应用引用修改")}</button>
+        <div className="research-reference-actions">
+          <button type="button" className="research-reference-action" title={t("取消")} onClick={() => { displayButton.current?.focus({ preventScroll: true }); setDraft(null); setSymbolId(selection?.symbolId); setFailed(false); }}><X size={14} aria-hidden="true" />{t("取消")}</button>
+          <button type="submit" className="research-reference-action is-primary" aria-label={t("应用引用修改")} title={t("应用引用修改")} disabled={!dirty}><Check size={14} aria-hidden="true" />{t("保存")}</button>
         </div>
       </form>}
     </>}
