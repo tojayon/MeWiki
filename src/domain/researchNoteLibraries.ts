@@ -8,6 +8,8 @@ import {
   invalidateResearchReviews,
 } from "./researchNoteOrganization.ts";
 import { flattenResearchBlocks } from "./researchBlockTree.ts";
+import { isMeWikiManualNote } from "./meWikiManual.ts";
+import { matchesResearchTag, normalizeResearchTags } from "./researchTags.ts";
 
 export type ResearchNoteLibrary = "foundation" | "research";
 export type ResearchNoteType = "application" | "derivation";
@@ -47,6 +49,63 @@ export function setLibraryFilters(
   return library === "foundation"
     ? { ...state, foundationFilters: filters }
     : { ...state, noteFilters: filters };
+}
+
+/** Use the entire sidebar section, including notes hidden by the current filters. */
+export function inspectNoteTagRename(
+  notes: ResearchNote[], library: ResearchNoteLibrary, path: string,
+) {
+  const depth = path.split("/").length - 1;
+  const parent = path.slice(0, path.lastIndexOf("/") + 1);
+  const siblings = new Set<string>();
+  let count = 0;
+  for (const note of notes) {
+    if (getNoteLibrary(note) !== library || isMeWikiManualNote(note)) continue;
+    let matched = false;
+    for (const tag of note.tags ?? []) {
+      if (path && matchesResearchTag(tag, path)) matched = true;
+      if (tag.toLocaleLowerCase().startsWith(parent.toLocaleLowerCase())) {
+        const label = tag.split("/")[depth];
+        if (label) siblings.add(label.toLocaleLowerCase());
+      }
+    }
+    if (matched) count++;
+  }
+  const label = path.slice(parent.length);
+  const error = (draft: string) => {
+    const name = draft.trim();
+    if (!count) return "此标签已不存在。";
+    if (!name) return "请输入新标签名称。";
+    if (name.includes("/")) return "只需填写本级名称，不能包含 /。";
+    if (name.toLocaleLowerCase() !== label.toLocaleLowerCase() && siblings.has(name.toLocaleLowerCase()))
+      return "同级已有此标签，请换一个名称。";
+    return "";
+  };
+  return { count, label, parent, error };
+}
+
+export function renameResearchNoteTag(
+  state: ResearchNotebookState, library: ResearchNoteLibrary, path: string, draft: string,
+): ResearchNotebookState {
+  const name = draft.trim();
+  const { label, error } = inspectNoteTagRename(state.notes, library, path);
+  if (name === label || error(name)) return state;
+  const depth = path.split("/").length - 1;
+  const rename = (tag: string) => {
+    if (!matchesResearchTag(tag, path)) return tag;
+    const parts = tag.split("/");
+    parts[depth] = name;
+    return parts.join("/");
+  };
+  const notes = state.notes.map(note => {
+    if (getNoteLibrary(note) !== library || isMeWikiManualNote(note) ||
+        !note.tags?.some(tag => matchesResearchTag(tag, path))) return note;
+    return { ...note, tags: normalizeResearchTags(note.tags.map(rename)) };
+  });
+  const filters = libraryFilters(state, library);
+  const tag = rename(filters.tag);
+  const next = { ...state, notes };
+  return tag === filters.tag ? next : setLibraryFilters(next, { ...filters, tag }, library);
 }
 
 export function selectNoteLibrary(

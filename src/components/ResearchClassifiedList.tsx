@@ -49,9 +49,10 @@ function ChoiceOption({ choice, selected, keyboardTarget, navigation, multiple, 
   </button>;
 }
 
-export default function ResearchClassifiedList({ choices, branches: suppliedBranches, foldingItems, selectedId, selectedIds, activeTags, query = '', filtering = !!query.trim(), filterKey = query, storageKey, label, treeLabel = label, navigation = false, listId, className = '', listRef, activeOptionId, onActiveChange, onSelect, disabled, drillDown, empty = t('没有匹配的内容') }: {
+export default function ResearchClassifiedList({ choices, branches: suppliedBranches, foldingItems, selectedId, selectedIds, activeTags, query = '', filtering = !!query.trim(), filterKey = query, storageKey, label, treeLabel = label, navigation = false, listId, className = '', listRef, activeOptionId, onActiveChange, onSelect, onRenameTag, disabled, drillDown, empty = t('没有匹配的内容') }: {
   choices: ResearchChoice[]; branches?: ResearchTagBranch<ResearchChoice>[]; selectedId?: string; selectedIds?: readonly string[]; activeTags?: string[];
   foldingItems?: ResearchTaggedItem[];
+  onRenameTag?: (path: string, trigger: HTMLButtonElement) => void;
   query?: string; filtering?: boolean; filterKey?: string; storageKey: string; label: string; treeLabel?: string;
   navigation?: boolean; listId?: string; className?: string; listRef?: Ref<ResearchChoiceListHandle>; drillDown?: boolean;
   activeOptionId?: string;
@@ -94,7 +95,7 @@ export default function ResearchClassifiedList({ choices, branches: suppliedBran
     }}>
     <ResearchTagTree branches={branches} preferenceBranches={preferenceBranches} activeId={selected.join('|')} activeTags={activeTags ?? choices.filter(choice => selected.includes(choice.id)).flatMap(choice => choice.tags ?? [])} revealActiveOnMount={!navigation && selected.length > 0}
       filtering={filtering} filterKey={filterKey} storageKey={storageKey} label={treeLabel} showBulkToggle={navigation} keepTagsVisible={navigation}
-      renderItem={renderChoice}
+      renderItem={renderChoice} onRenameTag={onRenameTag}
       empty={<div className="research-note-no-results">{empty}</div>} />
   </div>;
 }

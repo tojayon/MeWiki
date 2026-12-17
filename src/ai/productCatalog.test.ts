@@ -31,6 +31,7 @@ describe('AI product module catalog', () => {
   });
 
   it('only advertises supported Agent actions and requires review for changes', () => {
+    expect(findAiProductModules('重命名标签').map(module => module.id)).toEqual(['foundations', 'notes']);
     for (const module of aiProductModules) {
       expect(module.description.trim()).not.toBe('');
       expect(module.actions.length).toBeGreaterThan(0);

@@ -2,7 +2,7 @@ import { useLocale } from "../i18n/react.ts";
 import { t } from "../i18n/locale.ts";
 import { useContext, useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronsDownUp, ChevronsUpDown } from "lucide-react";
+import { ChevronsDownUp, ChevronsUpDown, Pencil } from "lucide-react";
 import { normalizeResearchTags, type ResearchTagBranch, type ResearchTaggedItem } from "../domain/researchTags.ts";
 import { ResearchTagTreeToolbarContext } from "./ResearchTagTreeToolbarContext.ts";
 import "./ResearchNoteManagement.css";
@@ -23,7 +23,7 @@ function loadCollapsed(storageKey: string): Set<string> {
 }
 
 export default function ResearchTagTree<T extends ResearchTaggedItem>({
-  branches, preferenceBranches = branches, activeId, activeTags, filtering, filterKey, storageKey, label, renderItem, empty, revealActiveOnMount = false, showBulkToggle = false, keepTagsVisible = false,
+  branches, preferenceBranches = branches, activeId, activeTags, filtering, filterKey, storageKey, label, renderItem, onRenameTag, empty, revealActiveOnMount = false, showBulkToggle = false, keepTagsVisible = false,
 }: {
   branches: ResearchTagBranch<T>[];
   preferenceBranches?: ResearchTagBranch<ResearchTaggedItem>[];
@@ -34,6 +34,7 @@ export default function ResearchTagTree<T extends ResearchTaggedItem>({
   storageKey: string;
   label: string;
   renderItem: (item: T) => ReactNode;
+  onRenameTag?: (path: string, trigger: HTMLButtonElement) => void;
   empty: ReactNode;
   revealActiveOnMount?: boolean;
   showBulkToggle?: boolean;
@@ -101,13 +102,30 @@ export default function ResearchTagTree<T extends ResearchTaggedItem>({
     const key = branchKey(branch.path);
     const open = keepTagsVisible ? hasVisibleEntries(branch) : !collapsed.has(key);
     const childrenId = `${id}-${encodeURIComponent(key)}`;
+    const rename = branch.path && onRenameTag;
     return <li className="research-note-tree-branch" key={key} data-tag-path={branch.path} data-tag-orientation={branch.children.length > 0 && (keepTagsVisible || open) ? "vertical" : "horizontal"}>
       <button type="button" className="research-note-folder" data-leaf={branch.children.length === 0}
         style={{ "--research-tag-depth": depth, "--research-tag-label-length": keepTagsVisible ? [...branch.label].length : 0 } as CSSProperties}
         aria-label={t`${open ? t("收起") : t("展开")}标签 ${branch.path || t("未分类")}`} aria-expanded={open} aria-controls={keepTagsVisible ? controlledItems(branch).join(" ") : childrenId}
+        aria-keyshortcuts={rename ? "F2" : undefined}
+        onContextMenu={rename ? event => {
+          event.preventDefault();
+          rename(branch.path, event.currentTarget);
+        } : undefined}
+        onKeyDown={rename ? event => {
+          if (event.key !== "F2" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          event.stopPropagation();
+          rename(branch.path, event.currentTarget);
+        } : undefined}
         title={branch.path || t("未分类")} onClick={() => toggle(branch)}>
         <span className="research-note-folder-content"><span className="research-note-folder-label">{branch.path ? branch.label : t("未分类")}</span></span>
       </button>
+      {rename && <button type="button" className="research-tag-rename" title={t("重命名标签")}
+        aria-label={t`重命名标签 ${branch.path}`} aria-haspopup="dialog"
+        onClick={event => rename(branch.path, event.currentTarget)}>
+        <Pencil size={13} aria-hidden="true" />
+      </button>}
       <ul id={childrenId} className="research-note-tree-children" hidden={!open && (!keepTagsVisible || !branch.children.length)}>
         {branch.items.map(item => <li id={itemId(branch, item)} className="research-note-tree-note" key={item.id} hidden={keepTagsVisible && collapsed.has(key)}>{renderItem(item)}</li>)}
         {branch.children.map(child => renderBranch(child, depth + 1))}

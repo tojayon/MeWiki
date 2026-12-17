@@ -1,10 +1,36 @@
 import { describe, expect, it } from "vitest";
 import { createResearchNotebook, createResearchNote, deleteResearchNote, normalizeResearchNotebook, parseResearchMarkdown, serializeResearchMarkdown, updateResearchNote } from "./researchNotebook.ts";
-import { libraryNotes, noteBasisIds, openLibraryNote, prepareLibraryNote, selectNoteLibrary, setLibraryFilters, setNoteBasis, setNoteLibrary } from "./researchNoteLibraries.ts";
+import { inspectNoteTagRename, libraryNotes, noteBasisIds, openLibraryNote, prepareLibraryNote, renameResearchNoteTag, selectNoteLibrary, setLibraryFilters, setNoteBasis, setNoteLibrary } from "./researchNoteLibraries.ts";
 import { buildResearchTheoryGraph, theoryReferenceKey } from "./researchTheoryMap.ts";
 
 const basis="mewiki-example-foundation", record="mewiki-example-content";
 describe("foundation and research note libraries", () => {
+  it("renames an implicit parent once per note, following its active filter without changing reviews", () => {
+    const note = { ...createResearchNote("记录"), tags: ["模型/Control/A", "模型/control/B", "原文"], reviewStatus: "reviewed" as const };
+    const manual = { ...note, id: "mewiki-manual-index" };
+    const other = { ...note, id: "other", library: "foundation" as const };
+    const filters = { query: "隐藏", status: "pending" as const, tag: "模型/Control/B" };
+    const state = { ...createResearchNotebook(), notes: [note, manual, other], noteFilters: filters, foundationFilters: filters };
+    expect(inspectNoteTagRename(state.notes, "research", "模型/Control").count).toBe(1);
+    const next = renameResearchNoteTag(state, "research", "模型/Control", " 控制 ");
+    expect(next.notes[0]).toEqual({ ...note, tags: ["模型/控制/A", "模型/控制/B", "原文"] });
+    expect(next.noteFilters).toEqual({ ...filters, tag: "模型/控制/B" });
+    expect(next.foundationFilters).toBe(filters);
+    expect(next.notes[1]).toBe(manual);
+    expect(next.notes[2]).toBe(other);
+    expect(note.tags[0]).toBe("模型/Control/A");
+  });
+
+  it("rejects empty names, moves and implicit sibling collisions, allowing case changes", () => {
+    const note = { ...createResearchNote("记录"), tags: ["Lab", "Work/草稿", "Labor"] };
+    const state = { ...createResearchNotebook(), notes: [note] };
+    for (const name of [" ", "Lab", "Work", "work", "组/子组"]) {
+      expect(renameResearchNoteTag(state, "research", "Lab", name)).toBe(state);
+    }
+    expect(renameResearchNoteTag(state, "research", "", "新标签")).toBe(state);
+    expect(renameResearchNoteTag(state, "research", "Lab", "LAB").notes[0].tags).toEqual(["LAB", "Work/草稿", "Labor"]);
+  });
+
   it("keeps separate selection and filters while navigating", () => {
     let state=openLibraryNote(createResearchNotebook(),record);
     state=setLibraryFilters(state,{query:"记录",status:"all",tag:""});
