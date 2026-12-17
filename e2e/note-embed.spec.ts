@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { confirmDeletion } from './helpers/deleteConfirmation.ts';
 import { runNotebookAction } from './helpers/researchNotebook.ts';
 
 async function seed(page: Page) {
@@ -31,6 +32,52 @@ async function picker(page: Page) {
   await page.getByRole('dialog', { name: '插入笔记内容', exact: true }).getByRole('button', { name: '引用笔记内容', exact: true }).click();
   return page.getByTestId('research-note-embed-picker');
 }
+
+test('deletes a pasted sync reference without touching its source or formula consumers', async ({ page }) => {
+  await seed(page);
+  await page.evaluate(() => {
+    const key = 'mewiki:research-notebook';
+    const state = JSON.parse(localStorage.getItem(key)!);
+    const [original, source, destination] = state.notes;
+    const formula = source.blocks.find((block: { id: string }) => block.id === 'b-formula');
+    const entryId = state.symbols[0].id;
+    formula.outputs = [{ id: 'output', entryId, bindings: {} }];
+    original.blocks.push({ id: 'embed', type: 'noteEmbed', sourceNoteId: source.id, blockIds: ['b-formula', 'b-tabs'] });
+    destination.blocks.push({ id: 'destination-intro', type: 'paragraph', text: '保留这段文字' }, {
+      id: 'consumer', type: 'formula', tex: '', parts: [{ type: 'symbol', entryId, bindings: {}, source: { noteId: source.id, formulaId: formula.id, outputId: 'output' } }],
+    });
+    localStorage.setItem(key, JSON.stringify(state));
+  });
+  await page.reload();
+
+  const menu = page.getByRole('dialog', { name: '内容块操作', exact: true });
+  await page.locator('[data-block-id="embed"] > .research-block-insert').getByRole('button', { name: '内容块操作', exact: true }).click();
+  await menu.getByRole('button', { name: '复制', exact: true }).click();
+  await page.getByRole('button', { name: '其他笔记 C', exact: true }).click();
+  await page.locator('[data-block-id="destination-intro"] > .research-block-insert').getByRole('button', { name: '内容块操作', exact: true }).click();
+  await menu.getByRole('button', { name: '粘贴', exact: true }).click();
+
+  const pasted = page.locator('.research-note-block.is-noteEmbed');
+  await expect(pasted).toContainText('原始公式');
+  await expect(pasted).not.toHaveAttribute('data-block-id', 'embed');
+  await pasted.locator('.research-note-embed-sync').click();
+  const remove = pasted.getByRole('button', { name: '删除笔记内容块', exact: true });
+  await expect(remove).toHaveCSS('opacity', '1');
+  await remove.click({ timeout: 5000 });
+  await confirmDeletion(page);
+  await expect(pasted).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByLabel('笔记标题', { exact: true })).toHaveValue('其他笔记 C');
+  await expect(pasted).toHaveCount(0);
+  await expect(page.locator('[data-block-id="consumer"]')).toBeVisible();
+  await page.getByRole('button', { name: '引用笔记 A', exact: true }).click();
+  await expect(page.locator('[data-block-id="embed"]')).toContainText('原始公式');
+  await page.getByRole('button', { name: '来源笔记 B', exact: true }).click();
+  const sourceFormula = page.locator('[data-block-id="b-formula"]');
+  await expect(sourceFormula.getByRole('button', { name: '删除笔记内容块', exact: true })).toBeDisabled();
+  await expect(sourceFormula.getByRole('button', { name: '复制公式 LaTeX', exact: true })).toBeEnabled();
+});
+
 test('embeds selected blocks and follows source edits and renames after reload', async ({ page }) => {
   await seed(page);
   const dialog = await picker(page);

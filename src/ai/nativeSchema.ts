@@ -4,6 +4,8 @@ import { formulaOperators } from '../domain/researchDictionary.ts';
 import { flowGroupRegionMinHeight, flowStepExpansionLimit, flowLabelWidth, flowLimits, flowPorts, flowPortMin, flowPortMax, flowSplitMin, flowSplitMax, flowStepMinShare, flowWireAlignmentSides, flowWireAxes, flowWireOffsetLimit, flowWireSegmentLimit } from '../domain/researchFlow.ts';
 import { researchMarkdownKinds } from '../domain/researchMarkdown.ts';
 import { calloutSubtitleMaxLength } from '../domain/researchCallout.ts';
+import { NOTE_EMBED_MAX_SELECTION } from '../domain/researchNoteEmbed.ts';
+import { formulaDerivationInstructions } from './contentCatalog.ts';
 import { theoryMapCardPresentationFields } from '../domain/theoryMapCardAppearance.ts';
 import { theoryMapCardEdgesSchema } from '../domain/theoryMapCardEdges.ts';
 
@@ -68,6 +70,14 @@ export const aiBlockFields = {
         '把这些 Markdown 链接直接写入 conditions。需要在公式下方显示时，设置 showExplanation: true。',
     },
     showExplanation: { ...boolean, description: '设为 true 时，非空的 conditions 会以笔记正文样式显示在公式下方。' },
+    derivationReferences: {
+      ...array(aiObject({
+        title: { ...short, pattern: '\\S' },
+        sourceNoteId: { ...short, minLength: 1 },
+        blockIds: { ...array({ ...short, minLength: 1 }, NOTE_EMBED_MAX_SELECTION), minItems: 1 },
+      }, ['title', 'sourceNoteId', 'blockIds'])),
+      description: formulaDerivationInstructions,
+    },
     parts: array(formulaPart), outputs: array(aiObject({ id: short, entryId: short, bindings }, ['entryId', 'bindings'])), layout: enumeration(['centered', 'aligned']), section,
   },
   callout: { title: short, text: aiString, subtitle: {

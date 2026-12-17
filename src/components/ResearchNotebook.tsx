@@ -13,7 +13,7 @@ import {t, localizeError, getLocale as interfaceLocale } from "../i18n/locale.ts
 import ResearchRichBlock from "./ResearchRichBlock.tsx";
 import ResearchNoteEmbed from './ResearchNoteEmbed.tsx';
 import ResearchNoteEmbedPicker from './ResearchNoteEmbedPicker.tsx';
-import { noteEmbedSelectionError, type ResearchNoteEmbedBlock } from '../domain/researchNoteEmbed.ts';
+import { blockContentReferences, noteEmbedSelectionError, type ResearchNoteEmbedBlock } from '../domain/researchNoteEmbed.ts';
 import { researchBlockClipboardMarkdown } from '../domain/researchBlockClipboard.ts';
 import { cloneResearchBlock } from '../domain/researchBlockCopy.ts';
 import { researchExampleTabStorageKey } from '../domain/researchExamples.ts';
@@ -1181,9 +1181,10 @@ export default function ResearchNotebook({
     }
     if (next === current) throw new Error(t("粘贴内容块失败，请重试。"));
     for (const inserted of flattenResearchBlocks([block])) {
-      if (inserted.type !== "noteEmbed") continue;
-      const error = noteEmbedSelectionError(next.notes, { noteId, blockId: inserted.id }, inserted, false);
-      if (error) throw new Error(error);
+      for (const reference of blockContentReferences(inserted)) {
+        const error = noteEmbedSelectionError(next.notes, { noteId, blockId: inserted.id }, reference, false);
+        if (error) throw new Error(error);
+      }
     }
     insertedBlockRef.current = block.id;
     setBlockClipboardStatus(t("已粘贴内容块"));

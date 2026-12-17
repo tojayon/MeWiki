@@ -29,7 +29,8 @@ export function researchBlockClipboardMarkdown(state: ResearchNotebookState, not
       case "formula": {
         const formula = renderedFormulaTex(item, state.symbols);
         const tex = (formula.errors.length && item.tex ? item.tex : formula.tex).trim();
-        return paragraphs(tex && `$$\n${tex}\n$$`, clean(item.caption), clean(item.conditions));
+        const references = item.derivationReferences?.map(reference => escapeResearchMarkdownLabel(reference.title)).join("、");
+        return paragraphs(references && `推导依据：${references}`, tex && `$$\n${tex}\n$$`, clean(item.caption), clean(item.conditions));
       }
       case "examples": {
         const selectedId = selectedTab?.(item.id);

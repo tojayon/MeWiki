@@ -74,6 +74,8 @@ AI 服务设置可选保存 `reasoningEffort`。运输层按当前协议映射�
 
 公式的解释说明沿用 `conditions`，`showExplanation` 控制是否在正文渲染，旧块缺少该字段时默认关闭。`read_block` 暴露这两个字段，`read_note` 仍可读取授权公式的解释说明。修改通过原生块建议、审阅与撤回流程处理。
 
+工具契约 v13 为 `formula` 增加可选的 `derivationReferences` 数组。每组以 `title` 命名，由 `sourceNoteId` 和 `blockIds` 定位一篇笔记内的多个内容块。`read_note` 的正文仅展示依据标题，`read_block` 投影完整字段。内置助理和 MCP 共用提示与编辑契约。新增或更改的组必须先完整读取授权来源笔记并逐块读取选区，应用前仍按领域规则校验目标和循环。原样保留的组可在来源失效时随其他编辑保存。删除与撤回沿用内容块引用保护。
+
 `aiReferencedNoteIds` 将行引用的所属笔记纳入本次读取范围。任务上下文保留每行的稳定地址，Agent 使用 `read_block` 读取实际内容，句内范围区分同名行和目标。`assertAiReferencedBlockEdit` 共享于正常工具调用和流式草稿，已有块更新限定于显式引用的行及其子块，保留原生字段校验、先读后改和建议审阅。回归见 `blockSelection.test.ts`、`e2e/ai-block-menu.spec.ts` 和使用手册第 4／22 章。
 
 本轮实现见[计划](../plans/2026-11-12-ai-workspace.md)，用户操作见[AI 手册](../wiki/22-ai-workspace.md)。Agent 与 MeWiki 核心一起维护，使用现有领域函数和保存控制器，不另建笔记实现。

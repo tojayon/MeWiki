@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import type { ResearchNote, ResearchNotebookBlock } from "./researchNotebook.ts";
 import { flattenResearchBlocks } from "./researchBlockTree.ts";
+import { blockContentReferences } from "./researchNoteEmbed.ts";
 import { readResearchNoteAtomAddress, validResearchLinkId, type ResearchNoteAtomAddress } from './researchNoteAtoms.ts';
 
 const prefix = "#research-note/";
@@ -132,11 +133,15 @@ export interface ResearchNoteBacklink { noteId: string; blockId: string; excerpt
 export function buildResearchNoteBacklinks(notes: readonly ResearchNote[], targetId: string): ResearchNoteBacklink[] {
   return notes.flatMap(note => {
     const block = flattenResearchBlocks(note.blocks).find(block => {
-      if (block.type === 'noteEmbed') return block.sourceNoteId === targetId;
+      if (blockContentReferences(block).some(reference => reference.sourceNoteId === targetId)) return true;
+      if (block.type === 'noteEmbed') return false;
       // List items are rendered independently, so definitions and code cannot spill between items.
       const texts = block.type === "list" ? block.items : block.type === "flow" ? block.steps.map(step => step.text) : [block.type === "heading" ? `${"#".repeat(block.level)} ${block.text}` : blockText(block)];
       return texts.some(text => researchTextNoteLinks(text).includes(targetId));
     });
-    return block ? [{ noteId: note.id, blockId: block.id, excerpt: blockText(block).replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").slice(0, 140) }] : [];
+    if (!block) return [];
+    const basis = block.type === 'formula' && block.derivationReferences?.find(reference => reference.sourceNoteId === targetId);
+    const excerpt = basis ? `推导依据 · ${basis.title}` : blockText(block).replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
+    return [{ noteId: note.id, blockId: block.id, excerpt: excerpt.replace(/\s+/g, " ").slice(0, 140) }];
   });
 }

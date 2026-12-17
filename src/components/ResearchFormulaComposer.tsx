@@ -6,7 +6,9 @@ import katex from "katex";
 import { Formula } from "./Formula.tsx";
 import { formulaPartsToTex, type FormulaLayout, type FormulaOperator, type FormulaPart } from "../domain/researchDictionary.ts";
 import { insertFormulaPart, removeFormulaPart } from "../domain/formulaEditing.ts";
-import { renderedFormulaTex, type ResearchNotebookBlock, type ResearchNotebookState } from "../domain/researchNotebook.ts";
+import { renderedFormulaTex, type FormulaDerivationReference, type ResearchNotebookBlock, type ResearchNotebookState } from "../domain/researchNotebook.ts";
+import { noteEmbedSelectionError } from "../domain/researchNoteEmbed.ts";
+import { FormulaDerivationReferences, FormulaDerivationSettings } from "./FormulaDerivationReferences.tsx";
 import { formulaMetadataError, formulaSourceError, type FormulaAddress } from "../domain/researchFormulaLinks.ts";
 import { FormulaReadSurface, FormulaResultSettings, FormulaSymbolPopover } from "./ResearchFormulaRelations.tsx";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
@@ -38,7 +40,7 @@ function FormulaSettingsPopover({ block, state, owner, triggerRef, onCancel, onS
   owner: FormulaAddress;
   triggerRef: RefObject<HTMLButtonElement | null>;
   onCancel: (restoreFocus?: boolean) => void;
-  onSave: (patch: Pick<FormulaBlock, "caption" | "conditions" | "showExplanation" | "outputs">) => void;
+  onSave: (patch: Pick<FormulaBlock, "caption" | "conditions" | "showExplanation" | "outputs" | "derivationReferences">) => void;
   onOpenFormula: (address: FormulaAddress) => void;
 }) {
   useLocale();
@@ -46,9 +48,12 @@ function FormulaSettingsPopover({ block, state, owner, triggerRef, onCancel, onS
   const [caption, setCaption] = useState(() => researchCaptionInputValue(block.caption));
   const [conditionsDraft, setConditionsDraft] = useState<string>();
   const [showExplanation, setShowExplanation] = useState(block.showExplanation ?? false);
+  const [references, setReferences] = useState<FormulaDerivationReference[]>();
+  const [picking, setPicking] = useState<number | null>(null);
   const [outputs, setOutputs] = useState(() => (block.outputs ?? []).map((output) => ({ ...output, bindings: { ...output.bindings } })));
   const [error, setError] = useState("");
-  useFormulaPopover({ ref, getAnchor: () => triggerRef.current!.getBoundingClientRect(), onCancel, triggerRef });
+  useFormulaPopover({ ref, getAnchor: () => triggerRef.current!.getBoundingClientRect(),
+    onCancel: restore => { if (picking === null) onCancel(restore); }, triggerRef });
   return (
     <div ref={ref} id={"formula-settings-" + block.id} className="research-formula-inline-editor research-formula-settings-popover" popover="manual" role="dialog" aria-label={t("公式设置")}>
       <strong className="research-formula-settings-heading">{t("公式设置")}</strong>
@@ -58,6 +63,8 @@ function FormulaSettingsPopover({ block, state, owner, triggerRef, onCancel, onS
       <label>{t("解释说明")}<textarea rows={3} value={conditionsDraft ?? block.conditions ?? ""} placeholder={t("解释公式、变量含义或适用范围")}
         onChange={(event) => setConditionsDraft(event.target.value)} /></label>
       <label className="research-formula-explanation-switch"><input type="checkbox" role="switch" checked={showExplanation} onChange={event => setShowExplanation(event.target.checked)} />{t("在正文中显示说明")}</label>
+      <FormulaDerivationSettings state={state} owner={owner} references={references ?? block.derivationReferences ?? []}
+        picking={picking} onPick={setPicking} onChange={next => { setReferences(next); setError(""); }} />
       <FormulaResultSettings state={state} owner={owner} block={block} outputs={outputs} onChange={(next) => { setOutputs(next); setError(""); }} onOpenFormula={onOpenFormula} />
       {error && <p className="research-formula-error" role="alert">{localizeError(error)}</p>}
       <div className="research-formula-inline-editor-actions">
@@ -65,10 +72,18 @@ function FormulaSettingsPopover({ block, state, owner, triggerRef, onCancel, onS
         <button data-ui="icon-action" className="research-symbol-save" onClick={() => {
           const issue = formulaMetadataError(state, owner, outputs);
           if (issue) { setError(issue); return; }
+          for (const reference of references ?? []) {
+            if (!reference.title.trim()) { setError(t("请填写推导依据标题。")); return; }
+            const existing = block.derivationReferences?.some(item => item.sourceNoteId === reference.sourceNoteId &&
+              item.blockIds.length === reference.blockIds.length && item.blockIds.every((id, i) => id === reference.blockIds[i]));
+            const problem = noteEmbedSelectionError(state.notes, { noteId: owner.noteId, blockId: owner.formulaId }, reference, !existing);
+            if (problem) { setError(problem); return; }
+          }
           onSave({
             caption: caption.trim(),
             showExplanation,
             outputs,
+            ...(references && { derivationReferences: references.map(item => ({ ...item, title: item.title.trim() })) }),
             ...(conditionsDraft !== undefined && { conditions: conditionsDraft.trim() }),
           });
         }} aria-label={t("保存设置")} title={t("保存设置")}><Check size={15} /></button>
@@ -77,11 +92,12 @@ function FormulaSettingsPopover({ block, state, owner, triggerRef, onCancel, onS
   );
 }
 
-export default function ResearchFormulaComposer({ block, state, owner, readOnly = false, onPatch, onOpenFormula, onComplete }: {
+export default function ResearchFormulaComposer({ block, state, owner, readOnly = false, preview = false, onPatch, onOpenFormula, onComplete }: {
   block: FormulaBlock;
   state: ResearchNotebookState;
   owner: FormulaAddress;
   readOnly?: boolean;
+  preview?: boolean;
   onPatch: (patch: Partial<FormulaBlock>) => void;
   onOpenFormula: (address: FormulaAddress) => void;
   onComplete?: () => void;
@@ -348,6 +364,9 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
   };
   return (
     <div className="research-formula-composer">
+      {!!block.derivationReferences?.length && (preview
+        ? <div className="formula-derivation-links">{block.derivationReferences.map((item, index) => <span key={index}>{item.title}</span>)}</div>
+        : <FormulaDerivationReferences state={state} owner={owner} references={block.derivationReferences} />)}
       <div className="research-formula-inline-expression" aria-label={t("公式预览")}
         onKeyDown={event => {
           if (!onComplete || !isEditing || readOnly || event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -384,10 +403,12 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
         close(); closeSettings(); closeInspection();
         openRecipePanel({ owner, part: { type: "symbol", entryId: output.entryId, bindings: output.bindings }, target: event.currentTarget });
       }}>{t("变量配方 ·")} {state.symbols.find(entry => entry.id === output.entryId)?.name ?? t("未知符号")}</button>)}</div>}
-      <button type="button" data-ui="icon-action" className="research-formula-copy-button" aria-label={copyStatus === "copied" ? t("公式 LaTeX 已复制") : t("复制公式 LaTeX")}
-        title={copyStatus === "copied" ? t("已复制 LaTeX") : copyStatus === "error" ? t("复制失败，点击重试") : t("复制公式 LaTeX")}
-        onClick={() => void copyFormula()}>{copyStatus === "copied" ? <Check size={13} /> : <Copy size={13} />}</button>
-      <span role="status" className={copyStatus === "error" ? "research-formula-copy-error" : "visually-hidden"}>{copyStatus === "copied" ? t("公式 LaTeX 已复制") : copyStatus === "error" ? t("复制失败，请允许浏览器访问剪贴板后重试。") : ""}</span>
+      {!preview && <>
+        <button type="button" data-ui="icon-action" className="research-formula-copy-button" aria-label={copyStatus === "copied" ? t("公式 LaTeX 已复制") : t("复制公式 LaTeX")}
+          title={copyStatus === "copied" ? t("已复制 LaTeX") : copyStatus === "error" ? t("复制失败，点击重试") : t("复制公式 LaTeX")}
+          onClick={() => void copyFormula()}>{copyStatus === "copied" ? <Check size={13} /> : <Copy size={13} />}</button>
+        <span role="status" className={copyStatus === "error" ? "research-formula-copy-error" : "visually-hidden"}>{copyStatus === "copied" ? t("公式 LaTeX 已复制") : copyStatus === "error" ? t("复制失败，请允许浏览器访问剪贴板后重试。") : ""}</span>
+      </>}
       {!readOnly && <button type="button" ref={editRef} data-ui="icon-action" className="research-remove-block research-formula-edit-button" aria-label={isEditing ? t("完成公式编辑") : t("编辑公式")} aria-pressed={isEditing}
         title={isEditing ? t("完成公式编辑") : t("编辑公式")} onClick={() => {
           close(); closeSettings(); closeInspection();

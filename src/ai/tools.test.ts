@@ -42,6 +42,7 @@ describe('MeWiki native AI tools', () => {
     const ctx = createAiToolContext(state, 'a', ['fixture-definition']);
     const prompt = buildAiSystemPrompt(ctx);
     expect(executeAiTool(ctx, 'get_capabilities', {})).toMatchObject({ tools: aiTools });
+    expect(prompt).toContain('fields.derivationReferences');
     for (const tool of aiTools) expect(prompt).not.toContain(tool.description);
     expect(() => executeAiTool(ctx, 'arbitrary_shell', {})).toThrow(/工具/);
     expect(() => executeAiTool(ctx, 'read_note', { noteId: '__proto__' })).toThrow();

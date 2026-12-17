@@ -9,7 +9,7 @@ import {
   type ResearchBlockContainer,
 } from "./researchBlockTree.ts";
 import { sectionInsertionBefore, type TheoryContentArea } from "./researchTheorySections.ts";
-import { noteEmbedSelectionError } from "./researchNoteEmbed.ts";
+import { blockContentReferences, noteEmbedSelectionError } from "./researchNoteEmbed.ts";
 
 export interface ResearchBlockDropTarget {
   beforeBlockId?: string;
@@ -63,11 +63,13 @@ export function moveResearchBlocks(
     ...siblings.slice(0, index), ...moved, ...siblings.slice(index),
   ]);
   if (target.container) {
-    const references = flattenResearchBlocks(moved).filter(block => block.type === "noteEmbed");
+    const references = flattenResearchBlocks(moved).flatMap(block =>
+      blockContentReferences(block).map(reference => ({ blockId: block.id, reference })),
+    );
     if (references.length) {
       const notes = state.notes.map(item => item.id === note.id ? { ...note, blocks } : item);
-      if (references.some(reference => {
-        const owner = { noteId, blockId: reference.id };
+      if (references.some(({ blockId, reference }) => {
+        const owner = { noteId, blockId };
         return !noteEmbedSelectionError(state.notes, owner, reference, false) &&
           noteEmbedSelectionError(notes, owner, reference, false);
       })) return state;

@@ -283,6 +283,8 @@ AI 浏览笔记每页最多 50 项，全文检索每页最多 20 项，工具会
 
 也可以请智能助理为指定公式补写「解释说明」，并建议是否在正文显示。说明和开关的变更都可在审阅中检查，应用后才写入笔记。已显示的说明可以在笔记编辑模式中点击修改，操作见[公式编辑](06-formulas.md#换行对齐和结果)。
 
+要让公式引用某段定理或证明，请把目标笔记和来源笔记都纳入本次资料范围。例如「给当前公式添加推导依据，标题用『二阶矩分解』，引用《随机向量》里的定理和紧随其后的证明，保留其他依据」。可从多篇笔记分别选取内容并为每组命名。审阅并应用后，点击公式左上角的标题即可查看原文。
+
 可请智能助理为指定术语关联符号，或在笔记、公式解释说明中插入附带符号的术语引用。例如「把符号词典里的状态向量关联到术语『状态变量』，让我审阅」。核对审阅里显示的符号名称和记号，再应用绑定。需要修改概念定义时，可以请它更新术语的含义。
 
 资料范围决定哪些笔记可供工具读取；模型按需取得标题、片段和正文。切换服务、模型或资料范围后，旧记录仍可在对话里查看，模型按[对话记忆规则](#完整聊天与对话记忆)接续适用的问答。需要另起话题时，从对话历史“新建对话”；需要删除当前聊天时使用“清空会话”。
@@ -443,6 +445,7 @@ codex mcp add mewiki-mcp -- node --experimental-strip-types D:/Projects/Develop/
 - **按库查找知识。** 用 `search_dictionary` 搜索符号与术语，再用 `read_dictionary_entry` 读取完整定义、符号角标与默认 LaTeX，或直接可用的术语引用。用 `list_notes` 或 `search_notes` 的 `library: "foundation"` 聚焦基础理论，用 `read_theory_maps` 查看地图及关系。
 - **引用术语及关联符号。** 单独引用术语使用读取结果的 `entry.referenceMarkdown`。有可用的关联符号时，可直接复制 `entry.referenceWithSymbolMarkdown`，同时呈现术语和符号。仅用符号时使用对应符号的 `entry.resolved.markdown`。符号读取结果中的 `entry.linkedTerm` 可用来定位术语定义。
 - **撰写公式解释说明。** 用 `get_edit_schema` 查看 `formula` 的编辑字段。将段落、加粗、列表和 `$...$` 行内公式等 Markdown 原文写入 `fields.conditions`。插入引用时，使用 `read_dictionary_entry` 返回的符号 `entry.resolved.markdown` 或术语 `entry.referenceMarkdown`，以及 `read_note` 返回的笔记 `referenceMarkdown`。设置 `fields.showExplanation: true` 后，说明及引用会在公式下方按正文样式渲染。
+- **引用公式推导依据。** 用 `get_edit_schema` 查询 `formula`，修改已有公式前用 `read_block` 核对目标。用 `read_note` 完整读取授权来源笔记，再对选中的每个内容块调用 `read_block`。在 `propose_edit` 的 `fields.derivationReferences` 中传入例如 `[{"title":"二阶矩分解","sourceNoteId":"note-1","blockIds":["theorem","proof"]}]`，将示例标识换成读取结果中的实际标识。每组来自同一篇笔记。修改时传入保留和新增的全部组，省略该字段可保留现状，传入 `[]` 可清空。
 - **按位置提交。** 先读笔记和具体内容块，用 `propose_edit` 暂存修改。修改单张流程卡时，用 `flow-step-update` 和该卡的 `stepId`。最后用 `submit_review` 提交，回执会显示目标资料库。
 
 例如，可以要求「在基础理论中查找线性关系，为当前笔记补一条独立公式。在公式下方加一段解释说明，引用符号库中的矩阵、术语库中的线性映射和读到的来源笔记，提交待审建议」。

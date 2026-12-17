@@ -19,6 +19,71 @@ function calloutFixture() {
 }
 
 describe('native Agent tool contract and review lifecycle', () => {
+  it('checks each source and supports reviewing, reading, undoing and clearing formula derivation references', () => {
+    const state = createNotebookFixture();
+    const target = { noteId: 'fixture-application', blockId: 'fixture-application:formula' };
+    const derivationReferences = [
+      { title: '假设与定理', sourceNoteId: 'fixture-conditions', blockIds: ['fixture-conditions:text', 'theorem'] },
+      { title: '引理', sourceNoteId: 'fixture-summary', blockIds: ['fixture-summary:text'] },
+    ];
+    state.notes.find(note => note.id === 'fixture-conditions')!.blocks.push({ type: 'paragraph', id: 'theorem', text: '定理的具体内容' });
+    const edit = { action: 'block-update', ...target, fields: { derivationReferences } };
+    const limited = createAiToolContext(state, 'a', [target.noteId]);
+    executeAiTool(limited, 'read_block', target);
+    expect(() => executeAiTool(limited, 'propose_edit', edit)).toThrow(/范围/);
+    const ctx = createAiToolContext(state, 'a', [target.noteId, 'fixture-conditions', 'fixture-summary']);
+    executeAiTool(ctx, 'read_note', { noteId: target.noteId });
+    executeAiTool(ctx, 'read_block', target);
+    expect(() => executeAiTool(ctx, 'propose_edit', { ...edit, fields: { derivationReferences: [
+      { title: '循环', sourceNoteId: target.noteId, blockIds: [target.blockId] },
+    ] } })).toThrow(/循环/);
+    for (const { sourceNoteId: noteId, blockIds } of derivationReferences) {
+      expect(() => executeAiTool(ctx, 'propose_edit', edit)).toThrow(/读取/);
+      executeAiTool(ctx, 'read_note', { noteId });
+      for (const blockId of blockIds) {
+        expect(() => executeAiTool(ctx, 'propose_edit', edit)).toThrow(/读取/);
+        executeAiTool(ctx, 'read_block', { noteId, blockId });
+      }
+    }
+    expect(() => executeAiTool(ctx, 'propose_edit', { ...edit, fields: { derivationReferences: [
+      { ...derivationReferences[0], blockIds: ['missing'] },
+    ] } })).toThrow(/不存在/);
+    expect(executeAiTool(ctx, 'propose_edit', edit)).toMatchObject({ status: '等待用户审阅' });
+    const applied = applyAiProposal(state, ctx.proposals[0], 'a');
+    expect(undoAiChange(applied.state, applied.change, 'a').notes).toEqual(state.notes);
+    const read = createAiToolContext(applied.state, 'a', [target.noteId, 'fixture-conditions']);
+    const note = executeAiTool(read, 'read_note', { noteId: target.noteId });
+    expect(note).toMatchObject({ markdown: expect.stringContaining('推导依据：假设与定理') });
+    expect(JSON.stringify(note)).not.toContain('定理的具体内容');
+    expect(executeAiTool(read, 'read_block', target)).toMatchObject({ fields: { derivationReferences } });
+    const source = { noteId: 'fixture-conditions', blockId: 'theorem' };
+    executeAiTool(read, 'read_block', source);
+    expect(() => executeAiTool(read, 'propose_edit', { action: 'block-delete', ...source })).toThrow(/引用/);
+    executeAiTool(read, 'read_note', { noteId: source.noteId });
+    expect(() => executeAiTool(read, 'propose_note', { operation: 'delete-text', ...source, content: '' })).toThrow(/引用/);
+    executeAiTool(read, 'propose_edit', { ...edit, fields: { derivationReferences: [] } });
+    const cleared = applyAiProposal(applied.state, read.proposals[0], 'a');
+    expect(cleared.state.notes.find(item => item.id === target.noteId)!.blocks[0]).toMatchObject({ derivationReferences: [] });
+    expect(undoAiChange(cleared.state, cleared.change, 'a').notes).toEqual(applied.state.notes);
+  });
+
+  it('preserves a missing source during unrelated edits but requires authorization to change it', () => {
+    const state = createNotebookFixture();
+    const target = { noteId: 'fixture-application', blockId: 'fixture-application:formula' };
+    const formula = state.notes.find(note => note.id === target.noteId)!.blocks[0];
+    if (formula.type !== 'formula') throw new Error('Expected formula fixture');
+    const missing = { title: '旧定理', sourceNoteId: 'removed', blockIds: ['deleted'] };
+    formula.derivationReferences = [missing];
+    const ctx = createAiToolContext(state, 'a', [target.noteId]);
+    executeAiTool(ctx, 'read_block', target);
+    const edit = { action: 'block-update', ...target };
+    expect(() => executeAiTool(ctx, 'propose_edit', { ...edit, fields: { derivationReferences: [{ ...missing, title: '新定理' }] } })).toThrow(/范围|不存在/);
+    expect(() => executeAiTool(ctx, 'propose_edit', { ...edit, fields: { derivationReferences: [missing, missing] } })).toThrow(/范围|不存在/);
+    executeAiTool(ctx, 'propose_edit', { ...edit, fields: { caption: '新说明' } });
+    const applied = applyAiProposal(state, ctx.proposals[0], 'a');
+    expect(applied.state.notes.find(note => note.id === target.noteId)!.blocks[0]).toMatchObject({ caption: '新说明', derivationReferences: [missing] });
+  });
+
   it('reads Callout child locations and finds a formula without repeating the match on its parent', () => {
     const { state, note } = calloutFixture();
     const ctx = createAiToolContext(state, 'a', [note.id]);

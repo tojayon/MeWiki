@@ -19,7 +19,7 @@ it("serves local PDF decoder modules with executable MIME types", async () => {
     appType: "custom",
     cacheDir: path.join(temporary, "vite-cache"),
     plugins: [pdfResourcesPlugin()],
-    server: { host: "127.0.0.1", port: 0 },
+    server: { host: "127.0.0.1", port: 0, watch: null },
     optimizeDeps: { noDiscovery: true },
   });
   try {

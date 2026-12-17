@@ -25,6 +25,7 @@ it('submits proposals over MCP without changing the notebook or replacing active
   try {
     await client.connect(transport);
     expect(client.getInstructions()).toContain('公式解释说明');
+    expect(client.getInstructions()).toContain('fields.derivationReferences');
     expect(client.getInstructions()).toContain('entry.referenceWithSymbolMarkdown');
     expect((await client.listTools()).tools.map(tool => tool.name)).toContain('submit_review');
     const noteId = 'fixture-definition', blockId = noteId + ':text';
@@ -41,6 +42,7 @@ it('submits proposals over MCP without changing the notebook or replacing active
       expect.objectContaining({ type: 'markdown', kinds: expect.arrayContaining([expect.objectContaining({ kind: 'table' })]) }),
       expect.objectContaining({ type: 'external', actions: ['block-update'] }),
       expect.objectContaining({ type: 'formula', description: expect.stringContaining('与笔记正文相同的 Markdown') }),
+      expect.objectContaining({ type: 'formula', description: expect.stringContaining('derivationReferences') }),
     ]));
     expect(capabilities.modules.map((module: { id: string }) => module.id)).toEqual(expect.arrayContaining(['symbols', 'terms', 'foundations', 'maps']));
     expect((await read('list_notes', { library: 'foundation' })).items).toEqual([
@@ -82,9 +84,17 @@ it('submits proposals over MCP without changing the notebook or replacing active
         expect(fields.conditions.description).toContain(hint);
       }
       expect(fields.showExplanation.type).toBe('boolean');
+      expect(fields.derivationReferences).toMatchObject({
+        type: 'array', description: expect.stringContaining('read_block'),
+        items: { required: ['title', 'sourceNoteId', 'blockIds'] },
+      });
     }
     const conditions = `**适用范围**\n\n- 用 ${symbol.markdown} 计算 $x^2$。\n- 按 ${term.referenceWithSymbolMarkdown} 判断，详见 ${source.referenceMarkdown}。`;
-    await read('propose_edit', { ...formula, fields: { ...formula.fields, conditions, showExplanation: true } });
+    const derivationReferences = [{ title: '适用条件', sourceNoteId: 'fixture-conditions', blockIds: ['fixture-conditions:text'] }];
+    const withReferences = { ...formula, fields: { ...formula.fields, conditions, showExplanation: true, derivationReferences } };
+    expect((await call('propose_edit', withReferences)).isError).toBe(true);
+    await read('read_block', { noteId: 'fixture-conditions', blockId: 'fixture-conditions:text' });
+    await read('propose_edit', withReferences);
     const edit = { action: 'block-update', noteId, blockId, fields: { text: '待审文字' } };
     expect((await call('propose_edit', edit)).isError).toBe(true);
     expect((await call('read_block', { noteId, blockId })).isError).toBeFalsy();
@@ -100,7 +110,7 @@ it('submits proposals over MCP without changing the notebook or replacing active
     const saved = (await store.read(libraryId)).file!.notebook;
     expect(saved.notes.find(note => note.id === noteId)!.blocks).not.toContainEqual(expect.objectContaining({ text: '待审文字' }));
     const proposedFormula = applyAiProposal(saved, queued.session.proposals[0], libraryId).state.notes.find(note => note.id === noteId)!.blocks.at(-1);
-    expect(proposedFormula).toMatchObject({ type: 'formula', parts: [{ type: 'symbol', entryId: symbolId }], conditions, showExplanation: true });
+    expect(proposedFormula).toMatchObject({ type: 'formula', parts: [{ type: 'symbol', entryId: symbolId }], conditions, showExplanation: true, derivationReferences });
     expect(applyAiProposal(saved, queued.session.proposals[1], libraryId).state.notes.find(note => note.id === noteId)!.blocks)
       .toContainEqual(expect.objectContaining({ text: '待审文字' }));
   } finally {

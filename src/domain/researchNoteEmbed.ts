@@ -1,4 +1,4 @@
-import type { ResearchNote, ResearchNotebookBlock } from './researchNotebook.ts';
+import type { FormulaDerivationReference, ResearchNote, ResearchNotebookBlock } from './researchNotebook.ts';
 import { findResearchBlock, flattenResearchBlocks, researchContainerId } from './researchBlockTree.ts';
 
 export interface ResearchNoteEmbedBlock {
@@ -13,9 +13,24 @@ export const NOTE_EMBED_MAX_DEPTH = 8;
 const MAX_EXPANDED_BLOCKS = 1000;
 const identifier = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 1000 && !Array.from(value).some(char => char.codePointAt(0)! < 32 || char.codePointAt(0) === 127);
 
+function validSelection<T extends Partial<ResearchNoteEmbedBlock>>(value: T): value is T & Pick<ResearchNoteEmbedBlock, 'sourceNoteId' | 'blockIds'> {
+  return identifier(value.sourceNoteId) && Array.isArray(value.blockIds) &&
+    value.blockIds.length > 0 && value.blockIds.length <= NOTE_EMBED_MAX_SELECTION && value.blockIds.every(identifier);
+}
+
+export function normalizeFormulaDerivationReferences(value: unknown): FormulaDerivationReference[] {
+  if (!Array.isArray(value)) throw new Error('公式推导依据无效，请重新选择来源和内容。');
+  return value.map((item: unknown) => {
+    const reference = item as Partial<FormulaDerivationReference> | null;
+    if (!reference || typeof reference.title !== 'string' || !identifier(reference.title.trim()) || !validSelection(reference))
+      throw new Error('公式推导依据无效，请重新选择来源和内容。');
+    return { title: reference.title.trim(), sourceNoteId: reference.sourceNoteId, blockIds: [...new Set(reference.blockIds)] };
+  });
+}
+
 export function normalizeNoteEmbed(value: unknown): ResearchNoteEmbedBlock {
   const block = value as Partial<ResearchNoteEmbedBlock> | null;
-  if (!block || block.type !== 'noteEmbed' || !identifier(block.id) || !identifier(block.sourceNoteId) || !Array.isArray(block.blockIds) || !block.blockIds.length || block.blockIds.length > NOTE_EMBED_MAX_SELECTION || !block.blockIds.every(identifier))
+  if (!block || block.type !== 'noteEmbed' || !identifier(block.id) || !validSelection(block))
     throw new Error('笔记内容引用无效，请重新选择来源和内容。');
   return { id: block.id, type: 'noteEmbed', sourceNoteId: block.sourceNoteId, blockIds: [...new Set(block.blockIds)], ...(typeof block.sourceTitle === 'string' ? { sourceTitle: block.sourceTitle.slice(0, 1000) } : {}) };
 }
@@ -30,6 +45,12 @@ export function resolveNoteEmbed(notes: readonly ResearchNote[], reference: Pick
   const currentIds = note ? orderedNoteEmbedIds(note, reference.blockIds) : [];
   const missing = reference.blockIds.filter(id => !note || !findResearchBlock(note.blocks, id));
   return { note, items: [...currentIds, ...missing].map(id => ({ id, block: note ? findResearchBlock(note.blocks, id)?.block : undefined })) };
+}
+
+/** Selections hosted by this block, excluding any blocks merely displayed in a preview. */
+export function blockContentReferences(block: ResearchNotebookBlock): Pick<ResearchNoteEmbedBlock, 'sourceNoteId' | 'blockIds'>[] {
+  if (block.type === 'noteEmbed') return [block];
+  return block.type === 'formula' ? block.derivationReferences ?? [] : [];
 }
 
 /** Bound the actual expanded graph, not just the number of unique nodes. */

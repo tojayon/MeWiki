@@ -16,7 +16,10 @@ export function readableAiNote(note: ResearchNote, allowedNotes: ResearchNote[],
       return [label, ...(block.blocks ?? []).map(render)].filter(Boolean).join('\n\n');
     }
     if (block.type === 'list') return block.items.map(item => `- ${item}`).join('\n');
-    if (block.type === 'formula') return [`$$${renderedFormulaTex(block, symbols).tex}$$`, block.caption, block.conditions].filter(Boolean).join('\n');
+    if (block.type === 'formula') {
+      const references = block.derivationReferences?.map(reference => '推导依据：' + reference.title) ?? [];
+      return [...references, `$$${renderedFormulaTex(block, symbols).tex}$$`, block.caption, block.conditions].filter(Boolean).join('\n');
+    }
     if (block.type === 'media') return [block.kind, block.alt, block.caption].filter(Boolean).join(' · ');
     if (block.type === 'bookmark') return [block.title, block.description, block.url].filter(Boolean).join('\n');
     if (isResearchRichBlock(block)) return researchRichText(block);

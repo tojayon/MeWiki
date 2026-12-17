@@ -1,0 +1,109 @@
+.formula-derivation-settings {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.formula-derivation-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 3px 6px;
+}
+.formula-derivation-row > span {
+  grid-column: 1 / -1;
+  color: var(--mewiki-ui-muted);
+  font-size: calc(var(--mewiki-interface-unit, 1px) * 11);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.formula-derivation-row > .is-missing {
+  color: var(--mewiki-ui-warning);
+  white-space: normal;
+}
+.formula-derivation-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 4px 14px;
+}
+.formula-derivation-add,
+.formula-derivation-links > button {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mewiki-ui-accent);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  font-size: calc(var(--mewiki-document-unit, 1px) * 13);
+  line-height: 1.5;
+  text-align: left;
+  padding: 1px 0;
+}
+.formula-derivation-add {
+  font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
+}
+.formula-derivation-links > button > svg {
+  flex: none;
+}
+.formula-derivation-links > span {
+  font-size: calc(var(--mewiki-document-unit, 1px) * 13);
+  color: var(--mewiki-ui-accent);
+}
+.formula-derivation-links > span,
+.formula-derivation-links > button > span {
+  overflow-wrap: anywhere;
+}
+.formula-derivation-add:hover,
+.formula-derivation-links > button:is(:hover, [aria-expanded="true"]) > span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.formula-derivation-preview {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  width: min(480px, calc(100vw - 24px));
+  max-height: min(420px, calc(100dvh - 24px));
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--mewiki-ui-border);
+  border-radius: 4px;
+  background: var(--mewiki-ui-surface);
+  color: var(--mewiki-ui-ink);
+  box-shadow: 0 8px 24px var(--mewiki-ui-shadow);
+  text-align: left;
+}
+.formula-derivation-preview:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+.formula-derivation-preview > header {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 10px 7px 14px;
+  border-bottom: 1px solid var(--mewiki-ui-border);
+}
+.formula-derivation-preview > header > strong {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(var(--mewiki-interface-unit, 1px) * 13);
+}
+.formula-derivation-content {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px 14px;
+  min-height: 0;
+  line-height: 1.65;
+  font-size: calc(var(--mewiki-document-unit, 1px) * 15);
+}

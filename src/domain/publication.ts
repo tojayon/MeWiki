@@ -159,6 +159,8 @@ export async function buildPublicationDocument(state: ResearchNotebookState, not
         case 'heading': await prose(root, `${'#'.repeat(block.level)} ${block.text}`); break;
         case 'list': await prose(root, block.items.map(item => `- ${item}`).join('\n')); break;
         case 'formula':
+          if (block.derivationReferences?.length)
+            append(root, 'markdown', '推导依据：' + block.derivationReferences.map(reference => literal(reference.title)).join('、'));
           append(root, 'formula', renderedFormulaTex(block, state.symbols).tex, block.caption);
           if (block.showExplanation && block.conditions?.trim()) await prose(root, block.conditions);
           break;

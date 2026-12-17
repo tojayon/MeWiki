@@ -6,7 +6,6 @@
 .research-note-embed-sync { font-size: calc(var(--mewiki-document-unit, 1px) * 11); color: var(--mewiki-ui-muted); white-space: nowrap; margin-left: auto; }
 .research-reference-blocks { display: grid; gap: 12px; min-width: 0; }
 .research-reference-item { min-width: 0; overflow-wrap: anywhere; }
-.research-reference-item .research-formula-toolbar { display: none; }
 .research-reference-item .research-markdown > :first-child { margin-top: 0; }
 .research-reference-item .research-markdown > :last-child { margin-bottom: 0; }
 .research-note-embed-error { font-size: calc(var(--mewiki-interface-unit, 1px) * 12); line-height: 1.65; color: var(--mewiki-ui-warning); background: var(--mewiki-ui-surface-muted); padding: 8px 10px; margin: 6px 0; border-radius: 4px; overflow-wrap: anywhere; }
@@ -35,7 +34,6 @@
 .research-note-embed-choice-number { color: var(--mewiki-ui-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 10); line-height: 1.4; }
 .research-note-block.research-note-embed-choice-content { padding: 5px 8px; min-height: 30px; overflow-wrap: anywhere; }
 .research-note-block.research-note-embed-choice-content:focus-within { background: transparent; }
-.research-note-embed-choice-content > .research-formula-composer .research-formula-toolbar { display: none; }
 .research-note-embed-choice-content .research-markdown > :first-child { margin-top: 0; }
 .research-note-embed-choice-content .research-markdown > :last-child { margin-bottom: 0; }
 .research-note-embed-choice-issue { display: block; padding-block: 4px; color: var(--mewiki-ui-warning); }

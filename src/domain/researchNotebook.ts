@@ -14,7 +14,7 @@ import { literatureReferencesInMarkdown, normalizeLiterature, registerLiterature
 import { listFormulaConsumers } from "./researchFormulaLinks.ts";
 import { createResearchFlow } from "./researchFlow.ts";
 import { isResearchRichBlock, normalizeResearchRichBlock, serializeResearchRichMarkdown, type ResearchRichContentBlock } from "./researchRichContent.ts";
-import { remapLocalResearchAtomLinks, researchNoteLinkUrl } from './researchNoteLinks.ts';
+import { remapLocalResearchAtomLinks, researchNoteLinkMarkdown, researchNoteLinkUrl } from './researchNoteLinks.ts';
 import { formulaLatexError } from "./formulaLatex.ts";
 import { normalizeFormulaRecipe } from "./researchRecipeMetadata.ts";
 import { normalizeSymbolFilters, type ResearchSymbolFilters } from "./researchSymbolOrganization.ts";
@@ -91,7 +91,13 @@ import {
 import { legacyResearchImage, migrateResearchMediaNotebook, normalizeMediaBlock, normalizeResearchImageLibrary, serializeResearchMediaMarkdown, type ResearchLibraryImage, type ResearchMediaBlock } from "./researchMedia.ts";
 import { normalizeBookmarkBlock, serializeBookmarkMarkdown, type ResearchBookmarkBlock } from "./researchBookmark.ts";
 import { normalizeExternalBlock, externalContentText, type ExternalContentBlock } from '../integrations/externalContent.ts';
-import { expandNoteEmbedBlocks, normalizeNoteEmbed, resolveNoteEmbed, noteEmbedSelectionError, noteEmbedBlockLabel, type ResearchNoteEmbedBlock } from './researchNoteEmbed.ts';
+import { blockContentReferences, expandNoteEmbedBlocks, normalizeFormulaDerivationReferences, normalizeNoteEmbed, resolveNoteEmbed, noteEmbedSelectionError, noteEmbedBlockLabel, type ResearchNoteEmbedBlock } from './researchNoteEmbed.ts';
+
+export interface FormulaDerivationReference {
+  title: string;
+  sourceNoteId: string;
+  blockIds: string[];
+}
 
 export interface ResearchFormulaBlock {
   id: string;
@@ -100,6 +106,7 @@ export interface ResearchFormulaBlock {
   caption?: string;
   conditions?: string;
   showExplanation?: boolean;
+  derivationReferences?: FormulaDerivationReference[];
   outputs?: FormulaOutput[];
   parts?: FormulaPart[];
   layout?: FormulaLayout;
@@ -313,6 +320,7 @@ function researchBlockText(block: ResearchNotebookBlock) {
   if (block.type === "list") return block.items.join("\n");
   if (block.type === "formula") {
     return [
+      ...(block.derivationReferences ?? []).map(reference => reference.title),
       block.tex ? `$${block.tex}$` : "",
       block.caption?.trim(),
       block.conditions?.trim() ? `条件：${block.conditions.trim()}` : "",
@@ -573,7 +581,7 @@ export function restoreRemovedResearchBlock(
   const next = insertResearchBlock(state, noteId, deletion.block, siblings[index]?.id, deletion.container);
   if (next === state) return state;
   const hasInvalidReference = flattenResearchBlocks([deletion.block]).some((block) =>
-    block.type === "noteEmbed" && noteEmbedSelectionError(next.notes, { noteId, blockId: block.id }, block, false),
+    blockContentReferences(block).some(reference => noteEmbedSelectionError(next.notes, { noteId, blockId: block.id }, reference, false)),
   );
   return hasInvalidReference ? state : next;
 }
@@ -735,6 +743,11 @@ function validBlockContent(value: unknown): ResearchNotebookBlock | null {
       ? null
       : { id: block.id, type: "list", items: block.items };
   if (block.type === "formula" && typeof block.tex === "string") {
+    let derivationReferences: FormulaDerivationReference[] | undefined;
+    if (block.derivationReferences !== undefined) {
+      try { derivationReferences = normalizeFormulaDerivationReferences(block.derivationReferences); }
+      catch { return { id: block.id, type: "paragraph", text: JSON.stringify(block) }; }
+    }
     const parts = Array.isArray(block.parts)
       ? block.parts.flatMap((part): FormulaPart[] => {
           if (!part || typeof part !== "object") return [];
@@ -830,6 +843,7 @@ function validBlockContent(value: unknown): ResearchNotebookBlock | null {
         ? { conditions: block.conditions }
         : {}),
       ...(typeof block.showExplanation === "boolean" ? { showExplanation: block.showExplanation } : {}),
+      ...(derivationReferences ? { derivationReferences } : {}),
       ...(block.layout === "centered" || block.layout === "aligned"
         ? { layout: block.layout }
         : {}),
@@ -1106,14 +1120,20 @@ export function parseResearchMarkdown(
               if (block.type === 'noteEmbed' && block.sourceNoteId === originalNoteId) return { ...block, sourceNoteId: note.id };
               if (block.type !== "formula") return block;
               const conditions = block.conditions === undefined ? undefined : remap(block.conditions);
+              const derivationReferences = block.derivationReferences?.map(reference =>
+                reference.sourceNoteId === originalNoteId ? { ...reference, sourceNoteId: note.id } : reference,
+              );
               const parts = block.parts?.map((part): FormulaPart =>
                 part.type === "symbol" && part.source?.noteId === originalNoteId
                   ? { ...part, source: { ...part.source, noteId: note.id } }
                   : part,
               );
-              return conditions !== block.conditions || parts?.some((part, index) => part !== block.parts![index])
-                ? { ...block, ...(conditions !== undefined ? { conditions } : {}), ...(parts ? { parts } : {}) }
-                : block;
+              return {
+                ...block,
+                ...(conditions !== undefined ? { conditions } : {}),
+                ...(parts ? { parts } : {}),
+                ...(derivationReferences ? { derivationReferences } : {}),
+              };
             });
             return note;
           }
@@ -1168,6 +1188,12 @@ export function serializeResearchMarkdown(
     if (block.type === "formula") {
       const { tex } = renderedFormulaTex(block, symbols);
       const metadata: string[] = [];
+      if (block.derivationReferences?.length) {
+        const links = block.derivationReferences.map(reference =>
+          researchNoteLinkMarkdown({ id: reference.sourceNoteId, title: reference.title }),
+        );
+        metadata.push("推导依据：" + links.join("、"));
+      }
       if (block.conditions?.trim())
         metadata.push(block.showExplanation ? block.conditions : "解释说明：" + block.conditions);
       if (block.outputs?.length)
@@ -1239,7 +1265,7 @@ export function serializeResearchMarkdown(
   const snapshot = readable !== originalReadable || readable.includes(`${researchNoteLinkUrl(note.id)}?atom=`) || flattenResearchBlocks(note.blocks).some(
     (block) => block.type === "noteEmbed" || block.type === "external" || block.type === "examples" || block.type === "media" || block.type === "bookmark" || isResearchRichBlock(block)
       || block.type === "callout" && !!block.blocks?.length
-      || block.type === "formula" && (typeof block.showExplanation === "boolean" || !!block.conditions?.trim()),
+      || block.type === "formula" && (typeof block.showExplanation === "boolean" || !!block.conditions?.trim() || !!block.derivationReferences?.length),
   )
     ? `<!-- webbench-blocks: ${JSON.stringify({
         version: 1,

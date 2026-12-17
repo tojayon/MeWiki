@@ -7,7 +7,7 @@ import { imageLibraryNameLimit, mediaAssetIdPattern, migrateResearchMediaNoteboo
 import { literatureDoiKey, normalizeLiteratureEntry } from "../domain/researchCitation.ts";
 import { normalizeBookmarkBlock } from "../domain/researchBookmark.ts";
 import { isResearchRichBlock, normalizeResearchRichBlock } from "../domain/researchRichContent.ts";
-import { normalizeNoteEmbed } from '../domain/researchNoteEmbed.ts';
+import { normalizeFormulaDerivationReferences, normalizeNoteEmbed } from '../domain/researchNoteEmbed.ts';
 
 export const RESEARCH_LIBRARY_FILENAME = "research-library.webbench.json";
 export interface ResearchLibraryFile {
@@ -441,6 +441,9 @@ export function assertResearchLibraryNotebook(
       if (block.type === "media") normalizeMediaBlock(block);
       if (block.type === "bookmark") normalizeBookmarkBlock(block);
       if (block.type === 'noteEmbed') normalizeNoteEmbed(block);
+      if (block.type === 'formula' && block.derivationReferences !== undefined) {
+        normalizeFormulaDerivationReferences(block.derivationReferences);
+      }
       if (isResearchRichBlock(block)) normalizeResearchRichBlock(block);
       if (block.type === "formula") for (const part of block.parts ?? []) {
         if (part.type === "latex") {

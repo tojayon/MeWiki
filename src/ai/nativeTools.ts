@@ -2,13 +2,13 @@ import type { AiToolContext } from './tools.ts';
 import type { AiToolDefinition } from './types.ts';
 import { aiBlockFields, aiFlowStepFields, aiMapFields, aiNativeEditSchema, aiNoteFields, aiObject, aiRelationFields, aiString, aiSymbolFields, aiSymbolSnapshotFields, aiTermFields, validateAiFields, type AiNativeAction } from './nativeSchema.ts';
 import { createNativeProposal, type AiNativeProposal } from './nativeProposals.ts';
-import { ensureAiTheoryMaps, nativeFingerprint, runNativeEdit } from './nativeEdits.ts';
+import { changedDerivationReferences, ensureAiTheoryMaps, nativeFingerprint, runNativeEdit } from './nativeEdits.ts';
 import { findResearchBlock, flattenResearchBlocks, getResearchBlockContainer, researchContainerId, type ResearchBlockContainer } from '../domain/researchBlockTree.ts';
 import { getResearchNoteMetadata } from '../domain/researchFrontmatter.ts';
 import { theoryMapCardBlockIds, type TheoryMapCard, type TheoryMapDocument } from '../domain/researchTheoryMap.ts';
 import { readableAiNote } from './readable.ts';
 import { isMeWikiManualNote } from '../domain/meWikiManual.ts';
-import type { ResearchNote, ResearchNotebookBlock } from '../domain/researchNotebook.ts';
+import type { FormulaDerivationReference, ResearchNote, ResearchNotebookBlock } from '../domain/researchNotebook.ts';
 import { termForSymbol, termReferenceMarkdown, type ResearchTermEntry } from '../domain/researchTerms.ts';
 import { aiSymbolConventions, aiSymbolNotation, assertAiProposalSymbolNotation } from './symbolNotation.ts';
 import { noteSections } from './noteSections.ts';
@@ -269,6 +269,12 @@ export function assertNativeEditAccess(ctx: AiToolContext, args: Record<string, 
     }
     if (action === 'block-delete' && block) for (const child of flattenResearchBlocks([block]).slice(1)) blockReadRequired(ctx, note!, child.id);
     if (current?.type === 'noteEmbed' && fields.blockIds && !fields.sourceNoteId) requireKnownResources(ctx, { sourceNoteId: current.sourceNoteId, blockIds: fields.blockIds });
+    if (Array.isArray(fields.derivationReferences)) {
+      for (const reference of changedDerivationReferences(current, fields.derivationReferences as FormulaDerivationReference[])) {
+        const source = fullReadRequired(ctx, reference.sourceNoteId);
+        for (const blockId of reference.blockIds) blockReadRequired(ctx, source, blockId);
+      }
+    }
   }
   if (action.startsWith('symbol-') || action.startsWith('term-')) {
     if (args.entryId !== undefined) dictionaryReadRequired(ctx, action.startsWith('symbol-') ? 'symbol' : 'term', args.entryId);

@@ -1,6 +1,7 @@
 import type { ResearchNote, ResearchNotebookState } from "./researchNotebook.ts";
 import { isResearchRichBlock, researchRichText } from "./researchRichContent.ts";
 import { flattenResearchBlocks } from "./researchBlockTree.ts";
+import { blockContentReferences } from "./researchNoteEmbed.ts";
 import { buildResearchTagTree, normalizeResearchTags, type ResearchTagBranch } from "./researchTags.ts";
 export { getResearchTagTree, normalizeResearchTags } from "./researchTags.ts";
 
@@ -122,7 +123,7 @@ export function filterResearchNotes(
             : block.type === "list"
               ? block.items.join(" ")
               : block.type === "formula"
-                ? [block.caption, block.tex].join(" ")
+                ? [block.caption, block.tex, ...(block.derivationReferences ?? []).map(reference => reference.title)].join(" ")
                 : block.type === "media" ? [block.alt, block.caption, block.legacySource, block.source?.type === "url" ? block.source.url : ""].filter(Boolean).join(" ")
                 : block.type === "bookmark" ? [block.title, block.description, block.siteName, block.url].filter(Boolean).join(" ")
                 : isResearchRichBlock(block) ? researchRichText(block)
@@ -188,8 +189,8 @@ export function invalidateResearchReviews(
         note.basisNoteIds?.some((id) => affected.has(id)) ||
         flattenResearchBlocks(note.blocks).some(
           (block) =>
-            block.type === 'noteEmbed' ? affected.has(block.sourceNoteId) : block.type === "formula" &&
-            block.parts?.some(
+            blockContentReferences(block).some(reference => affected.has(reference.sourceNoteId)) ||
+            block.type === "formula" && block.parts?.some(
               (part) =>
                 part.type === "symbol" &&
                 part.source &&

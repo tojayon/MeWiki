@@ -12,6 +12,8 @@
 
 公式的 `fields.conditions` 使用笔记正文的 Markdown，`fields.showExplanation` 控制正文显示。直接使用共享编辑 schema 和读工具返回的引用字段。符号为 `entry.resolved.markdown`，术语为 `entry.referenceMarkdown`，笔记为 `referenceMarkdown`。
 
+公式推导依据使用 `fields.derivationReferences`，每组包含 `title`、`sourceNoteId` 和非空 `blockIds`。通过 `get_edit_schema` 查询 `blockType: "formula"`。修改时先 `read_block` 核对已有公式，新增或变更的每组须先完整 `read_note` 读取授权来源笔记，再 `read_block` 逐一核对所选块。通过 `propose_edit` 传入完整分组数组，省略该字段保留原值，传入 `[]` 清空。调用 `submit_review` 交由用户审阅。
+
 术语有可用关联符号时，`read_dictionary_entry` 还返回 `entry.linkedSymbol` 与 `entry.referenceWithSymbolMarkdown`。直接复制组合 Markdown 可在正文或公式解释说明同时显示术语和符号。符号读取中可用 `entry.linkedTerm` 查找术语定义。这些字段经同一个已授权资料库快照解析。
 
 ## 服务版实现

@@ -1,4 +1,4 @@
-import { createResearchContentBlock, deleteResearchNote, insertResearchBlock, normalizeResearchBlock, removeResearchBlock, updateResearchNote, type ResearchNote, type ResearchNotebookBlock, type ResearchNotebookState } from '../domain/researchNotebook.ts';
+import { createResearchContentBlock, deleteResearchNote, insertResearchBlock, normalizeResearchBlock, removeResearchBlock, updateResearchNote, type FormulaDerivationReference, type ResearchNote, type ResearchNotebookBlock, type ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { findResearchBlock, flattenResearchBlocks, getResearchBlockContainer, updateResearchBlockTree, type ResearchBlockContainer } from '../domain/researchBlockTree.ts';
 import { moveResearchBlock } from '../domain/researchBlockMovement.ts';
 import { addSymbolEntry, createSymbolEntry, deleteSymbolEntry, symbolEntryError, updateSymbolEntry, type ResearchSymbolEntry } from '../domain/researchDictionary.ts';
@@ -10,7 +10,7 @@ import { formulaMetadataError, formulaSourceError, resolveFormulaSource } from '
 import { isResearchRichBlock, normalizeResearchRichBlock } from '../domain/researchRichContent.ts';
 import { normalizeMediaBlock } from '../domain/researchMedia.ts';
 import { normalizeBookmarkBlock } from '../domain/researchBookmark.ts';
-import { normalizeNoteEmbed, noteEmbedSelectionError } from '../domain/researchNoteEmbed.ts';
+import { blockContentReferences, normalizeNoteEmbed, noteEmbedSelectionError } from '../domain/researchNoteEmbed.ts';
 import { normalizeTheoryMapCardEdges } from '../domain/theoryMapCardEdges.ts';
 import { aiBlockFields, aiFlowStepFields, aiMapFields, aiNoteFields, aiRelationFields, aiSymbolFields, aiTermFields, validateAiFields, validateAiNativeInput, type AiNativeAction } from './nativeSchema.ts';
 import { researchTextNoteLinks } from '../domain/researchNoteLinks.ts';
@@ -40,6 +40,19 @@ export function nativeFingerprint(value: unknown): string {
   const sorted = (item: unknown): unknown => Array.isArray(item) ? item.map(sorted) : item && typeof item === 'object'
     ? Object.fromEntries(Object.entries(item).filter(([, value]) => value !== undefined).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => [key, sorted(value)])) : item;
   return JSON.stringify(sorted(content ?? null));
+}
+/** Unchanged references can survive a missing source. Each old group exempts only one occurrence. */
+export function changedDerivationReferences(previous: ResearchNotebookBlock | undefined, references: FormulaDerivationReference[]) {
+  const existing = previous?.type === 'formula' ? previous.derivationReferences : undefined;
+  if (!existing?.length) return references;
+  const counts = new Map<string, number>();
+  for (const key of existing.map(nativeFingerprint)) counts.set(key, (counts.get(key) ?? 0) + 1);
+  return references.filter(reference => {
+    const key = nativeFingerprint(reference), count = counts.get(key) ?? 0;
+    if (!count) return true;
+    counts.set(key, count - 1);
+    return false;
+  });
 }
 /** Approved history may contain either legacy JSON order or the canonical native order. */
 export function nativeStoredSnapshotMatches(serialized: string | undefined, value: unknown): boolean {
@@ -99,13 +112,13 @@ function theoryReferences(state: ResearchNotebookState, noteId: string, blockIds
   const knowledge = [...state.notes.map(note => note.theory), ...state.theoryMaps?.documents ?? [], state.theoryMaps?.unresolvedKnowledge, state.theoryMap];
   return knowledge.some(value => value?.annotations.some(item => matches(item.ref)) || value?.relations.some(item => matches(item.source) || matches(item.target)));
 }
-function guardRemovedContent(before: ResearchNotebookState, after: ResearchNotebookState) {
+export function guardRemovedContent(before: ResearchNotebookState, after: ResearchNotebookState) {
   for (const note of before.notes) {
     const current = after.notes.find(item => item.id === note.id);
     if (!current) { referenceGuard(after, note.id, 'note'); continue; }
     const removed = new Set(flattenResearchBlocks(note.blocks).filter(block => !findResearchBlock(current.blocks, block.id)).map(block => block.id));
     if (removed.size && (theoryReferences(after, note.id, removed) || after.notes.some(owner => flattenResearchBlocks(owner.blocks).some(block =>
-      block.type === 'noteEmbed' && block.sourceNoteId === note.id && block.blockIds?.some(id => removed.has(id)) ||
+      blockContentReferences(block).some(reference => reference.sourceNoteId === note.id && reference.blockIds.some(id => removed.has(id))) ||
       block.type === 'formula' && block.parts?.some(part => part.type === 'symbol' && part.source?.noteId === note.id && removed.has(part.source.formulaId)),
     )))) fail('内容仍有引用，无法删除或撤回。');
     for (const block of flattenResearchBlocks(current.blocks)) if (block.type === 'formula') {
@@ -146,6 +159,14 @@ function checkedBlock(state: ResearchNotebookState, value: ResearchNotebookBlock
     if (result.outputs?.some(output => !state.symbols.some(entry => entry.id === output.entryId))) fail('公式结果引用的符号已不存在。');
     if (value.type === 'formula' && value.parts?.length !== undefined && value.parts.length !== result.parts?.length) fail('公式片段无效。');
     const address = { noteId: ownerNoteId ?? '', formulaId: value.id };
+    if (result.derivationReferences?.length) {
+      const owner = state.notes.find(note => note.id === ownerNoteId);
+      const previous = owner && findResearchBlock(owner.blocks, value.id)?.block;
+      for (const reference of changedDerivationReferences(previous, result.derivationReferences)) {
+        const referenceError = noteEmbedSelectionError(state.notes, { noteId: address.noteId, blockId: value.id }, reference);
+        if (referenceError) fail(referenceError);
+      }
+    }
     const metadataError = formulaMetadataError(state, address, result.outputs ?? []);
     if (metadataError) fail(metadataError);
     for (const part of result.parts ?? []) if (part.type === 'symbol') {
