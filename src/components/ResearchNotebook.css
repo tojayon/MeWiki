@@ -575,6 +575,16 @@
 }
 /* Live notes reserve the same action gutters across modes. */
 .research-note-blocks-with-controls { margin-left: 27px; }
+/* Keep the action gutter inside the centered page, including in read mode. */
+.research-reading-rail[data-fixed-note-width] .research-note-content-frame:not([data-drawers-enabled="true"]) .research-note-scroll {
+  padding-inline: 12px;
+}
+.research-reading-rail :is(.research-note-scroll, .research-theory-drawer-body) > .research-note-blocks-with-controls {
+  box-sizing: border-box;
+  max-width: var(--research-note-display-width, 210mm);
+  margin-inline: auto;
+  padding-inline-start: 27px;
+}
 .research-note-block {
   position: relative;
   min-width: 0;

@@ -100,7 +100,7 @@ describe('native operation review', () => {
     expect(html).toContain('class="katex"');
     expect(html).toContain('data-kind="remove"');
     expect(html).toContain('data-kind="add"');
-    expect(html).toContain('E=mc^2');
+    expect(html).toContain('{E}={m}{c}^{2}');
     expect(html).not.toContain('&quot;tex&quot;');
   });
 
@@ -141,7 +141,7 @@ describe('native operation review', () => {
       expect(html).toContain(`data-review-block-id="${child.edit.generatedId}"`);
       expect(occurrences(html, `data-decision-block="${child.edit.generatedId}"`)).toBe(1);
       expect(occurrences(html, 'class="research-callout"')).toBe(source ? 0 : 1);
-      expect(html).toContain('x=2');
+      expect(html).toContain('{x}=2');
       expect(html).not.toContain('data-kind="remove"');
     }
   });

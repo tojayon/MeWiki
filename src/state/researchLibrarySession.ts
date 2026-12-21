@@ -10,6 +10,7 @@ import {
 } from "./researchNotebookStorage.ts";
 import { prepareBrowserMediaMigration } from "./researchMediaStorage.ts";
 import { libraryCacheKey } from "./researchLibraryCatalog.ts";
+import { notebookAutosaveKey, readNotebookAutosave } from "./notebookAutosave.ts";
 import { cloudSyncEvent, requestCloudSync } from "./researchCloudSync.ts";
 
 export function createLibrarySession(libraryId: string) {
@@ -20,6 +21,7 @@ export function createLibrarySession(libraryId: string) {
     /* Durable libraries remain available without browser storage. */
   }
   const cacheKey = libraryCacheKey(libraryId);
+  const autosaveKey = notebookAutosaveKey(libraryId);
   const notificationKey =
     libraryId === "default"
       ? "mewiki:research-library-commit"
@@ -67,6 +69,8 @@ export function createLibrarySession(libraryId: string) {
   const controller = new ResearchLibraryController({
     state: recovery?.notebook ?? loadResearchNotebook(browserStorage, cacheKey),
     recovery,
+    autosave: readNotebookAutosave(browserStorage, autosaveKey),
+    persistAutosave: value => localStorage.setItem(autosaveKey, JSON.stringify(value)),
     client: new ResearchLibraryClient(undefined, libraryId),
     prepareMedia: (directory, notebook, sourceDirectory) => prepareBrowserMediaMigration(directory, notebook, sourceDirectory, libraryId),
     cache: {
@@ -101,8 +105,13 @@ export function createLibrarySession(libraryId: string) {
       }
     },
   });
+  const refreshAutosave = () => {
+    if (browserStorage) controller.setAutosave(readNotebookAutosave(browserStorage, autosaveKey), "storage");
+  };
   const storage = (event: StorageEvent) => {
-    if (event.key === notificationKey) {
+    if (event.key === autosaveKey || event.key === null) {
+      refreshAutosave();
+    } else if (event.key === notificationKey) {
       commitActiveText();
       void controller.synchronize();
     } else if (event.key === cacheKey && !controller.getSnapshot().directory)
@@ -130,7 +139,7 @@ export function createLibrarySession(libraryId: string) {
   const visibility = () => {
     if (document.hidden) {
       commitActiveText();
-      void controller.flush().catch(() => {});
+      void controller.flush("automatic").catch(() => {});
     } else {
       commitActiveText();
       void controller.synchronize();
@@ -166,6 +175,8 @@ export function createLibrarySession(libraryId: string) {
     if (watchingBrowser) return;
     watchingBrowser = true;
     window.addEventListener("storage", storage);
+    // Inactive sessions do not receive changes from other windows.
+    refreshAutosave();
   };
   const start = () => {
     if (listening) return;

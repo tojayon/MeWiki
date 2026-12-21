@@ -161,17 +161,32 @@ describe('Agent native domain edits', () => {
     expect(() => prepareNativeEdit(state, { ...insert, fields: { tex: '', parts: [{ type: 'symbol', entryId: 'example-input', bindings: {}, source: { noteId: state.notes[0].id, formulaId: 'producer', outputId: 'out' } }] } })).toThrow(/符号|一致/);
   });
 
-  it('uses a TeX update as the displayed formula with omitted or explicitly empty parts', () => {
+  it('keeps a visual formula editable when an update supplies only TeX or empty parts', () => {
     const state = fixture();
     for (const fields of [{ tex: 'E=mc^2' }, { tex: 'E=mc^2', parts: [] }]) {
       const next = runNativeEdit(state, prepareNativeEdit(state, { action: 'block-update', noteId: 'fixture-application', blockId: 'fixture-application:formula', fields }));
       const block = next.notes.find(note => note.id === 'fixture-application')!.blocks.find(block => block.id === 'fixture-application:formula')!;
       expect(block.type).toBe('formula');
       if (block.type === 'formula') {
-        expect(block.parts).toBeUndefined();
-        expect(renderedFormulaTex(block, next.symbols).tex).toBe('E=mc^2');
+        expect(block.parts).toContainEqual({ type: 'operator', operator: 'equals' });
+        expect(renderedFormulaTex(block, next.symbols).tex).toBe('{E}={m}{c}^{2}');
       }
     }
+  });
+
+  it('freezes only fully read symbol identities and keeps linked results safe on TeX-only edits', () => {
+    const state = fixture();
+    const input = { action: 'block-insert', noteId: 'fixture-definition', blockType: 'formula', fields: { tex: '\\boldsymbol{K}+\\boldsymbol{G}' } };
+    const plain = prepareNativeEdit(state, input);
+    expect(plain.fields.parts).toContainEqual({ type: 'latex', tex: '\\boldsymbol{K}' });
+    const edit = prepareNativeEdit(state, input, new Set(['symbol:example-matrix']));
+    expect(edit.fields.parts).toMatchObject([{ type: 'symbol', entryId: 'example-matrix' }, { type: 'operator', operator: 'plus' }, { type: 'latex', tex: '\\boldsymbol{G}' }]);
+    expect(edit.block).toMatchObject({ parts: edit.fields.parts, tex: edit.fields.tex });
+    const note = state.notes.find(item => item.id === 'fixture-application')!;
+    const block = note.blocks[0];
+    if (block.type !== 'formula' || block.parts?.[0].type !== 'symbol') throw new Error('missing fixture');
+    block.parts[0].source = { noteId: 'fixture-definition', formulaId: 'definition', outputId: 'result' };
+    expect(() => prepareNativeEdit(state, { action: 'block-update', noteId: note.id, blockId: block.id, fields: { tex: 'x+1' } })).toThrow(/source/);
   });
 
   it('freezes map creation IDs and timestamps across review, approval and repeated replay', () => {

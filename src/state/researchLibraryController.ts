@@ -1,4 +1,5 @@
 import type { ResearchNotebookState } from "../domain/researchNotebook.ts";
+import { normalizeNotebookAutosave, type NotebookAutosave } from "./notebookAutosave.ts";
 import { createResearchLibraryFile } from "./researchLibraryFile.ts";
 import {
   ResearchLibraryHttpError,
@@ -8,8 +9,10 @@ import {
 
 export type LibrarySaveStatus =
   "loading" | "browser" | "saved" | "pending" | "saving" | "error" | "conflict";
+type SaveMode = "manual" | "automatic";
 export interface ResearchLibrarySnapshot {
   notebook: ResearchNotebookState;
+  autosave: NotebookAutosave;
   directory: string | null;
   status: LibrarySaveStatus;
   savedAt: string | null;
@@ -29,6 +32,8 @@ interface Options {
   };
   recovery?: LibraryPendingRecovery;
   delay?: number;
+  autosave?: NotebookAutosave;
+  persistAutosave?(autosave: NotebookAutosave): void;
   notify?(location: LibraryLocation): void;
   prepareMedia?(
     directory: string,
@@ -45,6 +50,7 @@ const key = (state: ResearchNotebookState) =>
   JSON.stringify({ ...state, open: false });
 const reason = (error: unknown) =>
   error instanceof Error ? error.message : "本地资料库操作失败。";
+const autosaveCacheError = "自动保存设置仅在当前窗口生效，未能写入浏览器缓存。";
 
 /** Coordinates editing and durable writes independently of React rendering. */
 export class ResearchLibraryController {
@@ -70,8 +76,11 @@ export class ResearchLibraryController {
     this.options = options;
     this.dirty = Boolean(options.recovery);
     this.client = options.client;
+    const autosave = normalizeNotebookAutosave(options.autosave);
+    if (options.delay !== undefined) autosave.delayMs = options.delay;
     this.value = {
       notebook: options.state,
+      autosave,
       directory: null,
       status: "loading",
       savedAt: null,
@@ -81,6 +90,19 @@ export class ResearchLibraryController {
     };
   }
   getSnapshot = () => this.value;
+  setAutosave(next: NotebookAutosave, source: "local" | "storage" = "local") {
+    const autosave = normalizeNotebookAutosave(next);
+    const current = this.value.autosave;
+    if (autosave.enabled === current.enabled && autosave.delayMs === current.delayMs) return;
+    this.patch({ autosave });
+    this.schedule();
+    try {
+      if (source === "local") this.options.persistAutosave?.(autosave);
+      if (this.value.cacheError === autosaveCacheError) this.patch({ cacheError: "" });
+    } catch {
+      if (!this.value.cacheError) this.patch({ cacheError: autosaveCacheError });
+    }
+  }
   registerSettingsDraft(commit: () => void) {
     this.settingsDrafts.add(commit);
     return () => this.settingsDrafts.delete(commit);
@@ -133,6 +155,7 @@ export class ResearchLibraryController {
   private schedule() {
     this.cancelTimer();
     if (
+      !this.value.autosave.enabled ||
       !this.initialized ||
       !this.value.directory ||
       !this.dirty ||
@@ -142,8 +165,8 @@ export class ResearchLibraryController {
       return;
     this.timer = setTimeout(() => {
       // An older autosave must not interrupt an ongoing color drag or typing burst.
-      void this.saveChanges().catch(() => {});
-    }, this.options.delay ?? 600);
+      void this.saveChanges("automatic").catch(() => {});
+    }, this.value.autosave.delayMs);
   }
   setState = (
     update:
@@ -287,15 +310,18 @@ export class ResearchLibraryController {
     this.cache(notebook);
     this.rememberPending();
   }
-  async flush(): Promise<void> {
+  async flush(mode: SaveMode = "manual"): Promise<void> {
     this.commitSettingsDrafts();
-    return this.saveChanges();
+    return this.saveChanges(mode);
   }
-  private async saveChanges(): Promise<void> {
+  private async saveChanges(mode: SaveMode): Promise<void> {
+    if (mode === "automatic" && !this.value.autosave.enabled) return;
     this.cancelTimer();
     if (this.inFlight) {
+      // The active writer will drain an expired timer once its revision is known.
+      if (mode === "automatic") return;
       await this.inFlight;
-      return await this.saveChanges();
+      return await this.saveChanges(mode);
     }
     if (
       !this.initialized ||
@@ -351,7 +377,9 @@ export class ResearchLibraryController {
     } finally {
       if (this.inFlight === saving) this.inFlight = null;
     }
-    if (this.dirty && !this.blocked) await this.saveChanges();
+    // Respect a new delay or an opt-out while the submitted snapshot was writing.
+    if (this.dirty && !this.blocked && this.value.autosave.enabled && (mode === "manual" || this.timer === undefined))
+      await this.saveChanges(mode);
   }
   async synchronize() {
     this.commitSettingsDrafts();
@@ -409,7 +437,7 @@ export class ResearchLibraryController {
       }
     }
   }
-  async retry() {
+  async retry(mode: SaveMode = "manual") {
     this.commitSettingsDrafts();
     this.cancelTimer();
     if (this.inFlight) await this.inFlight.catch(() => {});
@@ -418,7 +446,7 @@ export class ResearchLibraryController {
       await this.loadInitial();
       if (this.value.status === "error" || this.value.status === "conflict")
         throw new Error(this.value.error);
-      if (this.dirty && !this.blocked) await this.flush();
+      if (this.dirty && !this.blocked) await this.flush(mode);
       return;
     }
     const generation = this.generation;
@@ -480,7 +508,8 @@ export class ResearchLibraryController {
         savedAt: location.file.savedAt,
         error: "",
       });
-      await this.flush();
+      this.rememberPending();
+      await this.flush(mode);
     }
   }
   private async replace(operation: () => Promise<LibraryLocation>) {

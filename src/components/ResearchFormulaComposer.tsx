@@ -1,7 +1,7 @@
 import { useLocale } from "../i18n/react.ts";
 import { t, localizeError } from "../i18n/locale.ts";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { X, Check, Copy, Pencil, Settings } from "lucide-react";
+import { X, Check, Copy, Pencil, Settings, Blocks } from "lucide-react";
 import katex from "katex";
 import { Formula } from "./Formula.tsx";
 import { formulaPartsToTex, type FormulaLayout, type FormulaOperator, type FormulaOutput, type FormulaPart } from "../domain/researchDictionary.ts";
@@ -16,6 +16,7 @@ import { ResearchFormulaItemEditor } from "./ResearchFormulaItemEditor.tsx";
 import { FORMULA_CLIPBOARD_MIME, cloneFormulaParts, formulaTransferError, moveFormulaSelection, normalizeFormulaSelection, parseFormulaClipboardData, replaceFormulaSelection, serializeFormulaSelection, type FormulaClipboardParseResult, type FormulaRange } from "../domain/formulaTransfer.ts";
 import { FormulaCaretSurface, type FormulaSurfaceApi } from "./ResearchFormulaCaretSurface.tsx";
 import { ResearchFormulaTexInput } from "./ResearchFormulaTexInput.tsx";
+import { FormulaConversion } from "./FormulaConversion.tsx";
 import { ResearchVariableRecipeContext } from "./ResearchVariableRecipeContext.ts";
 import { researchCaptionInputValue } from "../domain/researchTextPlaceholders.ts";
 import ResearchTextBlock from "./ResearchTextBlock.tsx";
@@ -111,6 +112,9 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
   const parts = block.parts ?? [];
   const [isEditing, setIsEditing] = useState(false);
   const [texDraft, setTexDraft] = useState(block.tex);
+  const [conversion, setConversion] = useState<{ source: string; original: string }>();
+  const convertRef = useRef<HTMLButtonElement>(null);
+  const beforeConversion = useRef<{ source: string; original: string; layout?: FormulaLayout }>(undefined);
   const [position, setPosition] = useState(parts.length);
   const [selection, setSelection] = useState<FormulaRange | null>(null);
   const [texInput, setTexInput] = useState<{ snapshot: string; range: FormulaRange } | null>(null);
@@ -140,6 +144,7 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
   const history = useRef<{ undo: FormulaSnapshot[]; redo: FormulaSnapshot[]; expected: string }>({ undo: [], redo: [], expected: fingerprint });
   useLayoutEffect(() => {
     if (history.current.expected !== fingerprint) {
+      beforeConversion.current = undefined;
       history.current = { undo: [], redo: [], expected: fingerprint };
       setSelection(null);
       selectionAnchor.current = null;
@@ -360,6 +365,15 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
   const restoreHistory = (direction: "undo" | "redo") => {
     const stack = history.current[direction];
     const snapshot = stack.at(-1);
+    if (!snapshot && direction === "undo" && beforeConversion.current) {
+      const { original, source, layout } = beforeConversion.current;
+      beforeConversion.current = undefined;
+      setTexDraft(source);
+      setTransferStatus("");
+      close();
+      onPatch({ parts: undefined, layout, tex: original });
+      return;
+    }
     if (!snapshot) { setTransferStatus(direction === "undo" ? "暂无可撤销的公式修改" : "暂无可重做的公式修改"); return; }
     const current = takeSnapshot();
     if (commit(snapshot.parts, snapshot.position, snapshot.layout, snapshot.selection, false)) {
@@ -413,6 +427,32 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
           title={copyStatus === "copied" ? t("已复制 LaTeX") : copyStatus === "error" ? t("复制失败，点击重试") : t("复制公式 LaTeX")}
           onClick={() => void copyFormula()}>{copyStatus === "copied" ? <Check size={13} /> : <Copy size={13} />}</button>
         <span role="status" className={copyStatus === "error" ? "research-formula-copy-error" : "visually-hidden"}>{copyStatus === "copied" ? t("公式 LaTeX 已复制") : copyStatus === "error" ? t("复制失败，请允许浏览器访问剪贴板后重试。") : ""}</span>
+      </>}
+      {!readOnly && !preview && block.parts === undefined && <>
+        <button type="button" ref={convertRef} className="research-formula-convert-button" data-ui="icon-action"
+          title={t("转为可视化公式")} aria-label={t("转为可视化公式")} aria-haspopup="dialog" aria-expanded={!!conversion}
+          onClick={() => {
+            close(); closeSettings(); closeInspection();
+            setConversion(conversion ? undefined : { original: block.tex, source: isEditing ? texDraft : block.tex });
+          }}><Blocks size={13} /></button>
+        {conversion && <FormulaConversion source={conversion.source} symbols={state.symbols} triggerRef={convertRef}
+          onCancel={restore => {
+            setConversion(undefined);
+            if (restore) (isEditing ? texRef.current : convertRef.current)?.focus({ preventScroll: true });
+          }}
+          onConvert={(items, nextLayout) => {
+            setConversion(undefined);
+            if (block.tex !== conversion.original || (isEditing && conversion.source !== texDraft)) {
+              if (!isEditing) setTexDraft(block.tex);
+              setIsEditing(true);
+              setError("公式已更改，请重新打开转换预览。");
+              return;
+            }
+            setIsEditing(true);
+            if (!commit(items, items.length, nextLayout, null, false)) return;
+            beforeConversion.current = { ...conversion, layout: block.layout };
+            requestAnimationFrame(() => surfaceRef.current?.focus());
+          }} />}
       </>}
       {!readOnly && <button type="button" ref={editRef} data-ui="icon-action" className="research-remove-block research-formula-edit-button" aria-label={isEditing ? t("完成公式编辑") : t("编辑公式")} aria-pressed={isEditing}
         title={isEditing ? t("完成公式编辑") : t("编辑公式")} onClick={() => {

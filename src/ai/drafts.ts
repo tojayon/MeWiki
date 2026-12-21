@@ -114,7 +114,7 @@ export function createAiDraft(context: AiToolContext, call: { name: string; argu
       if (['symbol-save', 'term-save'].includes(values.action) && !closed.has('entryId')) return null;
       const args = { ...values, fields: parsed.fields.values };
       assertNativeEditAccess(context, args);
-      return { ...createNativeProposal(context.state, context.libraryId, args), id };
+      return { ...createNativeProposal(context.state, context.libraryId, args, context.readDictionaryIds), id };
     }
     if (call.name === 'propose_note') {
       if (Object.keys(values).some(key => !['operation', 'noteId', 'blockId', 'title', 'content', 'library'].includes(key)) ||

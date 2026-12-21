@@ -17,6 +17,9 @@
 .research-storage-heading > button {
   margin-left: auto;
 }
+.research-autosave-heading { display: flex; align-items: center; gap: 6px; }
+.research-autosave-heading label { cursor: pointer; }
+#setting-autosave :is(input, select):disabled { opacity: 0.55; cursor: default; }
 .research-storage-backup-progress { display: grid; gap: 4px; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
 .research-storage-backup-progress progress { width: 100%; height: 8px; accent-color: var(--mewiki-ui-accent); }
 .research-storage-backup-progress p { margin: 0; color: var(--mewiki-ui-secondary); }

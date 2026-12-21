@@ -62,6 +62,54 @@ async function titleFits(title: Locator) {
   });
 }
 
+test("centers A4 notes and remembers a display-only width across modes, resizes and reloads", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1920, height: 960 });
+  const { header, panel } = await openNote(page);
+  const body = panel.locator('[data-reading-pane-id="primary"] .research-note-scroll > .research-note-blocks');
+  const size = () => body.evaluate(element => Math.round(element.getBoundingClientRect().width));
+  const width = header.getByRole("button", { name: "笔记宽度", exact: true });
+  const menu = panel.getByRole("dialog", { name: "笔记宽度", exact: true });
+  const snapshot = () => page.evaluate(() => localStorage.getItem("mewiki:research-notebook"));
+  await expect.poll(size).toBe(794);
+  expect(await body.evaluate(element => {
+    const scroll = element.parentElement!, rect = element.getBoundingClientRect();
+    return Math.abs(rect.x + rect.width / 2 - scroll.getBoundingClientRect().x - scroll.clientWidth / 2);
+  })).toBeLessThan(1);
+  const before = await snapshot();
+  await width.click();
+  await expect(menu.getByRole("button", { name: "A4" })).toHaveAttribute("aria-pressed", "true");
+  await page.screenshot({ path: info.outputPath("note-width.png") });
+  await menu.getByRole("button", { name: "A5" }).click();
+  await expect.poll(size).toBe(559);
+  await expect(width).toBeFocused();
+  await width.click();
+  await menu.getByRole("button", { name: "A3" }).click();
+  await expect.poll(size).toBe(1123);
+  await width.click();
+  await menu.getByRole("button", { name: "铺满可用空间" }).click();
+  await expect.poll(size).toBeGreaterThan(1123);
+  await width.click();
+  await menu.getByRole("button", { name: "自定义宽度" }).click();
+  const input = menu.getByRole("spinbutton", { name: "笔记宽度（毫米）" });
+  await input.fill("180");
+  await input.press("Enter");
+  await expect.poll(size).toBe(680);
+  expect(await snapshot()).toBe(before);
+  await header.getByRole("button", { name: "切换为编辑模式" }).click();
+  await expect.poll(size).toBe(680);
+  await page.reload();
+  await expect.poll(size).toBe(680);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const compact = await expectCompact(header);
+  await compact.menu.getByRole("menuitem", { name: "笔记宽度" }).click();
+  await expect(menu).toBeInViewport();
+  await menu.getByRole("button", { name: "A4" }).click();
+  await expect(compact.more).toBeFocused();
+  expect(await body.evaluate(element => element.parentElement!.scrollWidth <= element.parentElement!.clientWidth)).toBe(true);
+  await page.setViewportSize({ width: 1920, height: 960 });
+  await expect.poll(size).toBe(794);
+});
+
 test('places information before tag management with the tag badges immediately after it', async ({ page }) => {
   const { header } = await openNote(page);
   const information = (await header.getByRole('button', { name: '笔记元数据', exact: true }).boundingBox())!;

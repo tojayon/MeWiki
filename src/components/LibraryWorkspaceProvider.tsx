@@ -216,7 +216,8 @@ export default function LibraryWorkspaceProvider({
         await session.controller.initialize();
         if (session.controller.getSnapshot().status === "conflict")
           throw new Error(session.controller.getSnapshot().error);
-        await session.controller.retry();
+        // Checking the destination must respect its preference for recovered drafts.
+        await session.controller.retry("automatic");
         session.refreshBrowser();
         const snapshot = session.controller.getSnapshot();
         if (snapshot.status === "error" || snapshot.status === "conflict")

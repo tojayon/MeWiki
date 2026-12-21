@@ -474,7 +474,7 @@ export const nativeAiTools: AiExecutableTool[] = [
     if (ctx.proposals.length >= 20) fail('本次建议数量已达到上限。');
     const action = id(args.action);
     assertNativeEditAccess(ctx, args);
-    const proposals = separateFlowSteps(ctx, createNativeProposal(ctx.state, ctx.libraryId, args));
+    const proposals = separateFlowSteps(ctx, createNativeProposal(ctx.state, ctx.libraryId, args, ctx.readDictionaryIds));
     for (const proposal of proposals) assertAiProposalSymbolNotation(ctx.state, proposal);
     ctx.proposals.push(...proposals);
     const first = proposals[0];

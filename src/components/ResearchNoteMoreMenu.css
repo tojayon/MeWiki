@@ -6,3 +6,9 @@
 .research-note-more-menu > .research-note-more-delete { color: var(--mewiki-ui-danger); }
 .research-note-more-menu > .research-note-more-delete:hover:not(:disabled), .research-note-more-menu > .research-note-more-delete:focus-visible { background: var(--mewiki-ui-hover); color: var(--mewiki-ui-danger); }
 .research-note-more-menu > [role="separator"] { flex: 0 0 1px; margin: 3px 6px; background: var(--mewiki-ui-hover); }
+.research-note-width-panel > button { display: grid; grid-template-columns: 15px minmax(0, 1fr) auto 14px; }
+.research-note-width-panel > button > svg:last-child { grid-column: 4; }
+.research-note-width-panel > button > small { font: inherit; color: var(--mewiki-ui-muted); }
+.research-note-width-panel > button[aria-pressed="true"] { color: var(--mewiki-ui-accent); background: var(--mewiki-ui-selected); }
+.research-note-width-panel > form { display: flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
+.research-note-width-panel > form > input { min-width: 0; flex: 1; padding: 4px 6px; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; background: var(--mewiki-ui-surface); color: inherit; font: inherit; }

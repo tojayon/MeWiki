@@ -5,7 +5,7 @@ import { flowGroupRegionMinHeight, flowStepExpansionLimit, flowLabelWidth, flowL
 import { researchMarkdownKinds } from '../domain/researchMarkdown.ts';
 import { calloutSubtitleMaxLength } from '../domain/researchCallout.ts';
 import { NOTE_EMBED_MAX_SELECTION } from '../domain/researchNoteEmbed.ts';
-import { formulaDerivationInstructions } from './contentCatalog.ts';
+import { formulaDerivationInstructions, visualFormulaInstructions } from './contentCatalog.ts';
 import { theoryMapCardPresentationFields } from '../domain/theoryMapCardAppearance.ts';
 import { theoryMapCardEdgesSchema } from '../domain/theoryMapCardEdges.ts';
 
@@ -78,7 +78,7 @@ export const aiBlockFields = {
       }, ['title', 'sourceNoteId', 'blockIds'])),
       description: formulaDerivationInstructions,
     },
-    parts: array(formulaPart), outputs: array(aiObject({ id: short, entryId: short, bindings }, ['entryId', 'bindings'])), layout: enumeration(['centered', 'aligned']), section,
+    parts: { ...array(formulaPart), description: visualFormulaInstructions }, outputs: array(aiObject({ id: short, entryId: short, bindings }, ['entryId', 'bindings'])), layout: enumeration(['centered', 'aligned']), section,
   },
   callout: { title: short, text: aiString, subtitle: {
     description: '完整的副标题标签。设置时提供文字、背景色和文字色，省略颜色采用默认配色。设为 null 清除。',

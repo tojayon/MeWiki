@@ -21,7 +21,9 @@ import type {
   LibraryInspection,
 } from "../state/researchLibraryClient.ts";
 import type { useResearchLibrary } from "../state/useResearchNotebook.ts";
+import { autosaveDelays } from "../state/notebookAutosave.ts";
 import { librarySaveLabel } from "./researchLibraryStatus.ts";
+import UiInfo from "./UiInfo.tsx";
 import "./ResearchLibraryStorage.css";
 import { researchMediaClient } from "../state/researchMediaClient.ts";
 import type { ObjectStorageInput, ObjectStorageStatus } from "../domain/researchObjectStorage.ts";
@@ -61,7 +63,7 @@ export default function ResearchLibraryStorage({
   onBusyChange: (busy: boolean) => void;
 }) {
   useLocale();
-  const { controller } = library;
+  const { controller, autosave } = library;
   const { profile } = useLibraryWorkspace();
   const [directory, setDirectory] = useState(library.directory ?? "");
   const [inspection, setInspection] = useState<LibraryInspection | null>(null);
@@ -204,6 +206,28 @@ export default function ResearchLibraryStorage({
       className="research-library-dialog mewiki-storage-content"
       data-testid="research-library-storage"
     >
+      <section hidden={section !== "storage"} id="setting-autosave" tabIndex={-1}>
+        <div className="mewiki-setting-row mewiki-setting-switch">
+          <div className="research-autosave-heading">
+            <label htmlFor="research-autosave-enabled"><strong>{t("笔记自动保存")}</strong></label>
+            <UiInfo label={t`${t("笔记自动保存")}设置说明`}>
+              <p>{t("设置停止编辑后写入本地文件的等待时间。")}</p>
+              <p>{t("此设置在本机按资料库记忆。关闭后仍会保留浏览器缓存，支持 Ctrl+S 手动保存，切换资料库前也会保存。")}</p>
+            </UiInfo>
+          </div>
+          <input type="checkbox" role="switch" id="research-autosave-enabled" aria-label={t("笔记自动保存")}
+            checked={autosave.enabled} disabled={busy}
+            onChange={event => controller.setAutosave({ ...autosave, enabled: event.currentTarget.checked })} />
+        </div>
+        <div className="mewiki-setting-row">
+          <label htmlFor="research-autosave-delay"><strong>{t("自动保存间隔")}</strong></label>
+          <select id="research-autosave-delay" aria-label={t("自动保存间隔")} value={autosave.delayMs}
+            disabled={busy || !autosave.enabled}
+            onChange={event => controller.setAutosave({ ...autosave, delayMs: Number(event.currentTarget.value) })}>
+            {autosaveDelays.map(delay => <option key={delay} value={delay}>{t`${delay / 1000} 秒`}</option>)}
+          </select>
+        </div>
+      </section>
       <section className="research-storage-section" hidden={section !== "storage"} id="setting-storage" tabIndex={-1}>
         <div className="research-storage-heading">
           <FolderOpen size={17} />
@@ -211,7 +235,9 @@ export default function ResearchLibraryStorage({
         </div>
         <p>
           {library.directory
-            ? t("基础理论、研究记录、符号词典、标签、公式关联与理论地图统一保存。编辑后自动写入本地文件。")
+            ? autosave.enabled
+              ? t("基础理论、研究记录、符号词典、标签、公式关联与理论地图统一保存。编辑后自动写入本地文件。")
+              : t("基础理论、研究记录、符号词典、标签、公式关联与理论地图统一保存。按 Ctrl+S 可写入本地文件。")
             : t("当前资料暂存于此浏览器。设置本地目录后，笔记与附件可迁移到资料库文件夹。")}</p>
         <small>
           {library.directory
@@ -287,7 +313,7 @@ export default function ResearchLibraryStorage({
             <p>
               {inspection.exists
                 ? t("打开后读取此目录内容，当前页面内容会先保存为独立备份。")
-                : t("先备份浏览器原始数据，再写入完整资料库；回读校验成功后启用自动保存。")}
+                : t("先备份浏览器原始数据，再写入完整资料库并回读校验。")}
             </p>
             <button
               type="button"
@@ -302,7 +328,7 @@ export default function ResearchLibraryStorage({
                   setInspection(null);
                   setDirectory(controller.getSnapshot().directory ?? "");
                   await loadHistory();
-                  setNotice("本地自动保存已启用");
+                  setNotice("已连接本地资料库。");
                 })
               }
             >
@@ -529,7 +555,7 @@ export default function ResearchLibraryStorage({
       )}
       {notice && (
         <p className="research-storage-notice" role="status">
-          {localizeError(notice)}
+          {notice === "已连接本地资料库。" && autosave.enabled ? t("本地自动保存已启用") : localizeError(notice)}
         </p>
       )}
     </div>

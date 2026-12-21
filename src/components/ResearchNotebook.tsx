@@ -69,6 +69,8 @@ import {
   Settings2,
   Maximize2,
   Minimize2,
+  MoveHorizontal,
+  Save,
   ChevronsLeft,
   ChevronsRight,
   Pencil,
@@ -156,6 +158,8 @@ import ResearchNoteTree from "./ResearchNoteTree.tsx";
 import ResearchNoteMoreMenu, {
   type ResearchNoteMenuAction,
 } from "./ResearchNoteMoreMenu.tsx";
+import ResearchNoteWidth from "./ResearchNoteWidth.tsx";
+import { useNoteWidth } from "../state/useNoteWidth.ts";
 import ResearchTheoryMap from "./ResearchTheoryMap.tsx";
 import ResearchTheoryDocuments from "./ResearchTheoryDocuments.tsx";
 import {
@@ -521,8 +525,12 @@ export default function ResearchNotebook({
   const [copiedResearchBlock, setCopiedResearchBlock] = useState<{ libraryId: string; token: string; block: ResearchNotebookBlock } | null>(null);
   const library = useResearchLibrary();
   const { controller } = library;
+  const notebookShell = useRef<HTMLDivElement>(null);
   const saveFocus = useRef<HTMLElement>(null);
   const [manualSaveNote, setManualSaveNote] = useState("");
+  const [noteWidth, setNoteWidth] = useNoteWidth(workspace.profile.id);
+  const [widthTrigger, setWidthTrigger] = useState<HTMLButtonElement | null>(null);
+  const manualSave = !!library.directory && !library.autosave.enabled;
   const [fullPage, setFullPage] = useState(false);
   const [readOnly, setReadOnly] = useState(loadReadOnlyMode);
   const [removedBlocks, setRemovedBlocks] = useState<Record<string, RemovedResearchBlock[]>>({});
@@ -692,13 +700,18 @@ export default function ResearchNotebook({
     return () => window.removeEventListener("keydown", shortcut);
   }, [activeReadingPane?.id, canUndoBlockDeletion, undoBlockDeletion]);
 
+  const saveNow = useCallback(() => {
+    if (controller.getSnapshot().busy || workspace.switching) return;
+    setManualSaveNote(note.id);
+    void controller.flush().catch(() => { /* The controller publishes conflicts and errors. */ });
+  }, [controller, note.id, workspace.switching]);
   useEffect(() => {
-    if (!state.open || !showingNotes || settingsSection || !note.id) return;
+    if (!state.open || settingsSection || (!manualSave && (!showingNotes || !note.id))) return;
     const save = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "s") return;
-      const focusTarget = saveFocus.current;
-      if (!focusTarget) return;
-      const notebook = focusTarget.closest('dialog[data-testid="research-notebook"]');
+      const focusTarget = showingNotes ? saveFocus.current : null;
+      if (!focusTarget && !manualSave) return;
+      const notebook = notebookShell.current?.closest('dialog[data-testid="research-notebook"]');
       const active = document.activeElement;
       if (!notebook || !active || active.closest("dialog[open]") !== notebook || event.defaultPrevented) return;
       event.preventDefault();
@@ -707,16 +720,17 @@ export default function ResearchNotebook({
       if (active instanceof HTMLInputElement && active.hasAttribute("data-research-commit-on-blur")) {
         active.blur();
       } else if (active instanceof HTMLElement && (active.isContentEditable || active.matches("input, textarea")) &&
-          (focusTarget.contains(active) || active.hasAttribute("data-research-text-picker-search")) &&
+          (readingRail.current?.contains(active) || active.hasAttribute("data-research-text-picker-search")) &&
           (!active.closest("[popover]") || active.hasAttribute("data-research-text-picker-search"))) {
-        focusTarget.focus({ preventScroll: true });
+        const pane = active.closest<HTMLElement>("[data-reading-pane-id]") ?? focusTarget;
+        if (pane) pane.focus({ preventScroll: true });
+        else active.blur();
       }
-      setManualSaveNote(note.id);
-      void controller.flush().catch(() => { /* The library controller publishes the existing conflict or save error. */ });
+      saveNow();
     };
     window.addEventListener("keydown", save, true);
     return () => window.removeEventListener("keydown", save, true);
-  }, [controller, note.id, settingsSection, showingNotes, state.open, workspace.switching]);
+  }, [controller, manualSave, note.id, saveNow, settingsSection, showingNotes, state.open, workspace.switching]);
   const compactHeader =
     showingNotes &&
     !!primaryPane &&
@@ -2207,6 +2221,17 @@ export default function ResearchNotebook({
     setPendingDeleteNoteId(null);
     setReadOnly((current) => !current);
   };
+  const widthAction: ResearchNoteMenuAction = {
+    id: "note-width", label: t("笔记宽度"), icon: <MoveHorizontal size={15} />,
+    onSelect: trigger => setWidthTrigger(trigger),
+  };
+  const saveAction: ResearchNoteMenuAction = {
+    id: "save-note", label: t("保存修改"), icon: <Save size={15} />, onSelect: saveNow,
+  };
+  const saveButton = manualSave && (
+    <button type="button" data-ui="icon-action" aria-label={saveAction.label} title={t("保存修改 · Ctrl/Cmd+S")}
+      disabled={library.busy || workspace.switching} onClick={saveNow}>{saveAction.icon}</button>
+  );
   const noteActions = (
     <div className="research-page-tools" role="toolbar" aria-label={t("笔记功能")}>
       <div className="research-page-tool-actions research-note-toolbar">
@@ -2250,6 +2275,14 @@ export default function ResearchNotebook({
                 </button>
               </>
             )}
+            {!state.theoryMaps?.noteViewOpen && (
+              <button type="button" data-ui="icon-action" aria-label={widthAction.label} title={widthAction.label}
+                aria-haspopup="dialog" aria-expanded={!!widthTrigger}
+                onClick={event => widthTrigger ? setWidthTrigger(null) : widthAction.onSelect(event.currentTarget)}>
+                {widthAction.icon}
+              </button>
+            )}
+            {saveButton}
             <button
               type="button"
               data-ui="icon-action"
@@ -2331,6 +2364,8 @@ export default function ResearchNotebook({
 
   const compactActions: ResearchNoteMenuAction[] = compactHeader
     ? [
+        widthAction,
+        ...(manualSave ? [saveAction] : []),
         {
           id: "action-3", label: t("管理笔记标签"),
           icon: <Tags size={15} />,
@@ -2426,6 +2461,7 @@ export default function ResearchNotebook({
     ) ?? menuPanel!.trigger;
   const windowActions = (
     <div className="research-notebook-actions">
+      {(!showingNotes || !primaryPane || emptyLibrary) && saveButton}
       {showingNotes && (
         <ResearchNoteMoreMenu
           key={note.id}
@@ -2678,7 +2714,7 @@ export default function ResearchNotebook({
           setOutlineCollapsed(false);
         }}
       >
-        <div className="research-notebook-shell" hidden={settingsSection !== null}>
+        <div ref={notebookShell} className="research-notebook-shell" hidden={settingsSection !== null}>
           <IntegrationNotice />
           {publicationError && <p className="research-notebook-import-error" role="alert">{localizeError(publicationError)}</p>}
           <input
@@ -2877,6 +2913,8 @@ export default function ResearchNotebook({
                       ref={readingRail}
                       hidden={!showingNotes || !!activeImagePage}
                       className={`research-reading-rail${extraPanes.length ? " has-splits" : ""}`}
+                      data-fixed-note-width={noteWidth !== "full" || undefined}
+                      style={{ "--research-note-display-width": noteWidth === "full" ? "none" : `${noteWidth}mm` } as CSSProperties}
                       aria-label={t("笔记分屏阅读")}
                     >
                       {primaryPane ? (
@@ -2969,6 +3007,11 @@ export default function ResearchNotebook({
                               <div className="research-note-header-actions">
                                 {!compactHeader && noteActions}
                                 {windowActions}
+                                {widthTrigger && !settingsSection && <ResearchNoteWidth trigger={widthTrigger} width={noteWidth}
+                                  onChange={setNoteWidth} onClose={restore => {
+                                    if (restore) widthTrigger.focus({ preventScroll: true });
+                                    setWidthTrigger(null);
+                                  }} />}
                               </div>
                             </div>
 
@@ -3283,7 +3326,7 @@ export default function ResearchNotebook({
                               />
                               <div className="research-note-times">
                                 <ResearchNoteReviewTime note={note} />
-                                {manualSaveNote === note.id && <span className="research-note-updated" role="status" data-testid="research-note-save-feedback"
+                                {(manualSaveNote === note.id || (manualSave && library.status !== "saved")) && <span className="research-note-updated" role="status" data-testid="research-note-save-feedback"
                                   title={localizeError(library.error || library.cacheError)}>
                                   {library.cacheError ? t("保存异常") : library.status === "browser" ? t("浏览器中已保存") : librarySaveLabel(library)}
                                 </span>}

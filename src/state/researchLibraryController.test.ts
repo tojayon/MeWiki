@@ -1,11 +1,13 @@
 import { createNotebookFixture as createResearchNotebook } from "../domain/testUtils/notebook.ts";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { notebookAutosaveKey, readNotebookAutosave } from "./notebookAutosave.ts";
+import { createLibrarySession } from "./researchLibrarySession.ts";
 import {
   createResearchLibraryFile,
   type ResearchLibraryFile,
 } from "./researchLibraryFile.ts";
-import { ResearchLibraryController } from "./researchLibraryController.ts";
+import { ResearchLibraryController, type LibraryPendingRecovery } from "./researchLibraryController.ts";
 import {
   ResearchLibraryHttpError,
   type ResearchLibraryTransport,
@@ -50,11 +52,13 @@ async function fixture() {
     importBackup: async () => ({ directory: "D:/library", file }),
   };
   const cached: string[] = [];
+  const pending = vi.fn<(value: LibraryPendingRecovery | null) => void>();
   const controller = new ResearchLibraryController({
     client,
     state: createResearchNotebook(),
     delay: 60_000,
     cache: {
+      pending,
       write: (state) => {
         cached.push(state.notes[0].title);
       },
@@ -73,6 +77,7 @@ async function fixture() {
     edit,
     writes,
     cached,
+    pending,
     file: () => file,
     setFile: (next: ResearchLibraryFile) => {
       file = next;
@@ -84,6 +89,164 @@ async function fixture() {
     },
   };
 }
+
+describe("notebook autosave preferences", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("keeps preferences local to the library and reads changes from other windows without echoing them", () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: vi.fn((key: string, value: string) => { values.set(key, value); }),
+    };
+    vi.stubGlobal("localStorage", storage);
+    vi.stubGlobal("sessionStorage", { getItem: () => null });
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal("document", new EventTarget());
+    const key = notebookAutosaveKey("one");
+    const session = createLibrarySession("one");
+    session.watchBrowser();
+    expect(session.controller.getSnapshot().autosave).toEqual({ enabled: true, delayMs: 600 });
+    const disabled = { enabled: false, delayMs: 10000 };
+    session.controller.setAutosave(disabled);
+    expect(readNotebookAutosave(storage, key)).toEqual(disabled);
+    expect(readNotebookAutosave(storage, notebookAutosaveKey("two"))).toEqual({ enabled: true, delayMs: 600 });
+    values.set(key, JSON.stringify({ enabled: true, delayMs: 5000 }));
+    window.dispatchEvent(Object.assign(new Event("storage"), { key }));
+    expect(session.controller.getSnapshot().autosave).toEqual({ enabled: true, delayMs: 5000 });
+    session.stop();
+    values.set(key, JSON.stringify({ enabled: false, delayMs: -1 }));
+    session.watchBrowser();
+    expect(session.controller.getSnapshot().autosave).toEqual({ enabled: false, delayMs: 600 });
+    values.delete(key);
+    window.dispatchEvent(Object.assign(new Event("storage"), { key: null }));
+    expect(session.controller.getSnapshot().autosave).toEqual({ enabled: true, delayMs: 600 });
+    expect(storage.setItem).toHaveBeenCalledTimes(1);
+    storage.setItem.mockImplementationOnce(() => { throw new Error("Storage unavailable"); });
+    session.controller.setAutosave(disabled);
+    expect(session.controller.getSnapshot().autosave).toEqual(disabled);
+    expect(session.controller.getSnapshot().cacheError).toContain("自动保存设置");
+    session.dispose();
+  });
+
+  it("cancels queued and background saves but keeps drafts recoverable and allows explicit saves", async () => {
+    vi.useFakeTimers();
+    const f = await fixture();
+    await f.controller.initialize();
+    f.edit("已安排定时保存");
+    f.controller.setAutosave({ enabled: false, delayMs: 600 });
+    const unregister = f.controller.registerSettingsDraft(() => {
+      unregister();
+      f.edit("后台保留的草稿");
+    });
+    await f.controller.flush("automatic");
+    vi.advanceTimersByTime(60_000);
+    expect(f.controller.getSnapshot().status).toBe("pending");
+    expect(f.controller.hasUnsavedChanges()).toBe(true);
+    expect(f.cached.at(-1)).toBe("后台保留的草稿");
+    expect(f.pending.mock.lastCall?.[0]?.notebook.notes[0].title).toBe("后台保留的草稿");
+    expect(f.writes).toEqual([]);
+    await f.controller.flush();
+    expect(f.writes).toEqual(["后台保留的草稿"]);
+    expect(f.pending).toHaveBeenLastCalledWith(null);
+    expect(f.controller.hasUnsavedChanges()).toBe(false);
+    f.controller.dispose();
+  });
+
+  it("schedules pending work from the latest edit when re-enabled or retimed", async () => {
+    vi.useFakeTimers();
+    const f = await fixture();
+    await f.controller.initialize();
+    const save = vi.spyOn(f.controller.client, "save");
+    f.controller.setAutosave({ enabled: false, delayMs: 1000 });
+    f.edit("等待重新开启");
+    f.controller.setAutosave({ enabled: true, delayMs: 1000 });
+    vi.advanceTimersByTime(900);
+    f.controller.setAutosave({ enabled: true, delayMs: 3000 });
+    vi.advanceTimersByTime(2999);
+    expect(save).not.toHaveBeenCalled();
+    f.edit("继续编辑");
+    vi.advanceTimersByTime(2999);
+    expect(save).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(save).toHaveBeenCalledTimes(1);
+    await f.controller.flush();
+    expect(f.writes).toEqual(["继续编辑"]);
+    f.controller.dispose();
+  });
+
+  it.each(["automatic", "manual"] as const)("does not drain a later edit when autosave is disabled during a %s write", async mode => {
+    vi.useFakeTimers();
+    const f = await fixture();
+    await f.controller.initialize();
+    const gate = f.blockSave();
+    f.edit("已经发出的保存");
+    const saving = f.controller.flush(mode);
+    f.edit("保持待保存");
+    vi.advanceTimersByTime(60_000);
+    f.controller.setAutosave({ enabled: false, delayMs: 600 });
+    gate.resolve();
+    await saving;
+    expect(f.writes).toEqual(["已经发出的保存"]);
+    expect(f.controller.getSnapshot().status).toBe("pending");
+    expect(f.pending.mock.lastCall?.[0]?.baseRevision).toBe(f.file().revision);
+    await f.controller.flush();
+    expect(f.writes).toEqual(["已经发出的保存", "保持待保存"]);
+    f.controller.dispose();
+  });
+
+  it("keeps the new delay when an older automatic write finishes", async () => {
+    vi.useFakeTimers();
+    const f = await fixture();
+    await f.controller.initialize();
+    const gate = f.blockSave();
+    f.edit("正在保存");
+    const saving = f.controller.flush("automatic");
+    f.edit("按新间隔保存");
+    f.controller.setAutosave({ enabled: true, delayMs: 5000 });
+    gate.resolve();
+    await saving;
+    vi.advanceTimersByTime(4999);
+    expect(f.writes).toEqual(["正在保存"]);
+    expect(f.controller.getSnapshot().status).toBe("pending");
+    vi.advanceTimersByTime(1);
+    expect(f.controller.getSnapshot().status).toBe("saving");
+    await f.controller.flush();
+    expect(f.writes).toEqual(["正在保存", "按新间隔保存"]);
+    f.controller.dispose();
+  });
+
+  it("respects the disabled preference on recovery and retains conflict protection after enabling", async () => {
+    vi.useFakeTimers();
+    const f = await fixture();
+    const draft = structuredClone(f.file().notebook);
+    draft.notes[0].title = "恢复后仍待手动保存";
+    const controller = new ResearchLibraryController({
+      client: f.controller.client,
+      state: draft,
+      autosave: { enabled: false, delayMs: 600 },
+      recovery: { directory: "D:/library", baseRevision: f.file().revision, notebook: draft },
+      cache: { write: () => {}, original: () => null },
+    });
+    await controller.initialize();
+    // Switching into a library checks the disk revision a second time.
+    await controller.retry("automatic");
+    vi.advanceTimersByTime(60_000);
+    expect(controller.getSnapshot().status).toBe("pending");
+    f.setFile(await createResearchLibraryFile(createResearchNotebook()));
+    await controller.synchronize();
+    controller.setAutosave({ enabled: true, delayMs: 600 });
+    vi.advanceTimersByTime(600);
+    expect(controller.getSnapshot().status).toBe("conflict");
+    expect(f.writes).toEqual([]);
+    controller.dispose();
+    f.controller.dispose();
+  });
+});
 
 describe("research library autosave coordination", () => {
   it("includes pending settings once in explicit saves, scoped to their own library", async () => {

@@ -49,6 +49,23 @@ test("opens a full settings page, commits input and returns to the same note and
   await expect(title).toBeFocused();
 });
 
+test("finds autosave preferences and keeps their controls accessible on a phone", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const settings = await openSettingsSection(page);
+  await settings.getByRole("searchbox", { name: "搜索设置" }).fill("自动保存频率");
+  await settings.getByRole("button", { name: /笔记自动保存/ }).click();
+  const toggle = settings.getByRole("switch", { name: "笔记自动保存" });
+  const delay = settings.getByRole("combobox", { name: "自动保存间隔" });
+  await expect(toggle).toBeInViewport();
+  await expect(delay).toBeInViewport();
+  await expect(delay.locator("option")).toHaveText(["0.6 秒", "1 秒", "3 秒", "5 秒", "10 秒", "30 秒", "60 秒"]);
+  await expectNoOverflow(page);
+  await settings.screenshot({ path: info.outputPath("autosave-mobile.png") });
+  await toggle.uncheck();
+  await expect(delay).toBeDisabled();
+});
+
 test("searches settings across languages and preserves storage drafts between categories", async ({ page }) => {
   await page.goto("/");
   const settings = await openSettingsSection(page, "storage");

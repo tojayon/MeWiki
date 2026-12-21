@@ -1,11 +1,12 @@
 import { createResearchContentBlock, deleteResearchNote, insertResearchBlock, normalizeResearchBlock, removeResearchBlock, updateResearchNote, type FormulaDerivationReference, type ResearchNote, type ResearchNotebookBlock, type ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { findResearchBlock, flattenResearchBlocks, getResearchBlockContainer, updateResearchBlockTree, type ResearchBlockContainer } from '../domain/researchBlockTree.ts';
 import { moveResearchBlock } from '../domain/researchBlockMovement.ts';
-import { addSymbolEntry, createSymbolEntry, deleteSymbolEntry, symbolEntryError, updateSymbolEntry, type ResearchSymbolEntry } from '../domain/researchDictionary.ts';
+import { addSymbolEntry, createSymbolEntry, deleteSymbolEntry, symbolEntryError, updateSymbolEntry, formulaPartsToTex, type FormulaLayout, type FormulaPart, type ResearchSymbolEntry } from '../domain/researchDictionary.ts';
 import { addTermEntry, createTermEntry, deleteTermEntry, dictionaryReferenceId, dictionaryReferenceKind, researchTermAliases, termEntryError, termReferenceSelection, updateTermEntry, type ResearchTermEntry } from '../domain/researchTerms.ts';
 import { applyResearchNoteMetadata, getResearchNoteMetadata, noteMetadataKeys, type ResearchFrontmatter } from '../domain/researchFrontmatter.ts';
 import { addTheoryMapDocument, deleteTheoryMapDocument, ensureTheoryMaps, removeTheoryRelation, saveTheoryRelation, theoryRelationError, updateTheoryMapDocument, type ResearchTheoryMapState, type TheoryDocumentView, type TheoryMapDocument, type TheoryMapWorkspace, type TheoryRelation } from '../domain/researchTheoryMap.ts';
 import { formulaLatexError } from '../domain/formulaLatex.ts';
+import { convertFormulaTex, formulaTransferError } from '../domain/formulaTransfer.ts';
 import { formulaMetadataError, formulaSourceError, resolveFormulaSource } from '../domain/researchFormulaLinks.ts';
 import { isResearchRichBlock, normalizeResearchRichBlock } from '../domain/researchRichContent.ts';
 import { normalizeMediaBlock } from '../domain/researchMedia.ts';
@@ -187,14 +188,50 @@ function mapContext(state: ResearchNotebookState, mapId: string): ResearchNotebo
   return { ...next, view: 'maps', theoryMaps: { ...next.theoryMaps!, activeMapId: mapId } };
 }
 
+// Freeze the actual visual items in the proposal. Approval and replay must not
+// resolve the same notation against a newer (or wider) dictionary.
+function prepareFormulaFields(state: ResearchNotebookState, edit: AiNativeEdit, readDictionaryIds?: ReadonlySet<string>) {
+  const current = edit.action === 'block-update' ? blockFor(state, edit) : undefined;
+  if (current ? current.type !== 'formula' : edit.blockType !== 'formula') return;
+  const previous = current?.type === 'formula' ? current : undefined;
+  const fields = edit.fields;
+  validateAiFields(fields, aiBlockFields.formula);
+  let parts = fields.parts as FormulaPart[] | undefined;
+  if (!parts?.length) {
+    if (parts && !fields.tex) fail('可视化公式需要完整的公式项。');
+    // Leave existing source-only blocks in source mode unless explicitly converted.
+    if (typeof fields.tex !== 'string' || (previous && !previous.parts)) return;
+    if (previous && fields.tex === previous.tex) {
+      delete fields.parts;
+      delete fields.tex;
+      return;
+    }
+    if (previous?.parts?.some(part => part.type === 'symbol' && part.source)) {
+      fail('公式包含结果来源，请提交完整 parts 并保留未改动的 source。');
+    }
+    const symbols = state.symbols.filter(entry => readDictionaryIds?.has('symbol:' + entry.id));
+    const parsed = convertFormulaTex(fields.tex, symbols, aiBlockFields.formula.parts.maxItems);
+    if (parsed.error) fail(parsed.error);
+    parts = parsed.parts;
+    fields.parts = parts;
+    fields.layout ??= previous?.layout ?? parsed.layout;
+  }
+  const layout = (fields.layout as FormulaLayout | undefined) ?? previous?.layout ?? 'aligned';
+  const error = formulaTransferError(parts, state, undefined, layout);
+  if (error) fail(error);
+  fields.tex = formulaPartsToTex(parts, state.symbols, layout).tex;
+  validateAiFields(fields, aiBlockFields.formula);
+}
+
 /** Validate and freeze generated IDs once, before exposing the concrete review proposal. */
-export function prepareNativeEdit(state: ResearchNotebookState, input: unknown): AiNativeEdit {
+export function prepareNativeEdit(state: ResearchNotebookState, input: unknown, readDictionaryIds?: ReadonlySet<string>): AiNativeEdit {
   validateAiNativeInput(input);
   if (JSON.stringify(input).length > 40000) fail('AI 内容为空或超过允许长度。');
   const edit: AiNativeEdit = { ...clone(input), fields: clone(input.fields ?? {}) as Record<string, unknown>, generatedId: crypto.randomUUID(), generatedAt: new Date().toISOString() } as unknown as AiNativeEdit;
   if (edit.fields.outputs && ['block-insert', 'block-update'].includes(edit.action)) {
     edit.fields.outputs = (edit.fields.outputs as { id?: string }[]).map(output => ({ ...output, id: output.id ?? crypto.randomUUID() }));
   }
+  if (edit.action === 'block-insert' || edit.action === 'block-update') prepareFormulaFields(state, edit, readDictionaryIds);
   if (edit.action === 'block-insert') {
     const type = edit.blockType ?? fail('请选择要插入的内容类型。');
     if (type === 'external' || type === 'evidence') fail('外部来源内容由用户通过对应插件插入。');

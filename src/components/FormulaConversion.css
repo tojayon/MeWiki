@@ -1,0 +1,36 @@
+.research-note-block.is-formula .research-formula-convert-button {
+  position: absolute;
+  top: 6px;
+  right: 31px;
+  z-index: 2;
+  opacity: 0;
+  color: var(--mewiki-ui-ink);
+}
+.research-note-block.is-formula[data-block-actions-active="true"] > .research-formula-composer > .research-formula-convert-button,
+.research-note-block.is-formula .research-formula-convert-button:is(:focus-visible, [aria-expanded="true"]) { opacity: 1; }
+.research-formula-inline-editor.research-formula-conversion {
+  width: min(500px, calc(100vw - 24px));
+  gap: 10px;
+  padding: 12px;
+  font-size: calc(var(--mewiki-interface-unit, 1px) * 13);
+  overflow-wrap: anywhere;
+}
+.formula-conversion-preview {
+  overflow: auto;
+  flex: none;
+  max-height: 40dvh;
+  padding: 8px;
+  background: var(--mewiki-ui-surface-muted);
+  border-radius: 4px;
+  font-size: calc(var(--mewiki-document-unit, 1px) * 18);
+}
+.research-formula-conversion summary { cursor: pointer; }
+.research-formula-conversion details p { color: var(--mewiki-ui-secondary); margin: 5px 0; }
+.research-formula-conversion details code { display: block; white-space: pre-wrap; }
+.research-formula-conversion > .research-formula-inline-editor-actions {
+  position: sticky;
+  bottom: -12px;
+  margin-bottom: -12px;
+  padding-block: 6px 12px;
+  background: var(--mewiki-ui-surface);
+}

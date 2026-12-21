@@ -12,8 +12,8 @@ export interface AiNativeProposal {
 export interface AiNativeApprovedChange {
   proposalId: string; libraryId: string; target: string; targetId: string; before: unknown; after: string; baseline?: string; effects?: AiNativeEffect[];
 }
-export function createNativeProposal(state: ResearchNotebookState, libraryId: string, input: unknown): AiNativeProposal {
-  const edit = prepareNativeEdit(state, input), { target, id } = nativeEditTarget(edit);
+export function createNativeProposal(state: ResearchNotebookState, libraryId: string, input: unknown, readDictionaryIds?: ReadonlySet<string>): AiNativeProposal {
+  const edit = prepareNativeEdit(state, input, readDictionaryIds), { target, id } = nativeEditTarget(edit);
   const before = nativeEntity(state, target, id), after = nativeEntity(runNativeEdit(state, edit), target, id);
   let title = before && 'title' in before ? before.title : before && 'name' in before ? before.name : after && 'title' in after ? after.title : after && 'name' in after ? after.name : '内容修改';
   if (edit.action === 'flow-step-update' && before && 'blocks' in before) {

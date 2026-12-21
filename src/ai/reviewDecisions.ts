@@ -54,7 +54,17 @@ export function reviseAiProposal(state: ResearchNotebookState, proposal: AiPropo
   let adjusted: AiProposal;
   if (proposal.kind === 'native') {
     const { generatedId, generatedAt, block, ...input } = proposal.edit;
-    const edit = prepareNativeEdit(base, { ...input, ...(adjustment.title !== undefined ? { title: adjustment.title } : {}), fields: { ...input.fields, ...adjustment.fields } });
+    const fields = { ...input.fields, ...adjustment.fields };
+    const originalParts = input.fields.parts;
+    const knownSymbols = new Set<string>();
+    if (Array.isArray(originalParts) && fields.tex !== input.fields.tex && nativeFingerprint(fields.parts) === nativeFingerprint(originalParts)) {
+      // The form submits all fields. Reparse a source edit instead of letting
+      // the unchanged item list silently replace the user's new expression.
+      if (originalParts.some(part => part.source)) throw new Error('公式包含结果来源，请提交完整 parts 并保留未改动的 source。');
+      for (const part of originalParts) if (part.type === 'symbol') knownSymbols.add('symbol:' + part.entryId);
+      delete fields.parts;
+    }
+    const edit = prepareNativeEdit(base, { ...input, ...(adjustment.title !== undefined ? { title: adjustment.title } : {}), fields }, knownSymbols);
     edit.generatedId = generatedId; edit.generatedAt = generatedAt;
     if (block) edit.block = { ...block, ...edit.fields, id: generatedId } as typeof block;
     runNativeEdit(base, edit);

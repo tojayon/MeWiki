@@ -5,6 +5,7 @@ import { formulaPartsToTex, type FormulaPart } from "./researchDictionary.ts";
 import {
   FORMULA_CLIPBOARD_MIME,
   cloneFormulaParts,
+  convertFormulaTex,
   moveFormulaSelection,
   normalizeFormulaSelection,
   parseFormulaClipboard,
@@ -18,6 +19,58 @@ const op = (operator: Extract<FormulaPart, { type: "operator" }>['operator']): F
 const symbol = (entryId: string, bindings: Record<string, string> = {}): Extract<FormulaPart, { type: "symbol" }> => ({ type: "symbol", entryId, bindings });
 
 describe("formula transfer transactions", () => {
+  it("converts aligned vector equations with dictionary links and local TeX fallback", () => {
+    const { symbols } = createResearchNotebook();
+    const source = "\\begin{aligned}\\dot{\\boldsymbol{x}}(t)&=\\boldsymbol{A}\\boldsymbol{x}(t)+\\boldsymbol{B}\\boldsymbol{u}(t)+\\boldsymbol{n}(t),\\qquad \\boldsymbol{x}(0)=\\boldsymbol{x}_0\\\\\\boldsymbol{Q}_{\\mathrm n}&=\\boldsymbol{G}\\boldsymbol{G}^{\\mathsf T}.\\end{aligned}";
+    const result = convertFormulaTex(source, symbols);
+    expect(result.error).toBeUndefined();
+    expect(result.parts[0]).toMatchObject({ type: "symbol", entryId: "example-rate", bindings: { x3: "(t)" } });
+    expect(result.parts).toContainEqual({ type: "latex", tex: "\\boldsymbol{n}" });
+    expect(result.parts).toContainEqual(op("doubleSpace"));
+    expect(result.parts).toContainEqual({ type: "lineBreak" });
+    expect(result.parts.filter(item => item.type === "alignmentPoint")).toHaveLength(2);
+    const text = formulaPartsToTex(result.parts, symbols, result.layout).tex;
+    expect(text).toContain("\\mathsf T");
+    expect(text).toContain("\\mathrm n");
+    expect(text).toContain("\\boldsymbol{x}_{0}");
+    expect(text).toContain("\\boldsymbol{B}\\boldsymbol{u}(t)");
+    expect(parseFormulaText(source, symbols).error).toBeTruthy();
+  });
+
+  it("keeps nested environments intact and exposes ambiguous candidates without choosing one", () => {
+    const { symbols } = createResearchNotebook();
+    const entry = symbols.find(item => item.id === "example-index")!;
+    const matrix = "\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}";
+    const result = convertFormulaTex("p=\\frac{q_i}{2}+" + matrix, [entry, { ...entry, id: "other" }]);
+    expect(result.error).toBeUndefined();
+    expect(result.parts[0]).toEqual({ type: "latex", tex: "p" });
+    expect(result.choices.get(result.parts[0])?.map(item => item.entryId)).toEqual([entry.id, "other"]);
+    expect(result.parts).toContainEqual(op("fractionStart"));
+    expect(result.parts.at(-1)).toEqual({ type: "latex", tex: matrix });
+    expect(result.parts.some(item => item.type === "alignmentPoint")).toBe(false);
+    expect(convertFormulaTex("\\begin{gathered}a\\\\b\\end{gathered}", []).layout).toBe("centered");
+  });
+
+  it("does not create partial items from invalid or forbidden input", () => {
+    for (const tex of ["", "\\frac{1}", "x_1_2", "\\href{https://example.org}{x}", "\\unknown{p}"]) {
+      const result = convertFormulaTex(tex, []);
+      expect(result.error, tex).toBeTruthy();
+      expect(result.parts).toEqual([]);
+    }
+  });
+
+  it("preserves unsupported structures and scoped commands without dropping surrounding terms", () => {
+    const expression = "z=\\sqrt[4]{x}+\\left.\\frac{1}{2}\\right|_0^1";
+    const result = convertFormulaTex(expression, []);
+    expect(result.parts).toContainEqual({ type: "latex", tex: "\\sqrt[4]{x}" });
+    expect(result.parts).toContainEqual({ type: "latex", tex: "\\left.\\frac{1}{2}\\right|" });
+    expect(result.parts).toContainEqual(op("plus"));
+    for (const tex of ["\\color{red}x+1", "\\begin{array}{rl}a&=1\\\\b&=2\\end{array}"]) {
+      expect(convertFormulaTex(tex, []).parts).toEqual([{ type: "latex", tex }]);
+    }
+    expect(convertFormulaTex("x+y", [], 2).parts).toEqual([{ type: "latex", tex: "x+y" }]);
+  });
+
   it("preserves custom LaTeX atoms across rendering, selection, clipboard and undoable replacement", () => {
     const parts: FormulaPart[] = [{ type: "latex", tex: "\\mathscr{F}\\!\\left[\\frac{a}{b}\\right]" }];
     expect(formulaPartsToTex(parts, []).tex).toBe("{\\mathscr{F}\\!\\left[\\frac{a}{b}\\right]}");

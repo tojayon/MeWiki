@@ -8,6 +8,18 @@ import { applyAiProposalGroup } from './proposalGroup.ts';
 import { createAiSession, readAiSession, writeAiSession } from './session.ts';
 
 describe('inline AI review decisions', () => {
+  it('rebuilds visual items when adjusting only the source of a pending formula', () => {
+    const state = createNotebookFixture(), noteId = 'fixture-definition';
+    const proposal = createNativeProposal(state, 'a', { action: 'block-insert', noteId, blockType: 'formula', fields: { tex: 'x+1' } }, new Set(['symbol:example-x']));
+    const adjusted = reviseAiProposal(state, proposal, { fields: { ...proposal.edit.fields, tex: 'x+2' } }, 'a');
+    const applied = applyAiProposal(state, adjusted, 'a');
+    expect(applied.state.notes.find(note => note.id === noteId)!.blocks.at(-1)).toMatchObject({
+      id: proposal.edit.generatedId, tex: 'x+2',
+      parts: [{ type: 'symbol', entryId: 'example-x' }, { type: 'operator', operator: 'plus' }, { type: 'operator', operator: 'two' }],
+    });
+    expect(undoAiChange(applied.state, applied.change, 'a').notes).toEqual(state.notes);
+  });
+
   it('preserves an approved text edit when the next suggestion changes another span in the same block', () => {
     const state = createNotebookFixture(), id = 'fixture-definition';
     state.notes.find(note => note.id === id)!.blocks = [{ id: 'text', type: 'paragraph', text: '甲类设备负责采集，乙类设备负责输出。' }];

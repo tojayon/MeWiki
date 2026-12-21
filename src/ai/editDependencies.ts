@@ -46,8 +46,8 @@ export function noteEditDependenciesUnchanged(before: ResearchNote, current: Res
   }
   if (edit.action === 'block-update') {
     const dependencies = { ...edit.fields };
-    // Changing TeX clears parts; changing parts may also normalize the TeX.
-    if (a.block.type === 'formula' && ('tex' in dependencies || 'parts' in dependencies)) Object.assign(dependencies, { tex: true, parts: true });
+    // TeX, visual items and layout describe one expression.
+    if (a.block.type === 'formula' && ('tex' in dependencies || 'parts' in dependencies || 'layout' in dependencies)) Object.assign(dependencies, { tex: true, parts: true, layout: true });
     return fieldsUnchanged(a.block, b.block, dependencies);
   }
   if (edit.action === 'tab-update' && a.block.type === 'examples' && b.block.type === 'examples') {

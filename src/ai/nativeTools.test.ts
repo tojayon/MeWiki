@@ -113,7 +113,9 @@ describe('native Agent tool contract and review lifecycle', () => {
     const [proposal] = ctx.proposals;
     const applied = applyAiProposal(state, proposal, 'a');
     expect(applied.state.notes.find(item => item.id === note.id)?.blocks).toMatchObject([
-      { id: 'theorem', blocks: [{ type: 'formula', tex: 'x+1' }, formula] },
+      { id: 'theorem', blocks: [{ type: 'formula', tex: '{x}+1', parts: [
+        { type: 'latex', tex: 'x' }, { type: 'operator', operator: 'plus' }, { type: 'operator', operator: 'one' },
+      ] }, formula] },
     ]);
     const saved = { ...createAiSession('a'), proposals: [proposal], changes: [applied.change], appliedIds: [proposal.id] };
     const recovered = readAiSession('a', { getItem: () => JSON.stringify(saved) });

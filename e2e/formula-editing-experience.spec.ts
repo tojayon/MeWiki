@@ -1,6 +1,6 @@
 import { createNotebookFixture as createResearchNotebook } from "../src/domain/testUtils/notebook.ts";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { createResearchNote, type ResearchNotebookBlock } from "../src/domain/researchNotebook.ts";
+import { createResearchNote, type ResearchNotebookBlock, type ResearchNotebookState } from "../src/domain/researchNotebook.ts";
 import { type FormulaPart } from "../src/domain/researchDictionary.ts";
 import { enableNotebookEditing, runNotebookAction } from "./helpers/researchNotebook.ts";
 import { FORMULA_OPERATOR_USAGE_STORAGE_KEY } from "../src/state/formulaOperatorUsage.ts";
@@ -229,6 +229,95 @@ for (const width of [1440, 390]) test(`keeps a legacy TeX editor in its formula 
   expect(after[0]!.height).toBeCloseTo(before[0]!.height, 0);
   expect(after[1]!.y).toBeCloseTo(before[1]!.y, 0);
   expect(after[2]!.y).toBeCloseTo(before[2]!.y, 0);
+});
+
+for (const width of [1440, 390]) test('converts a TeX draft in place and edits its local fragment at ' + width + 'px', async ({ page }) => {
+  await page.setViewportSize({ width, height: 860 });
+  const panel = await openInputNote(page, {}, undefined, true);
+  const block = formula(panel, "legacy-tex");
+  const convert = block.getByRole("button", { name: "转为可视化公式", exact: true });
+  const dialog = block.getByRole("dialog", { name: "转为可视化公式" });
+  const confirm = dialog.getByRole("button", { name: "确认转换" });
+  const source = block.getByRole("textbox", { name: "公式 LaTeX" });
+  const tex = "\\begin{aligned}\\dot{\\boldsymbol{x}}(t)&=\\boldsymbol{A}\\boldsymbol{x}(t)+\\boldsymbol{n}\\end{aligned}";
+  await block.locator(".research-formula-read-expression").click();
+  await convert.click();
+  await dialog.getByRole("button", { name: "取消" }).click();
+  expect(await savedParts(page, "legacy-tex")).toBeUndefined();
+  await edit(block);
+  await source.fill("\\frac{");
+  await convert.click();
+  await expect(confirm).toBeDisabled();
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await expect(source).toHaveValue("\\frac{");
+  await source.fill(tex);
+  await convert.click();
+  await expect(dialog.locator(".katex")).toBeVisible();
+  await expect(dialog).toContainText("保留的 LaTeX 片段");
+  const bounds = (await dialog.boundingBox())!;
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+  await confirm.click();
+  await expect(surface(block)).toBeVisible();
+  await surface(block).press("Control+z");
+  await expect(source).toHaveValue(tex);
+  expect(await savedParts(page, "legacy-tex")).toBeUndefined();
+  await convert.click();
+  await confirm.click();
+  const parts = await savedParts(page, "legacy-tex");
+  expect(parts[0]).toMatchObject({ type: "symbol", entryId: "example-rate" });
+  expect(parts).toContainEqual({ type: "alignmentPoint" });
+  const index = parts.findIndex(item => item.type === "latex" && item.tex === "\\boldsymbol{n}");
+  expect(index).toBeGreaterThan(0);
+  await block.locator('[data-formula-index="' + index + '"]').dblclick();
+  const fragment = block.getByRole("textbox", { name: "LaTeX 数学符号" });
+  await expect(fragment).toHaveValue("\\boldsymbol{n}");
+  await fragment.fill("\\mathcal{N}");
+  await fragment.press("Enter");
+  await expect.poll(async () => (await savedParts(page, "legacy-tex"))[index]).toEqual({ type: "latex", tex: "\\mathcal{N}" });
+  await page.reload();
+  await expect(convert).toHaveCount(0);
+  await edit(block);
+  await expect(surface(block)).toBeVisible();
+  expect((await savedParts(page, "legacy-tex"))[index]).toEqual({ type: "latex", tex: "\\mathcal{N}" });
+});
+
+test("chooses a dictionary meaning during TeX conversion without changing formula metadata", async ({ page }) => {
+  const panel = await openInputNote(page, {}, undefined, true);
+  const metadata = {
+    caption: "推导结果", conditions: "测试条件", showExplanation: true,
+    outputs: [{ id: "output-p", entryId: "example-index", bindings: {} }],
+    derivationReferences: [{ title: "条件来源", sourceNoteId: "formula-other-note", blockIds: ["other-target"] }],
+  };
+  await page.evaluate(metadata => {
+    const key = "mewiki:research-notebook";
+    const state: ResearchNotebookState = JSON.parse(localStorage.getItem(key)!);
+    const symbol = state.symbols.find(entry => entry.id === "example-index")!;
+    state.symbols.push({ ...symbol, id: "alternative-p", name: "概率参数",
+      slots: symbol.slots.map(slot => slot.key === "x2" ? { ...slot, defaultValue: "j" } : slot) });
+    const block = state.notes[0].blocks.find(item => item.id === "legacy-tex")!;
+    Object.assign(block, metadata, { tex: "p_k=2" });
+    localStorage.setItem(key, JSON.stringify(state));
+  }, metadata);
+  await page.reload();
+  const block = formula(panel, "legacy-tex");
+  await block.getByText("推导结果", { exact: true }).click();
+  const convert = block.getByRole("button", { name: "转为可视化公式" });
+  await convert.click();
+  const dialog = block.getByRole("dialog", { name: "转为可视化公式" });
+  const choice = dialog.getByRole("combobox");
+  await expect(choice).toHaveValue("");
+  await choice.selectOption("alternative-p");
+  await dialog.getByRole("button", { name: "确认转换" }).click();
+  await expect(surface(block)).toBeVisible();
+  await page.reload();
+  await expect(block.getByRole("button", { name: "条件来源" })).toBeVisible();
+  await expect(block.getByRole("button", { name: "查看符号 概率参数" })).toBeVisible();
+  const saved = await page.evaluate(() => {
+    const state: ResearchNotebookState = JSON.parse(localStorage.getItem("mewiki:research-notebook")!);
+    return state.notes[0].blocks.find(item => item.id === "legacy-tex");
+  });
+  expect(saved).toMatchObject({ ...metadata, id: "legacy-tex", type: "formula" });
+  expect((await savedParts(page, "legacy-tex"))[0]).toMatchObject({ type: "symbol", entryId: "alternative-p", bindings: { x2: "k" } });
 });
 
 test('inserts an alignment point before a selected equation without removing its symbols', async ({ page }) => {

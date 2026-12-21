@@ -303,7 +303,7 @@ type FormulaTexToken = { text: string; start: number; end: number };
 
 function tokenizeFormulaTex(tex: string): FormulaTexToken[] {
   const tokens: FormulaTexToken[] = [];
-  const pattern = /\\[a-zA-Z]+|\\\\|\\[\s\S]|[{}^_&()[\]|,:;+=<>*/-]|[^\s]/g;
+  const pattern = /\\[a-zA-Z]+|\\\\|\\[\s\S]|[{}^_&()[\]|,:;+=<>*/-]|[^\s]/gu;
   for (const match of tex.matchAll(pattern)) {
     const value = match[0];
     if (/^\s/.test(value)) continue;
@@ -336,9 +336,53 @@ function comparableTex(tex: string) {
   return tex.replace(/\\(?:left|right)\b/g, "").replace(/\s+/g, "").replace(/\{([^{}]*)\}/g, "$1");
 }
 
-/** Parse a conservative, dictionary-backed TeX expression into formula parts. */
-function parseFormulaTex(text: string, symbols: ResearchSymbolEntry[]): FormulaClipboardParseResult {
-  const unwrapped = previewFormulaTex(text);
+type SymbolChoice = Extract<FormulaPart, { type: "symbol" }>;
+type MixedMode = { choices: Map<FormulaPart, SymbolChoice[]> };
+
+// A matrix, a styled glyph or an unknown command with its arguments must
+// remain a single editable item. Its inner alignment marks belong to it.
+function fragmentEnd(tokens: FormulaTexToken[], start: number) {
+  const command = tokens[start].text;
+  let end = start + 1;
+  if (command === "\\left") {
+    let depth = 1;
+    while (end < tokens.length) {
+      const token = tokens[end++].text;
+      if (token === "\\left") depth++;
+      if (token === "\\right" && --depth === 0) return Math.min(tokens.length, end + 1);
+    }
+    return end;
+  }
+  if (command === "\\begin") {
+    let depth = 1;
+    while (end < tokens.length) {
+      const token = tokens[end++].text;
+      if (token === "\\begin") depth++;
+      if (token === "\\end" && --depth === 0) break;
+    }
+  } else if (command === "{") end = start;
+  else if (!command.startsWith("\\")) return end;
+  else if (command === "\\sqrt" && tokens[end]?.text === "[") {
+    while (end < tokens.length && tokens[end++].text !== "]") { /* index */ }
+    if (tokens[end]?.text !== "{") return Math.min(tokens.length, end + 1);
+  } else if (tokens[end]?.text !== "{" && /^\\(?:mathrm|mathsf|mathbf|boldsymbol|mathit|mathbb|mathcal|mathfrak|mathscr|mathtt|bm|text)$/.test(command)) {
+    return Math.min(end + 1, tokens.length);
+  }
+  while (tokens[end]?.text === "{") {
+    let depth = 1;
+    end++;
+    while (end < tokens.length) {
+      const token = tokens[end++].text;
+      if (token === "{") depth++;
+      if (token === "}" && --depth === 0) break;
+    }
+    if (command === "{" || command === "\\begin") break;
+  }
+  return end;
+}
+
+/** Clipboard parsing stays strict. Only an explicit conversion may retain unmatched TeX. */
+function parseFormulaTex(text: string, symbols: ResearchSymbolEntry[], mixed?: MixedMode, unwrapped = previewFormulaTex(text)): FormulaClipboardParseResult {
   if (unwrapped.diagnostic) return { error: unwrapped.diagnostic.message, errorRange: { start: unwrapped.diagnostic.start, end: unwrapped.diagnostic.end } };
   if (!unwrapped.tex) return { error: "剪贴板中没有可识别的公式片段。" };
   const tokens = tokenizeFormulaTex(unwrapped.tex);
@@ -403,8 +447,16 @@ function parseFormulaTex(text: string, symbols: ResearchSymbolEntry[]): FormulaC
       if (matched) {
         const source = unwrapped.tex.slice(matched.match.start, matched.match.end);
         const chosen = chooseMatchedSymbol(matched.match, source, symbols);
-        if (chosen.error) { failure = chosen.error; failureRange = { start: matched.match.start, end: matched.match.end }; return result; }
-        result.push(chosen.part!); cursor = matched.end;
+        if (chosen.error) {
+          if (!mixed) { failure = chosen.error; failureRange = { start: matched.match.start, end: matched.match.end }; return result; }
+          const part: FormulaPart = { type: "latex", tex: source };
+          mixed.choices.set(part, matched.match.candidates.map(entry => ({
+            type: "symbol", entryId: entry.id,
+            bindings: { x1: "", x2: "", x3: "", ...(matched.match.bindingsByEntryId?.[entry.id] ?? matched.match.bindings) },
+          })));
+          result.push(part);
+        } else result.push(chosen.part!);
+        cursor = matched.end;
       } else if (structure) {
         cursor += structure.tokens.length;
         const body = parseSequence(() => structure.closers.some((candidate) => matchTokenSequence(tokens, cursor, candidate.tokens) !== undefined));
@@ -415,16 +467,16 @@ function parseFormulaTex(text: string, symbols: ResearchSymbolEntry[]): FormulaC
         result.push({ type: "operator", operator: structure.operator }, ...body, { type: "operator", operator: closing.operator });
       } else if (["\\frac", "\\dfrac", "\\tfrac"].includes(tokens[cursor].text)) {
         cursor += 1;
-        const numerator = parseGroup();
-        const denominator = parseGroup();
+        const numerator = mixed && tokens[cursor]?.text !== "{" ? parseSingle() : parseGroup();
+        const denominator = mixed && tokens[cursor]?.text !== "{" ? parseSingle() : parseGroup();
         if (!numerator || !denominator) return result;
         result.push({ type: "operator", operator: "fractionStart" }, ...numerator, { type: "operator", operator: "fractionDivide" }, ...denominator, { type: "operator", operator: "groupClose" });
-      } else if (unary) {
+      } else if (unary && (!mixed || tokens[cursor + unary.tokens.length]?.text !== "[")) {
         cursor += unary.tokens.length;
-        const body = parseGroup();
+        const body = mixed && tokens[cursor]?.text !== "{" ? parseSingle() : parseGroup();
         if (!body) return result;
         result.push({ type: "operator", operator: unary.id }, ...body, { type: "operator", operator: "groupClose" });
-      } else if (tokens[cursor].text === "\\left") {
+      } else if (tokens[cursor].text === "\\left" && (!mixed || ["(", "[", "\\{"].includes(tokens[cursor + 1]?.text))) {
         const delimiter = tokens[cursor + 1]?.text;
         const opening = delimiter === "(" ? "leftParen" : delimiter === "[" ? "leftBracket" : delimiter === "\\{" ? "leftBrace" : undefined;
         if (!opening) { failure = `不支持的 TeX 分隔符：${delimiter ?? ""}`; return result; }
@@ -468,6 +520,11 @@ function parseFormulaTex(text: string, symbols: ResearchSymbolEntry[]): FormulaC
           cursor += 1; result.push({ type: "lineBreak" });
         } else if (tokens[cursor].text === "&") {
           cursor += 1; result.push({ type: "alignmentPoint" });
+        } else if (mixed) {
+          const end = fragmentEnd(tokens, cursor);
+          const tex = unwrapped.tex.slice(tokens[cursor].start, tokens[end - 1].end);
+          result.push({ type: "latex", tex });
+          cursor = end;
         } else {
           failure = `TeX 片段“${tokens[cursor].text}”没有对应的符号或运算符。`;
           return result;
@@ -515,7 +572,7 @@ function parseFormulaTex(text: string, symbols: ResearchSymbolEntry[]): FormulaC
     };
     const end = atomEnd(start);
     if (end === undefined) { failure = "TeX 角标缺少完整的内容。"; return; }
-    const parsed = parseFormulaTex(unwrapped.tex.slice(tokens[start].start, tokens[end - 1].end), symbols);
+    const parsed = parseFormulaTex(unwrapped.tex.slice(tokens[start].start, tokens[end - 1].end), symbols, mixed);
     if (parsed.error || !parsed.parts?.length) {
       failure = parsed.error ?? "TeX 角标无法匹配。";
       if (parsed.errorRange) failureRange = { start: tokens[start].start + parsed.errorRange.start, end: tokens[start].start + parsed.errorRange.end };
@@ -537,6 +594,35 @@ function parseFormulaTex(text: string, symbols: ResearchSymbolEntry[]): FormulaC
   }
   const error = validateParts(parts, { symbols, layout: unwrapped.layout });
   return error ? { error } : { parts, layout: unwrapped.layout, text: unwrapped.tex };
+}
+
+/** Convert a whole display formula without altering the source or guessing symbol identities. */
+export function convertFormulaTex(source: string, symbols: ResearchSymbolEntry[], maxParts = 10_000) {
+  const choices = new Map<FormulaPart, SymbolChoice[]>();
+  const preview = previewFormulaTex(source);
+  const layout = preview.layout;
+  const failed = (error: string) => ({ error, parts: [] as FormulaPart[], choices, layout });
+  if (preview.diagnostic) return failed(preview.diagnostic.message);
+  if (!preview.tex) return failed("请先输入完整公式。");
+  const whole = preview.array
+    ? "\\begin{array}" + preview.array.columns + preview.tex + "\\end{array}"
+    : preview.tex;
+  // Validate before splitting so forbidden commands cannot hide between items.
+  const environment = layout === "aligned" ? "aligned" : "gathered";
+  const display = preview.array ? whole : "\\begin{" + environment + "}" + whole + "\\end{" + environment + "}";
+  const issue = formulaLatexError(display);
+  if (issue) return failed(issue);
+  // Declarations affect everything to their right within their group. Splitting
+  // them into independent atoms would silently change the rendered expression.
+  const keepWhole = () => {
+    const tex = preview.array || !formulaLatexError(whole) ? whole : display;
+    choices.clear();
+    return { parts: [{ type: "latex", tex }] as FormulaPart[], layout, choices, error: undefined };
+  };
+  if (preview.array || /\\(?:color|displaystyle|textstyle|scriptstyle|scriptscriptstyle|bf|rm|it|sf|tt|limits|nolimits)\b/.test(whole)) return keepWhole();
+  const result = parseFormulaTex(source, symbols, { choices }, preview);
+  if (!result.parts?.length || result.parts.length > maxParts) return keepWhole();
+  return { parts: result.parts, choices, layout, error: undefined };
 }
 
 export function parseFormulaText(text: string, symbols: ResearchSymbolEntry[]): FormulaClipboardParseResult {

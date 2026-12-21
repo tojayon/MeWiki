@@ -8,7 +8,7 @@ export function librarySaveLabel(library: ResearchLibrarySnapshot) {
     case "browser":
       return t("仅保存在浏览器 · 设置本地保存路径");
     case "pending":
-      return t("待写入本地…");
+      return library.autosave.enabled ? t("待写入本地…") : t("尚未保存 · Ctrl/Cmd+S");
     case "saving":
       return t("正在保存到本地…");
     case "conflict":

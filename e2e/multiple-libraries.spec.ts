@@ -1,4 +1,4 @@
-import { closeSettingsPage } from "./helpers/settings.ts";
+import { closeSettingsPage, openSettingsSection } from "./helpers/settings.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
@@ -131,6 +131,104 @@ test("writes only the final Callout settings to disk when saving mid-edit", asyn
     type: "callout", title: "待保存的推论",
     appearance: expect.objectContaining({ labelBackground: "#613527", borderColor: "#ab7245" }),
   }));
+});
+
+test("turns off notebook autosave per library without blocking Ctrl+S", async ({ page }) => {
+  await page.goto("/");
+  const directory = path.join(root, "Manual save");
+  await create(page, "手动保存库", directory);
+  await note(page, "已保存标题");
+  const panel = page.getByTestId("research-notebook");
+  const saveStatus = panel.getByTestId("research-library-save-status");
+  await expect(saveStatus).toHaveAttribute("data-save-status", "saved");
+  const storage = await openSettingsSection(page, "storage");
+  const enabled = storage.getByRole("switch", { name: "笔记自动保存", exact: true });
+  const interval = storage.getByRole("combobox", { name: "自动保存间隔", exact: true });
+  await expect(enabled).toBeChecked();
+  await expect(interval).toHaveValue("600");
+  await interval.selectOption("3000");
+  await enabled.uncheck();
+  await expect(interval).toBeDisabled();
+  await closeSettingsPage(page);
+  await page.reload();
+  await enableNotebookEditing(panel);
+  await expect(saveStatus).toHaveAttribute("data-save-status", "saved");
+
+  const start = new Date();
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(new Date(start.getTime() + 1000));
+  const filename = path.join(directory, "research-library.webbench.json");
+  let writes = 0;
+  page.on("request", request => {
+    if (request.method() === "PUT" && /\/api\/research-library(?:\?|$)/.test(request.url())) writes++;
+  });
+  const title = panel.getByLabel("笔记标题", { exact: true });
+  await title.fill("仅手动写入的标题");
+  await title.press("Tab");
+  await page.clock.fastForward(61000);
+  await expect(saveStatus).toHaveAttribute("data-save-status", "pending");
+  expect(writes).toBe(0);
+  expect(await readFile(filename, "utf8")).not.toContain("仅手动写入的标题");
+  await page.keyboard.press("Control+s");
+  await expect(saveStatus).toHaveAttribute("data-save-status", "saved");
+  expect(writes).toBe(1);
+  expect(await readFile(filename, "utf8")).toContain("仅手动写入的标题");
+  await page.clock.resume();
+  await title.fill("工具栏保存的标题");
+  await panel.getByRole("toolbar", { name: "笔记管理", exact: true }).getByRole("button", { name: "保存修改", exact: true }).click();
+  await expect(saveStatus).toHaveAttribute("data-save-status", "saved");
+  expect(await readFile(filename, "utf8")).toContain("工具栏保存的标题");
+
+  await title.fill("关闭阅读页后仍能保存");
+  await runNotebookAction(panel, "关闭当前阅读笔记");
+  const empty = panel.locator(".research-reading-empty");
+  const save = empty.getByRole("button", { name: "保存修改", exact: true });
+  await expect(save).toBeVisible();
+  await expect(saveStatus).toHaveAttribute("data-save-status", "pending");
+  await save.press("Control+s");
+  await expect(saveStatus).toHaveAttribute("data-save-status", "saved");
+  expect(await readFile(filename, "utf8")).toContain("关闭阅读页后仍能保存");
+  await empty.getByRole("button", { name: "重新打开当前笔记" }).click();
+
+  await openSettingsSection(page, "storage");
+  await expect(enabled).not.toBeChecked();
+  await expect(interval).toHaveValue("3000");
+  await closeSettingsPage(page);
+  await create(page, "默认保存库", path.join(root, "Default save"));
+  await openSettingsSection(page, "storage");
+  await expect(enabled).toBeChecked();
+  await expect(interval).toHaveValue("600");
+});
+
+test("restarts the configured autosave interval after the last note edit", async ({ page }) => {
+  await page.goto("/");
+  const directory = path.join(root, "Delayed save");
+  await create(page, "延迟保存库", directory);
+  await note(page, "延迟写入前的标题");
+  const panel = page.getByTestId("research-notebook");
+  const saveStatus = panel.getByTestId("research-library-save-status");
+  await expect(saveStatus).toHaveAttribute("data-save-status", "saved");
+  const storage = await openSettingsSection(page, "storage");
+  await storage.getByRole("combobox", { name: "自动保存间隔", exact: true }).selectOption("3000");
+  await closeSettingsPage(page);
+
+  const start = new Date();
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(new Date(start.getTime() + 1000));
+  const filename = path.join(directory, "research-library.webbench.json");
+  const title = panel.getByLabel("笔记标题", { exact: true });
+  await title.fill("修改中的标题");
+  await page.clock.runFor(2000);
+  await title.fill("最后输入的标题");
+  await title.press("Tab");
+  await page.clock.runFor(2999);
+  await expect(saveStatus).toHaveAttribute("data-save-status", "pending");
+  expect(await readFile(filename, "utf8")).toContain("延迟写入前的标题");
+  const saved = page.waitForResponse(response => response.request().method() === "PUT" && /\/api\/research-library(?:\?|$)/.test(response.url()));
+  await page.clock.runFor(1);
+  expect((await saved).ok()).toBe(true);
+  await expect(saveStatus).toHaveAttribute("data-save-status", "saved");
+  expect(await readFile(filename, "utf8")).toContain("最后输入的标题");
 });
 
 test("creates separate libraries, flushes before switching and remembers each entry independently", async ({

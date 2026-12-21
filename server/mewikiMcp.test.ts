@@ -25,6 +25,7 @@ it('submits proposals over MCP without changing the notebook or replacing active
   try {
     await client.connect(transport);
     expect(client.getInstructions()).toContain('公式解释说明');
+    expect(client.getInstructions()).toContain('可视化 parts');
     expect(client.getInstructions()).toContain('fields.derivationReferences');
     expect(client.getInstructions()).toContain('entry.referenceWithSymbolMarkdown');
     expect((await client.listTools()).tools.map(tool => tool.name)).toContain('submit_review');
@@ -79,7 +80,7 @@ it('submits proposals over MCP without changing the notebook or replacing active
     for (const action of ['block-insert', 'block-update']) {
       const schema = await read('get_edit_schema', { action, blockType: 'formula' });
       const fields = schema.parameters.properties.fields.properties;
-      expect(fields.parts).toBeDefined();
+      expect(fields.parts.description).toContain('"type":"latex"');
       for (const hint of ['与笔记正文相同的 Markdown', 'entry.resolved.markdown', 'entry.referenceMarkdown', 'read_note', 'showExplanation']) {
         expect(fields.conditions.description).toContain(hint);
       }
@@ -99,6 +100,7 @@ it('submits proposals over MCP without changing the notebook or replacing active
     expect((await call('propose_edit', edit)).isError).toBe(true);
     expect((await call('read_block', { noteId, blockId })).isError).toBeFalsy();
     expect((await call('propose_edit', edit)).isError).toBeFalsy();
+    await read('propose_edit', { action: 'block-insert', noteId, blockType: 'formula', fields: { tex: '\\boldsymbol{K}+\\mathcal{G}' } });
     expect((await call('submit_review')).isError).toBeFalsy();
     expect((await call('submit_review')).isError).toBe(true);
     const history = await store.aiConversations(libraryId, 'list', {}) as { conversationId: string }[];
@@ -111,6 +113,8 @@ it('submits proposals over MCP without changing the notebook or replacing active
     expect(saved.notes.find(note => note.id === noteId)!.blocks).not.toContainEqual(expect.objectContaining({ text: '待审文字' }));
     const proposedFormula = applyAiProposal(saved, queued.session.proposals[0], libraryId).state.notes.find(note => note.id === noteId)!.blocks.at(-1);
     expect(proposedFormula).toMatchObject({ type: 'formula', parts: [{ type: 'symbol', entryId: symbolId }], conditions, showExplanation: true, derivationReferences });
+    expect(applyAiProposal(saved, queued.session.proposals[2], libraryId).state.notes.find(note => note.id === noteId)!.blocks.at(-1))
+      .toMatchObject({ type: 'formula', parts: [{ type: 'symbol', entryId: symbolId }, { type: 'operator', operator: 'plus' }, { type: 'latex', tex: '\\mathcal{G}' }] });
     expect(applyAiProposal(saved, queued.session.proposals[1], libraryId).state.notes.find(note => note.id === noteId)!.blocks)
       .toContainEqual(expect.objectContaining({ text: '待审文字' }));
   } finally {
