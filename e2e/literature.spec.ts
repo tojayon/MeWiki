@@ -26,13 +26,23 @@ test("collects, adds and cites sources with reusable numbers and page locators",
   await expect(page.getByText("该文献已收录。")).toBeVisible();
   await expect(page.getByText("保留这条阅读笔记。")).toBeVisible();
   await page.getByRole("tab", { name: "文献库", exact: true }).click();
-  await page.locator("#research-literature-sidebar").getByRole("button", { name: "新增文献", exact: true }).click();
+  const sidebar = page.locator("#research-literature-sidebar");
+  const add = sidebar.getByRole("button", { name: "新增文献", exact: true });
+  await add.click();
   const form = page.getByRole("dialog", { name: "文献资料", exact: true });
   await form.getByRole("textbox", { name: "文献 DOI", exact: true }).fill("10.1234/second");
   await form.getByRole("textbox", { name: "文献 DOI", exact: true }).press("Enter");
   await expect(form.getByRole("textbox", { name: "文献标题", exact: true })).toHaveValue("第二篇论文");
   await form.getByRole("button", { name: "保存", exact: true }).click();
   await expect(form).toHaveCount(0);
+  await expect(add).toBeFocused();
+  const savedEntry = sidebar.getByRole("button", { name: /第二篇论文/ });
+  await savedEntry.click();
+  await form.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(savedEntry).toBeFocused();
+  await savedEntry.click();
+  await page.keyboard.press("Escape");
+  await expect(savedEntry).toBeFocused();
   const picker = page.getByRole("dialog", { name: "文献引用", exact: true });
   const openPicker = async (id: string, body: string, trigger: string) => {
     const block = page.locator('[data-block-id="' + id + '"]');

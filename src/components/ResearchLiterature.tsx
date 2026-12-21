@@ -83,16 +83,30 @@ export default function ResearchLiterature() {
   const [draft, setDraft] = useState<ResearchLiteratureEntry | null>(null);
   const [error, setError] = useState("");
   const entries = searchLiterature(notebook.literature ?? [], query);
-  const edit = (entry: ResearchLiteratureEntry) => { setDraft(entry); setError(""); };
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const addButton = useRef<HTMLButtonElement | null>(null);
+  const edit = (entry: ResearchLiteratureEntry, trigger: HTMLButtonElement) => {
+    opener.current = trigger;
+    setDraft(entry);
+    setError("");
+  };
+  useLayoutEffect(() => {
+    if (draft || !opener.current) return;
+    // The portal unmounts without a native dialog.close(). Restore keyboard
+    // focus after removal, even when an edited title no longer matches the filter.
+    const target = opener.current.isConnected ? opener.current : addButton.current;
+    opener.current = null;
+    target?.focus({ preventScroll: true });
+  }, [draft]);
   const close = () => setDraft(null);
   return <aside id="research-literature-sidebar" className="research-notebook-sidebar research-literature-sidebar" aria-label={t("文献库")}>
     <div className="research-literature-bar">
       <input type="search" aria-label={t("搜索文献")} placeholder={t("搜索文献")} value={query} onChange={event => setQuery(event.target.value)} />
       <button type="button" data-ui="icon-action" aria-label={t("新增文献")} title={t("新增文献")} disabled={busy}
-        onClick={() => edit({ id: crypto.randomUUID() })}><Plus size={16} /></button>
+        ref={addButton} onClick={event => edit({ id: crypto.randomUUID() }, event.currentTarget)}><Plus size={16} /></button>
     </div>
     <ul className="research-literature-list">
-      {entries.map(entry => <li key={entry.id}><button type="button" onClick={() => edit(entry)} disabled={busy}>
+      {entries.map(entry => <li key={entry.id}><button type="button" onClick={event => edit(entry, event.currentTarget)} disabled={busy}>
         <span><strong>{entry.title || entry.doi}</strong><small>{[entry.authors, entry.year, entry.venue].filter(Boolean).join(" · ")}</small></span>
         <Pencil size={14} />
       </button></li>)}

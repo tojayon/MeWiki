@@ -68,6 +68,7 @@ test("shows generic sample content and keeps panel switches accessible in a narr
     localStorage.setItem("mewiki:research-notebook", JSON.stringify(state));
   });
   await page.reload();
+  await page.getByRole("tab", { name: "内容块与引用示例", exact: true }).click();
   await expect(page.locator(".research-diagram-preview svg")).toBeVisible();
   await expect(page.getByLabel("数据图表", { exact: true })).toBeVisible();
   await expect(page.locator(".research-reading-rail")).toContainText("开始整理自己的知识");
@@ -194,6 +195,7 @@ test("saves individual card borders, paints another card and resizes from the to
   });
   await page.reload();
 
+  await page.getByRole("tab", { name: "样式测试", exact: true }).click();
   const source = panel.getByTestId("rf__node-map-card:input");
   const target = panel.getByTestId("rf__node-map-card:output");
   const cardAppearance = (node: typeof source) => node.locator("article").evaluate(element => ({
@@ -290,6 +292,7 @@ test("connects and reconnects board cards and restores edited flow labels and ro
     localStorage.setItem("mewiki:research-notebook", JSON.stringify(state));
   });
   await page.reload();
+  await page.getByRole("tab", { name: "连线测试", exact: true }).click();
   const a = panel.getByTestId("rf__node-map-card:a");
   const b = panel.getByTestId("rf__node-map-card:b");
   const c = panel.getByTestId("rf__node-map-card:c");

@@ -1,4 +1,6 @@
-import { readSavedAiSession } from './helpers/aiStorage.ts';
+import path from 'node:path';
+import { diskAiConversations } from '../server/aiConversationDisk.ts';
+import { atomicWrite } from '../server/researchLibraryStore.ts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
@@ -17,7 +19,35 @@ const provider = { id: 'product-skills-fixture', name: '虚构功能与技能服
 const done = (message: AiMessage) => JSON.stringify({ type: 'done', result: { message, usage: { inputTokens: 6, outputTokens: 2 } } }) + '\n';
 const tool = (name: string, args: object) => ({ id: crypto.randomUUID(), name, arguments: JSON.stringify(args) });
 const textResponse = (content = '虚构任务已完成。') => done({ role: 'assistant', content });
-const savedSession = (page: Page) => readSavedAiSession(page);
+// Each test has its own disk store, including the second library in the mocked
+// catalogue. Use the production revision and activation logic across real reloads.
+const sessions = new WeakMap<Page, () => Promise<AiSession>>();
+const savedSession = (page: Page) => sessions.get(page)!();
+
+async function isolateConversations(page: Page, initial: AiSession) {
+  const root = test.info().outputPath('ai-disk');
+  let queue = Promise.resolve();
+  const run = (library: string, operation: string, input: Record<string, unknown> = {}) => {
+    if (!['default', 'skills-other'].includes(library)) throw new Error('Unexpected fixture library');
+    const task = queue.then(() => diskAiConversations(path.join(root, library), library, operation, input, atomicWrite));
+    queue = task.then(() => {}, () => {});
+    return task;
+  };
+  const open = async () => {
+    const snapshot = await run('default', 'open');
+    if (!('session' in snapshot)) throw new Error('Missing test conversation');
+    return snapshot;
+  };
+  const active = await open();
+  await run('default', 'save', { revision: active.revision, current: { ...initial, conversationId: active.session.conversationId } });
+  sessions.set(page, async () => (await open()).session);
+  await page.route(/\/api\/research-library\/ai-conversations\?/, async route => {
+    const req = route.request();
+    const params = new URL(req.url()).searchParams;
+    const json = await run(params.get('library') ?? 'default', params.get('operation')!, req.postDataJSON() ?? {});
+    await route.fulfill({ json });
+  });
+}
 const savedGuidance = (page: Page, library = 'default') => page.evaluate(key => JSON.parse(localStorage.getItem(key)!) as AiLibraryGuidance, guidanceKey(library));
 interface ChatRequest { messages: AiMessage[] }
 
@@ -36,11 +66,11 @@ function guidance(skills: AiSkill[] = [], instructions = ''): AiLibraryGuidance 
 }
 async function setup(page: Page, options: { state?: ResearchNotebookState; session?: AiSession; guidance?: AiLibraryGuidance; rawGuidance?: string; english?: boolean } = {}) {
   const initial = options.state ?? notebook();
-  await page.addInitScript(({ state, session, guidance, rawGuidance, english }) => {
+  await isolateConversations(page, options.session ?? createAiSession('default'));
+  await page.addInitScript(({ state, guidance, rawGuidance, english }) => {
     if (!sessionStorage.getItem('product-context-skills-seeded')) {
       localStorage.setItem('mewiki:research-notebook', JSON.stringify(state));
       localStorage.setItem('mewiki:library:skills-other:notebook', JSON.stringify({ ...state, view: 'notes' }));
-      localStorage.setItem('mewiki:library:default:ai-session:v1', JSON.stringify(session));
       if (rawGuidance !== undefined) localStorage.setItem('mewiki:library:default:ai-guidance:v1', rawGuidance);
       else if (guidance) localStorage.setItem('mewiki:library:default:ai-guidance:v1', JSON.stringify(guidance));
       sessionStorage.setItem('product-context-skills-seeded', 'yes');
@@ -48,7 +78,7 @@ async function setup(page: Page, options: { state?: ResearchNotebookState; sessi
     localStorage.setItem('mewiki:locale', english ? 'en' : 'zh-CN');
     localStorage.setItem('mewiki:research-notebook-mode', 'read');
     localStorage.setItem('mewiki:research-notebook-outline-collapsed', 'true');
-  }, { state: initial, session: options.session ?? createAiSession('default'), guidance: options.guidance, rawGuidance: options.rawGuidance, english: options.english ?? false });
+  }, { state: initial, guidance: options.guidance, rawGuidance: options.rawGuidance, english: options.english ?? false });
   await page.route(/\/api\/research-library\/catalog(?:\?|$)/, route => route.fulfill({ json: { libraries: [
     { id: 'default', name: '虚构规范测试库', directory: null }, { id: 'skills-other', name: '虚构隔离库', directory: null },
   ], contextDefaults: { standalone: 'default' } } }));
@@ -358,11 +388,10 @@ test('rereads a recovered library rule without replacing it with the initially e
 for (const kind of ['reference', 'skill'] as const) {
   test(`archives an unsent ${kind}-only conversation when creating a new empty conversation`, async ({ page }) => {
     const session = createAiSession('default');
-    session.conversationId = 'draft-only-conversation';
     if (kind === 'reference') session.references = [{ kind: 'symbol', id: 'example-vector' }];
     else session.skillIds = ['draft-only'];
     const { ai, requests } = await setup(page, { session, guidance: guidance([skill('draft-only')]) });
-    expect((await savedSession(page)).conversationId).toBe('draft-only-conversation');
+    expect((await savedSession(page)).conversationId).toMatch(/^[a-f0-9-]{36}$/);
     const originalId = (await savedSession(page)).conversationId;
     await expect(ai.getByLabel('任务要求', { exact: true })).toHaveValue('');
     await ai.getByRole('button', { name: '对话历史', exact: true }).click();
@@ -654,13 +683,15 @@ test('blocks a damaged inline draft until references are cleared, preserving the
   await expect(ai.getByRole('alert').filter({ hasText: '句内引用已失效' })).toBeVisible();
   await expect(ai.getByRole('button', { name: '发送消息', exact: true })).toBeDisabled();
   await page.reload(); await openAiWorkspace(page);
-  await expect.poll(async () => (await savedSession(page)).inlineReferencesInvalid).toBe(true);
+  await expect(ai.getByRole('alert').filter({ hasText: '句内引用已失效' })).toBeVisible();
+  expect((await savedSession(page)).inlineReferences).toEqual(session.inlineReferences);
   await expect(prompt).toHaveValue(original); await expect(ai.getByRole('button', { name: '发送消息', exact: true })).toBeDisabled();
   await ai.getByRole('button', { name: '清除失效引用', exact: true }).click();
   await expect(prompt).toHaveValue(original);
   await expect(ai.getByRole('alert').filter({ hasText: '句内引用已失效' })).toHaveCount(0);
   await expect(ai.getByRole('button', { name: '发送消息', exact: true })).toBeEnabled();
-  expect((await savedSession(page)).inlineReferencesInvalid).toBeUndefined(); expect((await savedSession(page)).inlineReferences).toEqual([]);
+  await expect.poll(async () => (await savedSession(page)).inlineReferences).toEqual([]);
+  expect((await savedSession(page)).inlineReferencesInvalid).toBeUndefined();
   const start = original.indexOf('@关系应用');
   await prompt.focus(); await prompt.evaluate((element: HTMLTextAreaElement, start) => element.setSelectionRange(start, start + '@关系应用'.length), start);
   await ai.getByRole('button', { name: '添加对象引用', exact: true }).click();
@@ -770,7 +801,9 @@ test('freezes library scope for retry and old-message edits while preserving the
   await ai.getByRole('button', { name: '移除整库检索', exact: true }).click();
   await ai.getByLabel('任务要求', { exact: true }).fill('下一问 @关系应用');
   await ai.getByRole('dialog', { name: '添加对象引用', exact: true }).getByLabel('搜索笔记、符号、术语或地图', { exact: true }).press('Enter');
+  await expect.poll(async () => (await savedSession(page)).inlineReferences?.[0]?.reference.id).toBe('fixture-application');
   await page.reload(); await openAiWorkspace(page);
+  await expect(ai.getByLabel('任务要求', { exact: true })).toHaveValue('下一问 @关系应用');
   await ai.getByRole('button', { name: '重试任务', exact: true }).click();
   await expect(ai.getByText('原资料范围任务完成。', { exact: true })).toBeVisible();
   expect((await savedSession(page)).lastRequest).toEqual(frozen);

@@ -130,7 +130,7 @@ test("supports chapter search, scrolling and keyboard tabs in a narrow sidebar",
   await runNotebookAction(panel, "使用手册");
   const manual = panel.getByRole("complementary", { name: "使用手册", exact: true });
   const navigation = panel.getByRole("tablist", { name: "科研笔记视图", exact: true });
-  await expect(navigation.getByRole("tab")).toHaveCount(6);
+  await expect(navigation.getByRole("tab")).toHaveCount(8);
   const search = manual.getByLabel("搜索使用手册", { exact: true });
   await search.fill("社交图文导出");
   await expect(manual.locator("button[data-research-choice]")).toHaveCount(1);
@@ -145,7 +145,15 @@ test("supports chapter search, scrolling and keyboard tabs in a narrow sidebar",
   await page.mouse.wheel(0, 1200);
   await expect.poll(() => list.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  for (const tab of await navigation.getByRole("tab").all()) await expect(tab).toBeInViewport();
+  // The 36px tabs scroll horizontally. Every keyboard selection must reveal its icon.
+  const tabs = await navigation.getByRole("tab").all();
+  await tabs.at(-1)!.press("Home");
+  for (const [index, tab] of tabs.entries()) {
+    if (index) await page.keyboard.press("ArrowRight");
+    await expect(tab).toBeFocused();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    await expect(tab).toBeInViewport({ ratio: 0.95 });
+  }
   await expect(manual.getByRole("button", { name: "关闭使用手册", exact: true })).toBeInViewport();
   await page.screenshot({ path: info.outputPath("manual-tab-mobile.png") });
 });
