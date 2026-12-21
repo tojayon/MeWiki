@@ -1,5 +1,5 @@
 import { ArrowLeftRight, Columns2, Expand, Lock, LockOpen, Plus, Rows2, Settings2, Trash2 } from "lucide-react";
-import { useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { memo, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { defaultCalloutAppearance, normalizeCalloutAppearance, type FrameAppearance } from "../domain/researchCallout.ts";
 import {
   clampFlowPort, clampFlowSplitRatio, defaultFlowAppearance, fitFlowGroup, flowEdgeWithEndpoint, flowExpansionLayout, flowGroupChildSizes, flowGroupDefaultHeight, flowGroupHasColumns, flowGroupMinimumHeight, flowGroupRegionMinHeight, flowGroupRowShare, flowGroupStackWidth, flowLayout, flowLimits, flowPorts, flowRouteShifts, flowSplitMin, flowSplitMax, flowStepExpansionLimit, flowStepMinShare, flowWireOffsetLimit, flowWireSegmentLimit,
@@ -16,6 +16,7 @@ import { flowAnchor, flowWires, planFlowWireDrag, positionFlowWire, straightenFl
 import { cardAlignmentTargets, crossFlowAxis, flowAxisSpan, flowPortAlignment, flowPortAxis, flowPortTicks,
   nearestFlowSnap, type FlowAlignmentAxis, type FlowAlignmentGuide, type FlowSnapTarget } from "./researchFlowAlignment.ts";
 import FlowWireLabel from "./ResearchFlowWireLabel.tsx";
+import { useSettingsDraft } from "./useSettingsDraft.ts";
 import "./ResearchFlowBlock.css";
 
 type FlowPatch = Partial<Pick<FlowBlock, "title" | "layout" | "steps" | "edges" | "appearance" | "groupHeight" | "autoLayout" | "layoutLocked">>;
@@ -53,29 +54,36 @@ function FlowIcon({ label, children, onClick, disabled, pressed }: {
   return <button type="button" data-ui="icon-action" aria-label={label} title={label} disabled={disabled} aria-pressed={pressed} onClick={onClick}>{children}</button>;
 }
 
-function FlowAppearanceControl({ appearance, change, numbering }: {
+function FlowAppearanceControl({ appearance, change, numbering, flush }: {
   appearance?: FrameAppearance;
   change: (value: FrameAppearance) => void;
   numbering?: { value?: string; change: (number?: string) => void };
+  flush: () => void;
 }) {
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const isStep = !!numbering;
   const title = isStep ? t("步骤外观") : t("流程外观");
   const card = isStep ? normalizeCalloutAppearance(appearance) : undefined;
   const defaults = isStep ? defaultCalloutAppearance : defaultFlowAppearance;
+  const close = (restore = false) => {
+    flush();
+    if (restore) trigger?.focus({ preventScroll: true });
+    setTrigger(null);
+  };
   return <>
     <button type="button" data-ui="icon-action" aria-label={title} title={title} aria-expanded={!!trigger}
-      onClick={event => setTrigger(trigger ? null : event.currentTarget)}><Settings2 size={15} /></button>
+      onClick={event => trigger ? close() : setTrigger(event.currentTarget)}><Settings2 size={15} /></button>
     {trigger && <FrameAppearanceSettings title={title} appearance={card ?? appearance ?? defaults} defaults={defaults}
       trigger={trigger} onChange={change} background={isStep ? "card" : "flow"}
-      onClose={restore => { if (restore) trigger.focus({ preventScroll: true }); setTrigger(null); }}>
+      onClose={close}>
       {numbering && <label className="research-callout-title-field">
         <span>{t("步骤编号")}</span>
-        <input type="text" key={numbering.value} defaultValue={numbering.value ?? ""} maxLength={flowLimits.stepNumber}
-          spellCheck={false} onBlur={event => {
+        <input type="text" defaultValue={numbering.value ?? ""} maxLength={flowLimits.stepNumber}
+          spellCheck={false} onChange={event => {
             const value = event.currentTarget.value.replace(/[\u2028\u2029]+/g, " ").trim();
-            event.currentTarget.value = value;
             if (value !== (numbering.value ?? "")) numbering.change(value || undefined);
+          }} onBlur={event => {
+            event.currentTarget.value = numbering.value ?? "";
           }} onKeyDown={event => {
             if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) event.currentTarget.blur();
           }} />
@@ -85,9 +93,31 @@ function FlowAppearanceControl({ appearance, change, numbering }: {
   </>;
 }
 
-function FlowStepCard({ step, name, editable, layoutEditable, change, remove, swapHandle, swapState, fixed, autoLayout, ports, rectangles, showGuide, previewExpansion, review, publication }: {
+// Keep the Markdown editor mounted without re-rendering it on each badge or color change.
+const FlowStepText = memo(function FlowStepText({ text, editable, change }: {
+  text: string;
+  editable: boolean;
+  change: (patch: Pick<ResearchFlowStep, "text">) => void;
+}) {
+  useLocale();
+  const [rejectedText, setRejectedText] = useState<string | null>(null);
+  return <>
+    <ResearchTextBlock kind="callout" value={rejectedText ?? text} label={t("步骤正文")} readOnly={!editable}
+      placeholder={t("填写步骤说明…")} onChange={value => {
+        if (value.length > flowLimits.text) {
+          setRejectedText(value);
+          return false;
+        }
+        setRejectedText(null);
+        change({ text: value });
+      }} onComplete={() => {}} />
+    {rejectedText !== null && <small role="alert">{t("步骤正文超过 24,000 字符，请缩短后再保存。")}</small>}
+  </>;
+});
+
+function FlowStepCard({ step: source, index, editable, layoutEditable, change, remove, swapHandle, swapState, fixed, autoLayout, ports, rectangles, showGuide, previewExpansion, review, publication }: {
   step: ResearchFlowStep;
-  name: string;
+  index: number;
   editable: boolean;
   layoutEditable: boolean;
   change: (patch: Partial<Pick<ResearchFlowStep, "title" | "number" | "text" | "appearance" | "bounds">>) => void;
@@ -108,7 +138,8 @@ function FlowStepCard({ step, name, editable, layoutEditable, change, remove, sw
     edge?: number; targets: FlowSnapTarget[] }>(null);
   const [draft, setDraft] = useState<FlowStepBounds>();
   const [activeSide, setActiveSide] = useState<FlowPort>();
-  const [rejectedText, setRejectedText] = useState<string | null>(null);
+  const [step, edit, flush] = useSettingsDraft<ResearchFlowStep>(source, change, source.id);
+  const name = stepName(step, index);
   const bounds = autoLayout ? undefined : (layoutEditable ? draft : undefined) ?? step.bounds;
   const measure = (vertical: boolean) => {
     const element = card.current;
@@ -226,7 +257,7 @@ function FlowStepCard({ step, name, editable, layoutEditable, change, remove, sw
     ...Object.fromEntries(flowPorts.map(side => ["--flow-grow-" + side, `${bounds.expansion?.[side] ?? 0}px`])) } as CSSProperties;
   const title = editable
     ? <input className="research-flow-step-title" aria-label={t("步骤名称")} placeholder={name}
-      maxLength={flowLimits.title} value={step.title} onChange={event => change({ title: event.target.value })} />
+      maxLength={flowLimits.title} value={step.title} onChange={event => edit({ title: event.target.value })} onBlur={flush} />
     : name;
   return <article ref={card} tabIndex={-1} className="research-flow-step" aria-label={numberedFlowStepName(step, name)} data-flow-step={step.id} data-swap={swapState}
     data-card-sized={!!bounds || undefined} data-card-expanded={!!bounds?.expansion || undefined}
@@ -240,22 +271,13 @@ function FlowStepCard({ step, name, editable, layoutEditable, change, remove, sw
         role={(bounds || fixed) && !autoLayout && !editable ? "region" : undefined}
         aria-label={(bounds || fixed) && !autoLayout && !editable ? t("步骤正文") : undefined}
         tabIndex={(bounds || fixed) && !autoLayout && !editable ? 0 : undefined}>
-        {review ?? <ResearchTextBlock kind="callout" value={rejectedText ?? step.text} label={t("步骤正文")} readOnly={!editable}
-          placeholder={t("填写步骤说明…")} onChange={text => {
-            if (text.length > flowLimits.text) {
-              setRejectedText(text);
-              return false;
-            }
-            setRejectedText(null);
-            change({ text });
-          }} onComplete={() => {}} />}
-        {rejectedText !== null && <small role="alert">{t("步骤正文超过 24,000 字符，请缩短后再保存。")}</small>}
+        {review ?? <FlowStepText text={step.text} editable={editable} change={change} />}
       </div></div>
     </ResearchCalloutFrame>
     {!publication && <div className="research-flow-step-tools" aria-hidden={!editable || undefined}>
       {editable && <>
-        <FlowAppearanceControl appearance={step.appearance} numbering={{ value: step.number, change: number => change({ number }) }}
-          change={value => change({ appearance: normalizeCalloutAppearance(value) })} />
+        <FlowAppearanceControl appearance={step.appearance} numbering={{ value: step.number, change: number => edit({ number }) }}
+          change={value => edit({ appearance: normalizeCalloutAppearance(value) })} flush={flush} />
         {swapHandle && <button type="button" data-ui="icon-action" className="research-flow-swap-handle"
           aria-label={t("交换步骤位置")} title={t("按住并拖到另一张卡片")} {...swapHandle}><ArrowLeftRight size={14} /></button>}
         {layoutEditable && <FlowIcon label={t("删除步骤")} onClick={remove}><Trash2 size={14} /></FlowIcon>}
@@ -565,6 +587,33 @@ function FlowWireArrow({ start, end }: { start: FlowPoint; end: FlowPoint }) {
     points={`${end.x},${end.y} ${baseX + y * 4.5},${baseY - x * 4.5} ${baseX - y * 4.5},${baseY + x * 4.5}`} />;
 }
 
+// Header edits must not rebuild the flow's layout, wire routes or step editors.
+function FlowFrame({ block, readOnly, change, titleInput, tools, addStep, children, ...section }: HTMLAttributes<HTMLElement> & {
+  block: FlowBlock;
+  readOnly: boolean;
+  change: ChangeFlow;
+  titleInput: RefObject<HTMLInputElement | null>;
+  tools: ReactNode;
+  addStep: ReactNode;
+}) {
+  const [preview, edit, flush] = useSettingsDraft(block, patch => change(() => patch), block.id);
+  const appearance = preview.appearance ?? defaultFlowAppearance;
+  return <section {...section} style={{ backgroundColor: appearance.backgroundColor }}>
+    <AppearanceBorder appearance={appearance} />
+    <header className="research-flow-toolbar">
+      {readOnly ? <strong>{preview.title || t("流程块")}</strong>
+        : <input ref={titleInput} aria-label={t("流程名称")} placeholder={t("流程名称")} maxLength={flowLimits.title}
+          value={preview.title} onChange={event => edit({ title: event.target.value })} onBlur={flush} />}
+      {!readOnly && <div className="research-flow-toolbar-tools">
+        {tools}
+        <FlowAppearanceControl appearance={preview.appearance} change={appearance => edit({ appearance })} flush={flush} />
+        {addStep}
+      </div>}
+    </header>
+    {children}
+  </section>;
+}
+
 function FlowDocument({ block, readOnly, change, renderStepReview, publication }: {
   block: FlowBlock;
   readOnly: boolean;
@@ -824,12 +873,11 @@ function FlowDocument({ block, readOnly, change, renderStepReview, publication }
     const y = wireOffset((edge.labelOffset?.y ?? 0) + dy);
     return { labelOffset: x || y ? { x, y } : undefined };
   };
-  const steps = new Map(block.steps.map(step => [step.id, step]));
-  const names = new Map(block.steps.map((step, index) => [step.id, stepName(step, index)]));
+  const steps = new Map(block.steps.map((step, index) => [step.id, { step, index, name: stepName(step, index) }]));
   const edgeName = (id: string) => {
-    const name = names.get(id) ?? "";
-    const step = steps.get(id);
-    return publication && step ? numberedFlowStepName(step, name) : name;
+    const entry = steps.get(id);
+    if (!entry) return "";
+    return publication ? numberedFlowStepName(entry.step, entry.name) : entry.name;
   };
   const relationship = (from: string, to: string) => edgeName(from) + " → " + edgeName(to);
   const canConnect = layoutEditable && block.steps.length > 1;
@@ -1048,9 +1096,9 @@ function FlowDocument({ block, readOnly, change, renderStepReview, publication }
   }, [swapping]);
 
   const renderCard = (id: string, size?: FlowRegionSize) => {
-    const step = steps.get(id);
-    if (!step) return null;
-    const name = names.get(id) ?? "";
+    const entry = steps.get(id);
+    if (!entry) return null;
+    const { step, index, name } = entry;
     const label = t("选择流程分区") + " · " + numberedFlowStepName(step, name);
     const offset = expansion.regions.get(id);
     const sides = expansionPreview?.id === id ? expansionPreview.sides : step.bounds?.expansion;
@@ -1070,7 +1118,7 @@ function FlowDocument({ block, readOnly, change, renderStepReview, publication }
     return <div key={id} className="research-flow-region" data-selected={layoutEditable && selection === id || undefined} style={regionStyle}>
       {layoutEditable && <button className="research-flow-region-select" type="button" aria-label={label}
         title={t("选择流程分区")} aria-pressed={selection === id} onClick={() => setSelectedRegion(id)} />}
-      <FlowStepCard step={step} name={name} editable={!readOnly} layoutEditable={layoutEditable} fixed={!!groupSize} autoLayout={autoLayout} rectangles={rectangles} showGuide={showGuide}
+      <FlowStepCard step={step} index={index} editable={!readOnly} layoutEditable={layoutEditable} fixed={!!groupSize} autoLayout={autoLayout} rectangles={rectangles} showGuide={showGuide}
         publication={publication}
         review={readOnly ? renderStepReview?.(step) : undefined}
         previewExpansion={sides => setExpansionPreview(current => sides ? { id, sides } : current?.id === id ? undefined : current)}
@@ -1148,47 +1196,40 @@ function FlowDocument({ block, readOnly, change, renderStepReview, publication }
   };
   const fixedPoint = reconnect?.end === "source" ? selectedWire?.points.at(-1) : selectedWire?.points[0];
   const marker = "flow-arrow-" + routeId;
-  const appearance = block.appearance ?? defaultFlowAppearance;
-  return <section className={`research-flow-block research-flow-frame${publication ? " research-flow-publication" : ""}`} style={{ backgroundColor: appearance.backgroundColor }}
+  return <FlowFrame className={`research-flow-block research-flow-frame${publication ? " research-flow-publication" : ""}`}
+    block={block} readOnly={readOnly} change={change} titleInput={titleInput}
     onPointerDownCapture={() => { if (!wireDrag.current) suppressWireClick.current = false; }}
     onPointerMove={trackWireDrag} onPointerUp={finishWireDrag}
     onLostPointerCapture={event => { if (wireDrag.current?.pointerId === event.pointerId) cancelWireDrag(); }}
     onKeyDown={event => {
-    if (event.key !== "Escape" || (!source && !swapping && !activeEdge && !wireDrag.current && !selection)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (wireDrag.current) { cancelWireDrag(); return; }
-    reconnectDrag.current = null;
-    setReconnect(undefined);
-    setReconnectPreview(undefined);
-    setSource(null);
-    if (swapping) finishSwap(swapping);
-    setSelectedRegion(undefined);
-    setEditingEdge(undefined);
-    setActiveEdge(undefined);
-  }}>
-    <AppearanceBorder appearance={appearance} />
-    <header className="research-flow-toolbar">
-      {readOnly ? <strong>{block.title || t("流程块")}</strong>
-        : <input ref={titleInput} aria-label={t("流程名称")} placeholder={t("流程名称")} maxLength={flowLimits.title}
-          value={block.title} onChange={event => change(() => ({ title: event.target.value }))} />}
-      {!readOnly && <div className="research-flow-toolbar-tools">
-        {structure && <>
-          <FlowIcon label={t("竖切，左右放置")} disabled={!canSplitRegion("columns")} onClick={() => splitRegion("columns")}><Columns2 size={15} /></FlowIcon>
-          <FlowIcon label={t("横切，上下放置")} disabled={!canSplitRegion("rows")} onClick={() => splitRegion("rows")}><Rows2 size={15} /></FlowIcon>
-        </>}
-        <FlowIcon label={t("自动布局")} disabled={!layoutEditable || !structure || arranging} onClick={() => setArranging(true)}><Expand size={15} /></FlowIcon>
-        <FlowIcon label={t("锁定布局")} pressed={!!block.layoutLocked} disabled={arranging} onClick={toggleLayoutLock}>
-          {block.layoutLocked ? <Lock size={15} /> : <LockOpen size={15} />}
-        </FlowIcon>
-        <FlowAppearanceControl appearance={block.appearance} change={appearance => change(() => ({ appearance }))} />
-        {!structure && <FlowIcon label={t("添加步骤")} disabled={!layoutEditable} onClick={() => {
-          const id = crypto.randomUUID();
-          change(() => ({ steps: [{ id, title: "", text: "" }], layout: [{ stepId: id }] }));
-          setSelectedRegion(id);
-        }}><Plus size={16} /></FlowIcon>}
-      </div>}
-    </header>
+      if (event.key !== "Escape" || (!source && !swapping && !activeEdge && !wireDrag.current && !selection)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (wireDrag.current) { cancelWireDrag(); return; }
+      reconnectDrag.current = null;
+      setReconnect(undefined);
+      setReconnectPreview(undefined);
+      setSource(null);
+      if (swapping) finishSwap(swapping);
+      setSelectedRegion(undefined);
+      setEditingEdge(undefined);
+      setActiveEdge(undefined);
+    }}
+    tools={!readOnly && <>
+      {structure && <>
+        <FlowIcon label={t("竖切，左右放置")} disabled={!canSplitRegion("columns")} onClick={() => splitRegion("columns")}><Columns2 size={15} /></FlowIcon>
+        <FlowIcon label={t("横切，上下放置")} disabled={!canSplitRegion("rows")} onClick={() => splitRegion("rows")}><Rows2 size={15} /></FlowIcon>
+      </>}
+      <FlowIcon label={t("自动布局")} disabled={!layoutEditable || !structure || arranging} onClick={() => setArranging(true)}><Expand size={15} /></FlowIcon>
+      <FlowIcon label={t("锁定布局")} pressed={!!block.layoutLocked} disabled={arranging} onClick={toggleLayoutLock}>
+        {block.layoutLocked ? <Lock size={15} /> : <LockOpen size={15} />}
+      </FlowIcon>
+    </>}
+    addStep={!structure && <FlowIcon label={t("添加步骤")} disabled={!layoutEditable} onClick={() => {
+      const id = crypto.randomUUID();
+      change(() => ({ steps: [{ id, title: "", text: "" }], layout: [{ stepId: id }] }));
+      setSelectedRegion(id);
+    }}><Plus size={16} /></FlowIcon>}>
     <div ref={scroll} className="research-flow-scroll" data-overflow-x={!publication && !!(expansion.extra.left + expansion.extra.right) || undefined}>
     <div style={{ width: publication ? undefined : `calc(100% + ${expansion.extra.left + expansion.extra.right}px)`,
       paddingTop: topSpace || undefined, paddingBottom: bottomSpace || undefined }}>
@@ -1265,7 +1306,7 @@ function FlowDocument({ block, readOnly, change, renderStepReview, publication }
         {relationship(item.source, item.target)}{item.label && " · " + item.label}
       </li>)}</ul>}
     </div></div></div>
-  </section>;
+  </FlowFrame>;
 }
 
 export default function ResearchFlowBlock({ block, readOnly, staticView, onPatch, renderStepReview }: {

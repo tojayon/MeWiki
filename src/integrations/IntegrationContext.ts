@@ -10,7 +10,7 @@ export interface IntegrationState {
   content: ExternalContent | null;
   insertion: { content: ExternalContent; label: string } | null;
   insertions: { provider: string; label: string; description: string }[];
-  chooseContent: (provider: string, signal: AbortSignal) => Promise<ExternalContent | null>;
+  chooseContent: (provider: string, signal: AbortSignal, previous?: ExternalContent) => Promise<ExternalContent | null>;
   connection: ConnectedApplication | null;
   error: string;
   setPlugin: (id: string, status: PluginStatus) => void;

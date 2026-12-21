@@ -1,0 +1,114 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 1,
+  "id": "org.mewiki.webbench.views",
+  "name": "WebBench 仿真视图与参数",
+  "version": "1.0.0",
+  "description": "从本机 WebBench 选择结果视图或参数配置，保留选取时的图表、数据和来源。可在笔记里核对原始记录。",
+  "capabilities": [
+    "context.read",
+    "content.open"
+  ],
+  "contentTypes": [
+    {
+      "id": "result-view",
+      "schemaVersion": 1,
+      "insertionLabel": "引用结果视图",
+      "localReference": {
+        "origin": "http://127.0.0.1:4183"
+      },
+      "schema": {
+        "type": "object",
+        "required": [
+          "origin",
+          "locator",
+          "scope",
+          "preview"
+        ],
+        "properties": {
+          "origin": {
+            "type": "string",
+            "format": "local-origin"
+          },
+          "locator": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 30000
+          },
+          "scope": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "execution": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "preview": {
+            "type": "object"
+          }
+        }
+      },
+      "view": [
+        {
+          "label": "引用范围",
+          "path": "data.scope"
+        },
+        {
+          "label": "执行编号",
+          "path": "data.execution"
+        }
+      ]
+    },
+    {
+      "id": "parameter-set",
+      "schemaVersion": 1,
+      "insertionLabel": "引用参数配置",
+      "localReference": {
+        "origin": "http://127.0.0.1:4183"
+      },
+      "schema": {
+        "type": "object",
+        "required": [
+          "origin",
+          "locator",
+          "scope",
+          "preview"
+        ],
+        "properties": {
+          "origin": {
+            "type": "string",
+            "format": "local-origin"
+          },
+          "locator": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 30000
+          },
+          "scope": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "execution": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "preview": {
+            "type": "object"
+          }
+        }
+      },
+      "view": [
+        {
+          "label": "引用范围",
+          "path": "data.scope"
+        },
+        {
+          "label": "执行编号",
+          "path": "data.execution"
+        }
+      ]
+    }
+  ]
+}

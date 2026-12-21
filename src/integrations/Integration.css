@@ -19,8 +19,8 @@
 .mewiki-integration-notice button { flex-shrink: 0; }
 .mewiki-integration-error { position: fixed; bottom: 8px; left: 16px; z-index: 20; color: var(--mewiki-ui-warning); background: var(--mewiki-ui-surface); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
 .mewiki-external-card { border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 12px; background: var(--mewiki-ui-sidebar); display: grid; gap: 10px; }
-.mewiki-external-card header { display: flex; gap: 6px; align-items: center; font-size: calc(var(--mewiki-document-unit, 1px) * 12); color: var(--mewiki-ui-secondary); }
-.mewiki-external-card header button { margin-left: auto; display: flex; gap: 5px; align-items: center; border: 1px solid var(--mewiki-ui-border); background: var(--mewiki-ui-surface); border-radius: 4px; padding: 5px 8px; font-size: calc(var(--mewiki-document-unit, 1px) * 12); }
+.mewiki-external-card > header { display: flex; gap: 6px; align-items: center; font-size: calc(var(--mewiki-document-unit, 1px) * 12); color: var(--mewiki-ui-secondary); }
+.mewiki-external-card > header > button { margin-left: auto; display: flex; gap: 5px; align-items: center; border: 1px solid var(--mewiki-ui-border); background: var(--mewiki-ui-surface); border-radius: 4px; padding: 5px 8px; font-size: calc(var(--mewiki-document-unit, 1px) * 12); }
 .mewiki-external-card > strong { font-size: calc(var(--mewiki-document-unit, 1px) * 15); }
 .mewiki-external-card p { margin: 0; white-space: pre-wrap; }
 .mewiki-external-card textarea { width: 100%; resize: vertical; min-height: 50px; padding: 8px; font: inherit; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; background: var(--mewiki-ui-surface); }

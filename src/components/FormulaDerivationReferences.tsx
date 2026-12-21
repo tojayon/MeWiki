@@ -1,5 +1,5 @@
 import { ArrowUpRight, Link2, Plus, Settings2, Trash2, X } from "lucide-react";
-import { useContext, useEffect, useId, useRef, useState, type RefObject } from "react";
+import { memo, useContext, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { FormulaAddress } from "../domain/researchFormulaLinks.ts";
 import type { FormulaDerivationReference, ResearchNotebookState } from "../domain/researchNotebook.ts";
@@ -18,7 +18,17 @@ interface ReferenceProps {
   references: FormulaDerivationReference[];
 }
 
-export function FormulaDerivationSettings({ state, owner, references, onChange, picking, onPick }: ReferenceProps & {
+const DerivationSource = memo(function DerivationSource({ notes, sourceNoteId, blockIds }: Pick<ResearchNotebookState, "notes"> & Pick<FormulaDerivationReference, "sourceNoteId" | "blockIds">) {
+  useLocale();
+  const { note, items } = resolveNoteEmbed(notes, { sourceNoteId, blockIds });
+  const missing = items.some(item => !item.block);
+  return <span className={missing ? "is-missing" : undefined}>
+    {missing ? t("来源笔记或所选内容已删除，请重新选择。")
+      : t`${note?.title || t("未命名笔记")} · ${blockIds.length} 项`}
+  </span>;
+});
+
+export const FormulaDerivationSettings = memo(function FormulaDerivationSettings({ state, owner, references, onChange, picking, onPick }: ReferenceProps & {
   onChange: (next: FormulaDerivationReference[]) => void;
   picking: number | null;
   onPick: (index: number | null) => void;
@@ -40,8 +50,6 @@ export function FormulaDerivationSettings({ state, owner, references, onChange, 
       <Plus size={14} aria-hidden="true" />{t("添加推导依据")}
     </button>
     {references.map((reference, index) => {
-      const { note: source, items } = resolveNoteEmbed(state.notes, reference);
-      const missing = items.some(item => !item.block);
       return <div className="formula-derivation-row" key={index}>
         <input type="text" aria-label={t`依据标题 ${index + 1}`} placeholder={t("依据标题")} maxLength={1000}
           value={reference.title} onChange={event => {
@@ -52,10 +60,7 @@ export function FormulaDerivationSettings({ state, owner, references, onChange, 
           onClick={event => pick(index, event.currentTarget)}><Settings2 size={15} /></button>
         <button type="button" data-ui="icon-action" data-tone="danger" aria-label={t`移除推导依据 ${index + 1}`} title={t("移除引用")}
           onClick={() => onChange(references.filter((_, i) => i !== index))}><Trash2 size={14} /></button>
-        <span className={missing ? "is-missing" : undefined}>
-          {missing ? t("来源笔记或所选内容已删除，请重新选择。")
-            : t`${source?.title || t("未命名笔记")} · ${reference.blockIds.length} 项`}
-        </span>
+        <DerivationSource notes={state.notes} sourceNoteId={reference.sourceNoteId} blockIds={reference.blockIds} />
       </div>;
     })}
     {picking !== null && createPortal(<ResearchNoteContentPicker state={state} initial={initial}
@@ -74,7 +79,7 @@ export function FormulaDerivationSettings({ state, owner, references, onChange, 
         });
       }} />, document.body)}
   </div>;
-}
+});
 
 function DerivationPreview({ state, owner, reference, triggerRef, id, onClose }: Omit<ReferenceProps, "references"> & {
   reference: FormulaDerivationReference;

@@ -1,18 +1,18 @@
 import { useLocale } from "../i18n/react.ts";
 import { t } from "../i18n/locale.ts";
 import ExternalContentCard from '../integrations/ExternalContentCard.tsx';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import ResearchRichBlock from "./ResearchRichBlock.tsx";
 import { isResearchRichBlock } from "../domain/researchRichContent.ts";
 import { ArrowLeft, ArrowRight, Plus, RotateCcw, Settings2, Trash2, X } from "lucide-react";
 import { useDeleteConfirmation } from "./useDeleteConfirmation.ts";
 import { createExampleTab, defaultTabsAppearance, normalizeTabsAppearance, researchExampleTabStorageKey, researchTabsPresets, researchTabsTitle, type ResearchExampleTab, type ResearchExamplesBlock, type ResearchTabsAppearance, type ResearchTabsLabelPosition } from "../domain/researchExamples.ts";
-import { normalizeCalloutColor } from "../domain/researchCallout.ts";
+import { useSettingsDraft } from "./useSettingsDraft.ts";
 import { renderedFormulaTex, type ResearchNotebookBlock } from "../domain/researchNotebook.ts";
 import type { ResearchSymbolEntry } from "../domain/researchDictionary.ts";
 import type { ResearchExampleContainer } from "../domain/researchBlockTree.ts";
 import ResearchMarkdown from "./ResearchMarkdown.tsx";
-import ResearchCallout from "./ResearchCallout.tsx";
+import ResearchCallout, { ColorField } from "./ResearchCallout.tsx";
 import ResearchMediaBlock from "./ResearchMediaBlock.tsx";
 import ResearchBookmarkBlock from "./ResearchBookmarkBlock.tsx";
 import { Formula } from "./Formula.tsx";
@@ -44,19 +44,6 @@ function tabsLabelTextColor(appearance: ResearchTabsAppearance): string {
   return contrast >= 4.5 ? appearance.labelColor : background > 0.179 ? "#000000" : "#ffffff";
 }
 
-function TabsColorField({ label, value, onChange }: { label: string; value: string; onChange: (color: string) => void }) {
-  useLocale();
-  return <label className="research-tabs-color-field"><span>{label}</span><span>
-    <input type="color" aria-label={label} value={value} onChange={event => onChange(event.target.value)} />
-    <input key={value} type="text" aria-label={`${label} HEX`} defaultValue={value} maxLength={7} spellCheck={false}
-      onBlur={event => {
-        const color = normalizeCalloutColor(event.currentTarget.value, value);
-        event.currentTarget.value = color;
-        onChange(color);
-      }} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur(); }} />
-  </span></label>;
-}
-
 function ExampleSettings({ block, tab, index, count, canRemove, trigger, onPatch, onRename, onMove, onRemove, onClose }: {
   block: ResearchExamplesBlock;
   tab: ResearchExampleTab;
@@ -82,11 +69,12 @@ function ExampleSettings({ block, tab, index, count, canRemove, trigger, onPatch
     if (document.activeElement instanceof HTMLElement && ref.current?.contains(document.activeElement)) document.activeElement.blur();
     onClose(restoreFocus);
   };
-  useFormulaPopover({ ref, triggerRef, getAnchor: () => trigger.getBoundingClientRect(), onCancel: close });
+  const getAnchor = useCallback(() => trigger.getBoundingClientRect(), [trigger]);
+  useFormulaPopover({ ref, triggerRef, getAnchor, onCancel: close });
   useEffect(() => { ref.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true }); }, []);
   return <div ref={ref} popover="manual" className="research-example-settings" role="dialog" aria-label={t("标签页设置")}>
     <header><strong>{t("标签页设置")}</strong><button type="button" data-ui="icon-action" aria-label={t("关闭标签页设置")} title={t("关闭")} onClick={() => close(true)}><X size={14} /></button></header>
-    <label>{t("显示名称")}<input aria-label={t("显示名称")} defaultValue={researchTabsTitle(block) === "标签页" ? "" : researchTabsTitle(block)} placeholder={t("例如：举例、方案比较、分步推导")}
+    <label>{t("显示名称")}<input data-research-commit-on-blur aria-label={t("显示名称")} defaultValue={researchTabsTitle(block) === "标签页" ? "" : researchTabsTitle(block)} placeholder={t("例如：举例、方案比较、分步推导")}
       onBlur={event => {
         const title = event.currentTarget.value.trim() || "标签页";
         if (title !== researchTabsTitle(block)) onPatch({ title });
@@ -104,10 +92,10 @@ function ExampleSettings({ block, tab, index, count, canRemove, trigger, onPatch
           aria-pressed={Object.keys(defaultTabsAppearance).every(key => appearance[key as keyof ResearchTabsAppearance] === preset.appearance[key as keyof ResearchTabsAppearance])}
           onClick={() => patchAppearance({ ...preset.appearance })}><i aria-hidden="true" style={{ backgroundColor: preset.appearance.borderColor }} />{t(preset.name)}</button>)}
       </div>
-      <div className="research-tabs-colors">{colorFields.map(([key, label]) => <TabsColorField key={key} label={t(label)} value={appearance[key]} onChange={color => changeColor(key, color)} />)}</div>
+      <div className="research-tabs-colors">{colorFields.map(([key, label]) => <ColorField className="research-tabs-color-field" key={key} label={t(label)} value={appearance[key]} onChange={color => changeColor(key, color)} />)}</div>
       <button type="button" className="research-tabs-reset" onClick={() => patchAppearance({ ...defaultTabsAppearance })}><RotateCcw size={12} />{t("恢复默认配色")}</button>
     </fieldset>
-    <label>{t("当前标签名称")}<input key={tab.id} aria-label={t("当前标签名称")} defaultValue={/^标签 \d+$/.test(tab.title) ? "" : tab.title} placeholder={t`标签 ${index + 1}`}
+    <label>{t("当前标签名称")}<input key={tab.id} data-research-commit-on-blur aria-label={t("当前标签名称")} defaultValue={/^标签 \d+$/.test(tab.title) ? "" : tab.title} placeholder={t`标签 ${index + 1}`}
       onBlur={event => {
         if (!event.currentTarget.value && /^标签 \d+$/.test(tab.title)) return;
         const title = event.currentTarget.value.trim() || `标签 ${index + 1}`;
@@ -141,7 +129,7 @@ function readBlock(block: ResearchNotebookBlock, symbols?: ResearchSymbolEntry[]
   return <div className="research-markdown"><ResearchMarkdown text={text} /></div>;
 }
 
-export default function ResearchExamples({ block, readOnly, onPatch, renderBlocks, renderTabTitle, selectedTabId, onSelect, canRemoveTab, dropTabId, symbols, staticView = false }: {
+export default function ResearchExamples({ block: source, readOnly, onPatch, renderBlocks, renderTabTitle, selectedTabId, onSelect, canRemoveTab, dropTabId, symbols, staticView = false }: {
   block: ResearchExamplesBlock;
   readOnly: boolean;
   onPatch?: (patch: TabsPatch) => void;
@@ -155,6 +143,7 @@ export default function ResearchExamples({ block, readOnly, onPatch, renderBlock
   staticView?: boolean;
 }) {
   useLocale();
+  const [block, edit, flush] = useSettingsDraft(source, patch => onPatch?.(patch), source.id);
   const id = useId();
   const confirmDelete = useDeleteConfirmation();
   const latest = useRef({ block, onPatch, canRemoveTab });
@@ -185,7 +174,10 @@ export default function ResearchExamples({ block, readOnly, onPatch, renderBlock
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const active = block.tabs.find(tab => tab.id === (selectedTabId ?? selectedId)) ?? block.tabs[0];
   const index = block.tabs.indexOf(active);
-  const closeSettings = (restoreFocus = false) => { if (restoreFocus) trigger?.focus({ preventScroll: true }); setTrigger(null); };
+  const closeSettings = (restoreFocus = false) => { flush(); if (restoreFocus) trigger?.focus({ preventScroll: true }); setTrigger(null); };
+  const body = useMemo(() => renderBlocks ? renderBlocks(active.blocks, { exampleBlockId: block.id, tabId: active.id })
+    : readBlocks(active.blocks, symbols), [renderBlocks, active, block.id, symbols]);
+  const canRemove = useMemo(() => !!trigger && canRemoveTab?.(active) !== false, [trigger, canRemoveTab, active]);
   const select = (tabId: string, focus = false) => {
     const scroll = ref.current?.closest<HTMLElement>(".research-note-scroll");
     const strip = stripRef.current;
@@ -278,18 +270,16 @@ export default function ResearchExamples({ block, readOnly, onPatch, renderBlock
       {!readOnly && <div className="research-examples-actions">
         <button type="button" data-ui="icon-action" aria-label={t("添加标签")} title={t("添加标签")} onClick={add}><Plus size={14} /></button>
         <button type="button" data-ui="icon-action" aria-label={t("标签页设置")} title={t("显示名称、名称位置、配色与当前标签设置")} aria-expanded={!!trigger}
-          onClick={event => setTrigger(trigger ? null : event.currentTarget)}><Settings2 size={14} /></button>
+          onClick={event => trigger ? closeSettings() : setTrigger(event.currentTarget)}><Settings2 size={14} /></button>
       </div>}
     </header>
     <div className="research-example-body" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${index}`} tabIndex={readOnly ? 0 : undefined}
       data-research-drop-area={renderBlocks ? "example" : undefined} data-research-example-block-id={block.id} data-research-example-tab-id={active.id}
       data-research-drop-active={dropTabId === active.id || undefined}>
-      {renderBlocks ? renderBlocks(active.blocks, { exampleBlockId: block.id, tabId: active.id })
-        : active.blocks.length ? readBlocks(active.blocks, symbols)
-        : <p className="research-example-empty">{t("此标签尚未填写。")}</p>}
+      {body ?? (!renderBlocks && <p className="research-example-empty">{t("此标签尚未填写。")}</p>)}
     </div>
-    {!readOnly && trigger && <ExampleSettings block={block} tab={active} index={index} count={block.tabs.length} canRemove={canRemoveTab?.(active) !== false} trigger={trigger}
-      onPatch={patch => onPatch?.(patch)}
+    {!readOnly && trigger && <ExampleSettings block={block} tab={active} index={index} count={block.tabs.length} canRemove={canRemove} trigger={trigger}
+      onPatch={edit}
       onRename={title => onPatch?.({ tabs: block.tabs.map(tab => tab.id === active.id ? { ...tab, title } : tab) })}
       onMove={move} onRemove={remove} onClose={closeSettings} />}
   </div>;

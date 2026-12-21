@@ -127,6 +127,11 @@ export class ResearchLibraryClient implements ResearchLibraryTransport {
   read() {
     return this.location(this.request<LibraryLocation>());
   }
+  selection(address: import("../integrations/referenceSelection.ts").SelectionAddress, signal?: AbortSignal) {
+    return this.request<import("../integrations/referenceSelection.ts").NativeSelection>(
+      "/selection", "POST", { libraryId: address.libraryId, noteId: address.noteId, blockIds: address.blockIds }, signal,
+    );
+  }
   catalog(signal?: AbortSignal) {
     return this.request<LibraryCatalog>("/catalog", "GET", undefined, signal);
   }

@@ -120,10 +120,12 @@ export function createLibrarySession(libraryId: string) {
       active instanceof HTMLElement &&
       (active.isContentEditable ||
         active instanceof HTMLTextAreaElement ||
+        active.hasAttribute("data-research-commit-on-blur") ||
         active.hasAttribute("data-research-text-picker-search")) &&
       active.closest('[data-testid="research-notebook"]')
     )
       active.blur();
+    controller.commitSettingsDrafts();
   };
   const visibility = () => {
     if (document.hidden) {
@@ -171,6 +173,7 @@ export function createLibrarySession(libraryId: string) {
     watchBrowser();
     window.addEventListener("focus", focus);
     window.addEventListener("beforeunload", beforeUnload);
+    window.addEventListener("pagehide", commitActiveText);
     document.addEventListener("visibilitychange", visibility);
     syncTimer = setInterval(() => void syncCloud(), 15000);
   };
@@ -181,6 +184,7 @@ export function createLibrarySession(libraryId: string) {
     window.removeEventListener("storage", storage);
     window.removeEventListener("focus", focus);
     window.removeEventListener("beforeunload", beforeUnload);
+    window.removeEventListener("pagehide", commitActiveText);
     document.removeEventListener("visibilitychange", visibility);
   };
   const refreshBrowser = () => {

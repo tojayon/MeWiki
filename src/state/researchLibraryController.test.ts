@@ -86,6 +86,42 @@ async function fixture() {
 }
 
 describe("research library autosave coordination", () => {
+  it("includes pending settings once in explicit saves, scoped to their own library", async () => {
+    const f = await fixture(), other = await fixture();
+    await Promise.all([f.controller.initialize(), other.controller.initialize()]);
+    const unregister = f.controller.registerSettingsDraft(() => {
+      unregister();
+      f.edit("设置末次修改");
+    });
+    expect(f.controller.hasUnsavedChanges()).toBe(true);
+    await other.controller.flush();
+    expect(f.cached).not.toContain("设置末次修改");
+    await f.controller.flush();
+    await f.controller.flush();
+    expect(f.writes).toEqual(["设置末次修改"]);
+    expect(other.writes).toEqual([]);
+    expect(f.controller.hasUnsavedChanges()).toBe(false);
+    f.controller.dispose();
+    other.controller.dispose();
+  });
+  it("does not replace the note with a slow read that predates a new settings draft", async () => {
+    const f = await fixture();
+    await f.controller.initialize();
+    const original = f.controller.getSnapshot().notebook;
+    const remote = await createResearchLibraryFile({ ...original, notes: original.notes.map(note => ({ ...note, title: "远端标题" })) });
+    const gate = f.blockRead();
+    const loading = f.controller.synchronize();
+    const unregister = f.controller.registerSettingsDraft(() => {
+      unregister();
+      f.edit("保留手动输入");
+    });
+    gate.resolve({ directory: "D:/library", file: remote });
+    await loading;
+    expect(f.controller.getSnapshot().notebook).toBe(original);
+    const backup = JSON.parse(await f.controller.exportBackup());
+    expect(backup.notebook.notes[0].title).toBe("保留手动输入");
+    f.controller.dispose();
+  });
   it("loads the authoritative local file before permitting writes", async () => {
     const f = await fixture();
     const file = await createResearchLibraryFile({

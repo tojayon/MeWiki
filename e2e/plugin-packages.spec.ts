@@ -142,7 +142,7 @@ test('rejects an executable package without registering it or changing the bundl
   await manager.getByLabel('选择插件包', { exact: true }).setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...source, entry: 'unsafe.js' })) });
   await expect(manager.getByRole('alert')).toContainText('清单');
   await expect(manager.locator('.mewiki-plugin-row').filter({ hasText: source.id })).toHaveCount(0);
-  await expect(manager.locator('.mewiki-plugin-row').filter({ hasText: 'org.mewiki.webbench' })).toContainText('WebBench 仿真回放');
+  await expect(manager.locator('.mewiki-plugin-row').filter({ has: page.getByText('org.mewiki.webbench', { exact: true }) })).toContainText('WebBench 仿真回放');
   expect((await page.request.get('/api/mewiki/plugins')).ok()).toBe(true);
 });
 

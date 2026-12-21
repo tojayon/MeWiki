@@ -2,7 +2,7 @@ import { useLocale } from "../i18n/react.ts";
 import { t, localizeError } from "../i18n/locale.ts";
 import { useState, type ReactNode } from 'react';
 import { Link2 } from 'lucide-react';
-import type { ResearchNote, ResearchNotebookBlock, ResearchNotebookState } from '../domain/researchNotebook.ts';
+import { researchNoteCitationNumbers, type ResearchNote, type ResearchNotebookBlock, type ResearchNotebookState } from '../domain/researchNotebook.ts';
 import type { ResearchOutlineHeading } from '../domain/researchOutline.ts';
 import { buildResearchOutline } from '../domain/researchOutline.ts';
 import { noteEmbedSelectionError, resolveNoteEmbed, type ResearchNoteEmbedBlock } from '../domain/researchNoteEmbed.ts';
@@ -86,7 +86,8 @@ export function ResearchReferenceBlocks({ source, error, state, onOpenNote, ...o
   const { note, items } = source;
   if (!note) return <p className="research-note-embed-error" role="status">{t("来源笔记已删除或不在当前资料库中，请重新选择来源。")}</p>;
   const outline = buildResearchOutline(note.blocks);
-  return <ResearchNoteLinkContext.Provider value={{ notes: state.notes, symbols: state.symbols, terms: state.terms ?? [], state, sourceNoteId: note.id, openNote: onOpenNote }}>
+  const citationNumbers = state.literature?.length ? researchNoteCitationNumbers({ ...note, blocks: items.flatMap(item => item.block ? [item.block] : []) }, state.notes) : undefined;
+  return <ResearchNoteLinkContext.Provider value={{ notes: state.notes, symbols: state.symbols, terms: state.terms ?? [], state, sourceNoteId: note.id, citationNumbers, openNote: onOpenNote }}>
     <div className="research-reference-blocks">{items.map(item => (
       <div className="research-reference-item" data-referenced-block-id={item.id} key={item.id}>
         {item.block

@@ -211,7 +211,7 @@ Before migrating or updating, export a **ZIP backup with attachments** or back u
 
 **Can I deploy it to GitHub Pages?** The complete app depends on a local Node service for library, attachment, and export APIs. Static hosting cannot provide those services.
 
-**What do plugins support?** Locally installed declarative content and export presets are available now. Executable scripts, general editor extensions, and an online community directory are covered in the [future design](docs/plugins/ARCHITECTURE.md). Daily use does not require WebBench; its services are only needed for the replay plugin's source operations.
+**What do plugins support?** MeWiki supports declarative content and export presets. Bundled plugins let you [cite WebBench views and parameters](docs/wiki/19-plugins-and-integrations.md#在笔记中引用仿真视图和参数) or save replay positions. Start the local services to select, verify or open a source. Saved charts and parameters remain readable offline. See the [roadmap](docs/plugins/ARCHITECTURE.md) for other extensions.
 
 ## Documentation
 

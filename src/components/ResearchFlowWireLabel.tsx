@@ -1,9 +1,10 @@
 import { Minimize2, Pencil, RotateCcw, Trash2, X } from "lucide-react";
-import { useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
 import { flowLabelWidth, flowLimits } from "../domain/researchFlow.ts";
 import { t } from "../i18n/locale.ts";
 import type { positionFlowWire } from "./researchFlowWires.ts";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
+import { useSettingsDraft } from "./useSettingsDraft.ts";
 import "./ResearchFlowBlock.css";
 
 const labelMovement: Partial<Record<string, [number, number]>> = {
@@ -38,13 +39,16 @@ export default function FlowWireLabel({ wire, readOnly, editing, relation, toggl
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const { x, y } = wire.label;
-  const { label, labelWidth } = wire.edge;
-  const getAnchor = () => {
+  const [{ label, labelWidth }, edit, flush] = useSettingsDraft(wire.edge, patch => {
+    if (patch.label !== undefined) rename(patch.label);
+  }, wire.edge.id);
+  const getAnchor = useCallback(() => {
     const rect = trigger.current?.getBoundingClientRect();
     const left = rect ? rect.left + rect.width / 2 : x;
     return { left, right: rect?.right ?? left, top: rect ? rect.top : y, bottom: rect ? rect.bottom : y };
-  };
+  }, [x, y]);
   const dismiss = (restore?: boolean) => {
+    flush();
     close();
     if (restore) trigger.current?.focus({ preventScroll: true });
   };
@@ -53,7 +57,7 @@ export default function FlowWireLabel({ wire, readOnly, editing, relation, toggl
   return <>
     <button ref={trigger} type="button" className="research-flow-edge-label nodrag nopan" style={style} aria-haspopup="dialog"
       aria-label={t("编辑连线") + " · " + relation} title={t(drag ? "拖动调整标签位置" : "编辑连线")} aria-expanded={editing} data-draggable={!!drag || undefined}
-      onPointerDown={drag} onClick={event => toggle(event.detail === 0)} onKeyDown={event => {
+      onPointerDown={drag} onClick={event => { flush(); toggle(event.detail === 0); }} onKeyDown={event => {
         const delta = labelMovement[event.key];
         if (!move || !delta) return;
         event.preventDefault();
@@ -61,17 +65,19 @@ export default function FlowWireLabel({ wire, readOnly, editing, relation, toggl
         move(...delta);
       }}>{label || <Pencil size={12} aria-hidden="true" />}</button>
     {editing && <FlowLinkEditor panel={panel} trigger={trigger} getAnchor={getAnchor}
-      label={label} labelWidth={labelWidth} rename={rename} resize={resize} straighten={straighten} reset={reset} remove={remove} dismiss={dismiss}
+      label={label} labelWidth={labelWidth} rename={value => edit({ label: value })} flush={flush}
+      resize={resize} straighten={straighten} reset={reset} remove={remove} dismiss={dismiss}
       side={wire.points[0].x === wire.points.at(-1)?.x ? "right" : "bottom"} />}
   </>;
 }
 
-function FlowLinkEditor({ panel, trigger, getAnchor, label, labelWidth, rename, resize, straighten, reset, remove, dismiss, side }: {
+function FlowLinkEditor({ panel, trigger, getAnchor, label, labelWidth, rename, flush, resize, straighten, reset, remove, dismiss, side }: {
   panel: React.RefObject<HTMLDivElement | null>;
   trigger: React.RefObject<HTMLButtonElement | null>;
   getAnchor: () => { left: number; right: number; top: number; bottom: number };
   label: string;
   labelWidth?: number;
+  flush: () => void;
   rename: (label: string) => void;
   resize?: (width?: number) => void;
   straighten?: () => void;
@@ -105,14 +111,14 @@ function FlowLinkEditor({ panel, trigger, getAnchor, label, labelWidth, rename, 
   return <div ref={panel} popover="manual" className="research-flow-link-editor" role="dialog" aria-label={t("编辑连线")}>
     <div className="research-flow-link-editor-row">
       <input aria-label={t("连线文字")} placeholder={t("连线文字")} value={label} maxLength={flowLimits.label}
-        onChange={event => rename(event.target.value)} onKeyDown={finishOnEnter} />
+        onChange={event => rename(event.target.value)} onBlur={flush} onKeyDown={finishOnEnter} />
       {remove && <FlowIcon label={t("删除连线")} onClick={remove}><Trash2 size={14} /></FlowIcon>}
       <FlowIcon label={t("收起连线编辑")} onClick={() => finish(true)}><X size={14} /></FlowIcon>
     </div>
     {resize && <div className="research-flow-link-editor-row">
       <label className="research-flow-link-editor-width">
         {t("标签宽度")}
-        <input ref={widthInput} type="number" min={flowLabelWidth.min} max={flowLabelWidth.max} step={1}
+        <input ref={widthInput} data-research-commit-on-blur type="number" min={flowLabelWidth.min} max={flowLabelWidth.max} step={1}
           placeholder={t("自动宽度")} value={widthDraft ?? labelWidth ?? ""}
           onChange={event => setWidthDraft(event.target.value)} onBlur={commitWidth} onKeyDown={finishOnEnter} />
         <span aria-hidden="true">px</span>

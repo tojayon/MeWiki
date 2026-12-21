@@ -1,7 +1,7 @@
 import { useLocale } from "../i18n/react.ts";
 import { t } from "../i18n/locale.ts";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { BookOpen, Download, GitBranch, MoreHorizontal, Trash2, Upload, X } from "lucide-react";
+import { BookOpen, Check, Download, GitBranch, Link2, MoreHorizontal, Trash2, Upload, X } from "lucide-react";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
 import "./ResearchNoteMoreMenu.css";
 
@@ -21,6 +21,7 @@ interface NoteMoreMenuProps {
   onToggleMap: () => void;
   onImport: () => void;
   onExport: () => void;
+  onCopyLink: () => Promise<void>;
   onExportMedia?: () => void;
   onDelete: () => void;
   onCloseReading?: () => void;
@@ -35,6 +36,18 @@ function NoteMorePopover({ id, trigger, onClose, ...actions }: NoteMoreMenuProps
   useLocale();
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLElement>(trigger);
+  const [copyError, setCopyError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const copyLink = async () => {
+    setCopyError("");
+    try {
+      await actions.onCopyLink();
+      setCopied(true);
+    } catch (error) {
+      setCopied(false);
+      setCopyError(error instanceof Error ? error.message : t("复制失败，请允许浏览器访问剪贴板后重试。"));
+    }
+  };
   useFormulaPopover({ ref, triggerRef, getAnchor: () => trigger.getBoundingClientRect(), onCancel: onClose });
   useLayoutEffect(() => {
     ref.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
@@ -61,6 +74,10 @@ function NoteMorePopover({ id, trigger, onClose, ...actions }: NoteMoreMenuProps
       {actions.mapOpen ? <BookOpen size={15} /> : <GitBranch size={15} />}
       <span>{actions.mapOpen ? t("返回笔记正文") : t("本篇推导图")}</span>
     </button>}
+    {!actions.empty && <button type="button" role="menuitem" onClick={() => void copyLink()}>
+      {copied ? <Check size={15} /> : <Link2 size={15} />}<span aria-live="polite">{copied ? t("已复制笔记链接") : t("复制笔记链接")}</span>
+    </button>}
+    {copyError && <p className="research-block-copy-error" role="alert">{copyError}</p>}
     <button type="button" role="menuitem" onClick={() => run(actions.onImport)}><Upload size={15} /><span>{t("导入 Markdown")}</span></button>
     <button type="button" role="menuitem" disabled={actions.empty} onClick={() => run(actions.onExport)}><Download size={15} /><span>{t("导出 Markdown")}</span></button>
     {actions.onExportMedia && <button type="button" role="menuitem" disabled={actions.empty} onClick={() => run(actions.onExportMedia!)}><Download size={15} /><span>{t("导出 Markdown 与附件")}</span></button>}

@@ -9,6 +9,7 @@ import { renderMermaidDiagram } from '../styles/mermaidAppearance.ts';
 import { fitDiagramSvgViewport, sanitizeDiagramSvg } from "./researchDiagramSvg.ts";
 import ResearchDiagramViewer from "./ResearchDiagramViewer.tsx";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
+import { useSettingsDraft } from "./useSettingsDraft.ts";
 import "./ResearchDiagramBlock.css";
 
 const message = (cause: unknown) => cause instanceof Error ? cause.message : String(cause);
@@ -73,8 +74,9 @@ function DiagramModeMenu({ id, mode, trigger, onClose, onSelect }: {
   </div>;
 }
 
-export default function ResearchDiagramBlock({ block, readOnly = false, onPatch }: { block: DiagramBlock; readOnly?: boolean; onPatch: (patch: Partial<DiagramBlock>) => void }) {
+export default function ResearchDiagramBlock({ block: savedBlock, readOnly = false, onPatch }: { block: DiagramBlock; readOnly?: boolean; onPatch: (patch: Partial<DiagramBlock>) => void }) {
   useLocale();
+  const [block, edit] = useSettingsDraft(savedBlock, onPatch, savedBlock.id);
   const appearance = useResolvedAppearance();
   const library = useResearchContentLibrary();
   const canEdit = !readOnly && !library.busy && library.status !== "loading";
@@ -97,11 +99,13 @@ export default function ResearchDiagramBlock({ block, readOnly = false, onPatch 
   const latest = useRef({ block, canEdit, onPatch });
   const operation = useRef(0);
   const componentId = useId().replace(/[^a-z0-9]/gi, "");
-  const previewKey = JSON.stringify([block.id, block.code, appearance]);
+  const previewKey = useMemo(() => JSON.stringify([block.id, block.code, appearance]), [block.id, block.code, appearance]);
   const visiblePreview = preview?.key === previewKey ? preview : undefined;
-  const sourceError = mermaidSourceError(block.code);
+  const sourceError = useMemo(() => mermaidSourceError(block.code), [block.code]);
   const historyKey = useMemo(() => JSON.stringify(block.strokes), [block.strokes]);
-  const previewContextKey = JSON.stringify([block.id, block.mode, library.directory, block.mode === "mermaid" ? block.code : historyKey]);
+  const savedStrokes = useMemo(() => block.mode === "drawing" && block.strokes.map(stroke => <Stroke key={stroke.id} stroke={stroke} />), [block.mode, block.strokes]);
+  const previewContextKey = useMemo(() => JSON.stringify([block.id, block.mode, library.directory, block.mode === "mermaid" ? block.code : historyKey]),
+    [block.id, block.mode, library.directory, block.code, historyKey]);
   const [observedPreviewContext, setObservedPreviewContext] = useState(previewContextKey);
   if (observedPreviewContext !== previewContextKey) { setObservedPreviewContext(previewContextKey); setExpanded(undefined); }
   const contextKey = JSON.stringify([block.id, block.mode, canEdit, library.directory]);
@@ -233,10 +237,10 @@ export default function ResearchDiagramBlock({ block, readOnly = false, onPatch 
       <button type="button" data-ui="icon-action" aria-label={t("导出绘图 SVG")} title={t("导出可缩放的矢量图")} disabled={block.mode === "mermaid" && (!visiblePreview?.svg || Boolean(sourceError))} onClick={exportSvg}><Download size={15} /></button>
       {canEdit && <button type="button" data-ui="icon-action" aria-label={t("绘图设置")} title={t("编辑图名")} aria-expanded={settings} onClick={() => setSettings(value => !value)}><Settings2 size={15} /></button>}
     </div>
-    {settings && canEdit && <label className="research-diagram-title">{t("图名")}<input aria-label={t("绘图名称")} maxLength={500} value={block.title ?? ""} onChange={event => onPatch({ title: event.target.value })} /></label>}
+    {settings && canEdit && <label className="research-diagram-title">{t("图名")}<input aria-label={t("绘图名称")} maxLength={500} value={block.title ?? ""} onChange={event => edit({ title: event.target.value })} /></label>}
     {block.mode === "mermaid" ? <>
       {canEdit && sourceOpen && <div className="research-diagram-source">
-        <textarea aria-label={t("流程图源码")} spellCheck={false} maxLength={MAX_DIAGRAM_CODE} rows={6} value={block.code} placeholder={t("flowchart LR&#10;  A[开始] --> B[完成]")} onChange={event => onPatch({ code: event.target.value })} />
+        <textarea aria-label={t("流程图源码")} spellCheck={false} maxLength={MAX_DIAGRAM_CODE} rows={6} value={block.code} placeholder={t("flowchart LR&#10;  A[开始] --> B[完成]")} onChange={event => edit({ code: event.target.value })} />
       </div>}
       {(sourceError || visiblePreview?.error) ? <pre className="research-diagram-error" role="alert">{sourceError || visiblePreview?.error}</pre> : visiblePreview?.svg ? <button ref={previewRef} type="button" data-ui="diagram-preview" className="research-diagram-preview" aria-label={t("查看流程图预览")} title={t("放大预览")} aria-haspopup="dialog" onClick={openPreview} dangerouslySetInnerHTML={{ __html: visiblePreview.svg }} /> : <div className="research-diagram-placeholder" role="status">{block.code.trim() ? t("正在生成图形…") : t("输入 Mermaid 源码")}</div>}
     </> : <>
@@ -250,7 +254,7 @@ export default function ResearchDiagramBlock({ block, readOnly = false, onPatch 
       </div>}
       <svg ref={svgRef} className="research-drawing-surface" data-editable={canEdit} viewBox={`0 0 ${DRAWING_WIDTH} ${DRAWING_HEIGHT}`} role="img" aria-label={block.title || t("草图画布")} tabIndex={canEdit ? 0 : undefined} onPointerDown={begin} onPointerMove={move} onPointerUp={event => finish(event)} onPointerCancel={event => finish(event, true)} onLostPointerCapture={event => finish(event, true)} onKeyDown={event => { if (!canEdit || !(event.ctrlKey || event.metaKey)) return; if (event.key.toLowerCase() === "z") { event.preventDefault(); event.stopPropagation(); if (event.shiftKey) restore(); else undo(); } else if (event.key.toLowerCase() === "y") { event.preventDefault(); event.stopPropagation(); restore(); } }}>
         <title>{block.title || t("草图")}</title><rect width={DRAWING_WIDTH} height={DRAWING_HEIGHT} fill="#fff" />
-        {block.strokes.map(stroke => <Stroke key={stroke.id} stroke={stroke} />)}{draft && canEdit && <Stroke stroke={draft} />}
+        {savedStrokes}{draft && canEdit && <Stroke stroke={draft} />}
       </svg>
       {canEdit && textEntry?.source === historyKey && <form className="research-drawing-text-entry" onSubmit={event => { event.preventDefault(); if (!textEntry.value.trim()) return; commit({ id: crypto.randomUUID(), kind: "text", points: [textEntry.at], color, width, text: textEntry.value }); setTextEntry(undefined); }}><input autoFocus aria-label={t("草图文字内容")} maxLength={2000} placeholder={t("输入文字…")} value={textEntry.value} onChange={event => setTextEntry({ ...textEntry, value: event.target.value })} /><button type="submit" disabled={!textEntry.value.trim()}>{t("添加文字")}</button><button type="button" onClick={() => setTextEntry(undefined)}>{t("取消")}</button></form>}
       {drawingError && <p className="research-diagram-error" role="alert">{localizeError(drawingError)}</p>}

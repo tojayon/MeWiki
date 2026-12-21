@@ -29,6 +29,8 @@ import ResearchBlockInsert, { type BlockInsertOptions, type BlockInsertPosition 
 import type { ResearchContentType } from '../domain/researchNotebook.ts';
 import type { ResearchBlockContainer } from '../domain/researchBlockTree.ts';
 import { researchImageDragType } from '../state/researchImageDrag.ts';
+import { copyNoteDestination } from '../state/noteNavigation.ts';
+import { useLibraryWorkspace } from '../state/LibraryWorkspaceContext.ts';
 
 export default function ResearchReadingPane({ pane, note, state, active, target, onActivate, onSelectBlockActions, isBlockActionsActive, onClose, onDetach, onOpenNote, onPatchBlock, onInsertBlock, onChangeBlockType, onDeleteBlock, canDeleteBlock, onCopyBlockMarkdown, onCopyBlock, onPasteBlock, canPasteBlock, onSendBlockToAi, onLibraryImageDrop, canInsertEvidence, onPatchTitle, onContentRef }: {
   pane: ReadingPane; note: ResearchNote; state: ResearchNotebookState; active: boolean;
@@ -53,6 +55,7 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
   onContentRef: (element: HTMLDivElement | null) => void;
 }) {
   useLocale();
+  const { profile } = useLibraryWorkspace();
   const paneElement = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const effectiveTarget = useMemo(() => target ?? (pane.blockId ? { blockId: pane.blockId, atom: pane.atom } : undefined), [target, pane.blockId, pane.atom]);
@@ -89,6 +92,7 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
       onInsert={(type, position, options) => onInsertBlock(note.id, block.id, position ?? 'above', type, options, container)}
       onChangeType={type => onChangeBlockType(note.id, block.id, type)}
       onCopyMarkdown={() => onCopyBlockMarkdown(note.id, block.id)}
+      onCopyLink={() => copyNoteDestination({ libraryId: profile.id, noteId: note.id, blockId: block.id })}
       onCopyBlock={() => onCopyBlock(note.id, block.id)}
       onPasteBlock={() => onPasteBlock(note.id, block.id)}
       canPasteBlock={canPasteBlock}
@@ -115,7 +119,7 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
     {block.type === "formula" && <ResearchFormulaComposer block={block} state={state} owner={{ noteId: note.id, formulaId: block.id }} readOnly={!editing} onPatch={patch => patchBlock(block.id, patch)} onOpenFormula={address => onOpenNote(address.noteId, address.formulaId)} />}
       {block.type === "examples" && <ResearchExamples block={block} readOnly={!editing} onPatch={patch => patchBlock(block.id, patch)} selectedTabId={tabs.selected[block.id]} onSelect={tabId => setTabs(current => ({ ...current, selected: { ...current.selected, [block.id]: tabId } }))} renderBlocks={(blocks, owner) => <div className="research-note-blocks">{blocks.map(child => render(child, owner))}{editing && <ResearchBlockInsert atEnd insertionLabel={t("在标签页中插入")} canInsertEvidence={canInsertEvidence} onInsert={(type, _position, options) => onInsertBlock(note.id, blocks.at(-1)?.id ?? block.id, 'below', type, options, owner)} onChangeType={() => {}} />}</div>} />}
     {block.type === "evidence" && <article className="research-evidence-block"><strong>{block.runTitle}</strong><span>t = {block.time.toFixed(6)} s</span>{block.note && <ResearchMathText text={block.note} />}</article>}
-    {block.type === 'external' && <ExternalContentCard block={block} readOnly={!editing} onNote={note => patchBlock(block.id, { note })} />}
+    {block.type === 'external' && <ExternalContentCard block={block} readOnly={!editing} onNote={note => patchBlock(block.id, { note })} onReplace={content => patchBlock(block.id, { ...content })} />}
     {block.type === 'noteEmbed' && (editing
       ? <ResearchNoteEmbed block={block} ownerNoteId={note.id} state={state} readOnly={false} onPatch={patch => patchBlock(block.id, patch)} />
       : <ResearchNoteEmbedContent block={block} ownerNoteId={note.id} state={state} onOpenNote={onOpenNote} />)}

@@ -6,6 +6,53 @@ MeWiki 是笔记功能的唯一实现与资料保存方。外部程序通过公�
 
 提示块的原生子内容随笔记 Markdown 块快照和资料库备份保存。提示块内部的外部内容继续使用各自的插件数据与来源打开规则，宿主沿用现有 v1 消息。操作见[提示块手册](../wiki/04-content-blocks.md#在提示块里插入公式等内容)。
 
+## 从本机程序选取数据快照
+
+程序以本机 HTTP(S) 服务提供选取窗口。示例清单见[仿真视图与参数](../../plugins/webbench-views/manifest.json)，声明规则见[内容 API](../plugins/API_V1.md#本机数据选取)。选区操作由用户在觅维发起，载入笔记只渲染已保存的数据。实现不依赖外部项目的代码。
+
+1. 觅维根据插件的 `localReference.origin`、上次成功插入的连接地址或原卡片地址，打开 `/?page=reference`。调用 `integrationUrl` 和 `createMessagePeer`，用准确的来源、窗口和临时会话建立 v1 连接。内嵌页只接受配置好的本机觅维来源，并用公开模块的 `referencePeer()` 握手。
+2. 内嵌页请求 `selection.ready`，接收 `{mode,provider,contentType,locator?}`。新选取和重选用 `pick`，核对用 `read`。核对和重选只发送当前卡片的定位串。没有读取笔记、其他块、原表、备注或写入资料库的接口。
+3. 选取窗口请求 `selection.available`，参数为布尔值。选区可保存时，觅维才启用插入按钮。用户主动点击后，觅维请求 `selection.capture`。来源重新核对当前选区，回复完整 `ExternalContent`。觅维校验类型、协议版本、来源、预览和大小后，交由原编辑控制器保存。切库、关闭、取消和停用插件不提交待处理选区。
+4. 同一位置的可变设计发生修订时，内嵌页可请求 `selection.comparison`，传递 `{key,label,value,rows}`。前三项为从零开始的列位置，行仅含原选区覆盖的当前参数。原表须完整且每个参数路径唯一。觅维在本地按路径比较新旧值和来源，收到 `null` 清除对照。此消息不会修改笔记。执行快照始终按原身份核对。
+5. 用户点击“打开来源”时，仅将编码过的定位串放入同一入口的 URL 片段。页面独立打开并由数据提供方核对。失效定位不得回退到其他来源。若需查看本机程序中的当前设计，必须明示修订差异。
+
+使用案例见[插件手册](../wiki/19-plugins-and-integrations.md#在笔记中引用仿真视图和参数)。此入口与下文的原生笔记选区方向相反，二者互不授予读写权限。
+
+## 从其他程序定位笔记
+
+用户在笔记或内容块菜单中复制本机链接，外部程序按用户操作在新窗口打开。示例为 `http://127.0.0.1:5280/?library=default&note=example&block=formula%3A1`。使用当前觅维服务的来源和根路径，`library` 与 `note` 必填，`block` 可选。每个参数为单个稳定 ID，按 URL 查询参数编码，禁止附加嵌入会话、设置页或其他参数。接收方应校验来源，保留链接中的库标识，不按当前库或标题猜测。
+
+该操作沿用本机工作区权限。觅维只在指定库和笔记中定位，失效时提示用户，成功后从地址栏消耗一次性定位参数，保留当前窗口的库标识。链接可以重复使用，目标是笔记的当前内容。宿主 v1 不增加读取笔记的接口。若需要在受信任的嵌入页面使用复制按钮，宿主应按需允许该来源使用 `clipboard-write`。操作见[链接与引用阅读](../wiki/07-links-and-references.md#从其他程序打开笔记)。
+
+## 本机程序中的原生选区
+
+在现有公开模块 `/integration/mewiki-host.js` 中使用 `connectReference`。类型见同目录 `mewiki-host.d.ts`。宿主提供空白 iframe 和准确的本机服务地址，SDK 打开独立的 `/reference.html`。该入口不挂载工作区或可写控制器，沿用 v1 的来源、窗口、会话和消息大小校验。两端都须为本机 HTTP(S) 来源。原有 `connectMeWiki`、`connectHost` 和结果插件保持独立。
+
+~~~js
+const peer = connectReference({
+  iframe, url, request: { mode: 'pick', context: 'org.example.notebook' },
+  onSelect(result) {
+    if (result.kind === 'link') insertLinks(result.address)
+    else insertSelection(result.selection)
+  },
+  onCancel: closePicker
+})
+await peer.ready
+// 在页面离开或选取窗口关闭时调用 peer.dispose()
+~~~
+
+- `pick` 在觅维内选库、搜索和选块。可传 `initial: {libraryId, noteId, blockIds}` 预选已有范围。仅用户点击插入后才调用 `onSelect`。仅链接允许空的 `blockIds` 表示整篇笔记。多块链接按块逐条建立。不要把浏览器临时缓存作为指定资料库的替代来源。
+- `read` 接受 `{mode:'read', selection, follow:false}`，按固定选区显示。草稿可传 `follow:true`，只影响默认阅读版本。用 `onResize(height)` 同步高度，`onState` 获取核对状态。打开和重新可见时核对，宿主也可显式调用 `peer.refresh()`。对照面板留在觅维来源内，当前正文不会经核对自动返回宿主。
+- `check` 复用一个临时 iframe，通过 `await peer.check(selection)` 核对已保存的选区。返回 `current`、`changed`、`unavailable` 或 `invalid`。若须采用更新，重新打开 `pick`，由用户决定新的选区。外部程序不直接请求资料库服务。
+
+选区 v1 保存 `version: 1`、`libraryId`、`noteId`、`blockIds`、`title`、`excerpt`、`content` 和 `digest`。宿主按原样保存 `content` 字符串，不解析或执行它。摘要是以下数组用 JSON.stringify 编码为 UTF-8 后的 SHA-256 小写十六进制值。
+
+~~~js
+['mewiki.selection/v1', libraryId, noteId, blockIds, title, excerpt, content]
+~~~
+
+单选区最多 40 个顶层选项，含依赖的 JSON 在附加摘要前不超过 128 KiB。摘要覆盖库、笔记、块、选区和相关定义，排除库修订时间。摘要用于核对内容一致性，不提供身份签名。普通笔记链接不展开正文，媒体或插件选区仅支持链接。选区只作为外部文档的一部分保存，不占用资料库的历史保留名额。实现与边界测试见 `src/integrations/referenceSelection.ts` 和同名测试。操作见[原生选区手册](../wiki/07-links-and-references.md#在本机其他程序中引用原生内容)。
+
 ## 开发归属
 
 工作区的资料库、界面语言和插件管理入口集中在左侧底栏；左右侧栏收起后以图标竖栏打开临时面板。这些核心界面调整不改变宿主 v1、插件内容 API、资料交换格式或权限，外部程序无需新增消息或复制侧栏实现。操作见[界面与阅读](../wiki/02-workspace.md#左中右三个区域)。

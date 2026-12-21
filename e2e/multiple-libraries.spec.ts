@@ -96,6 +96,43 @@ test("saves the focused note text to disk on Ctrl+S before the autosave timer ru
   await expect(block).toContainText("保留冲突草稿");
   expect(await readFile(filename, "utf8")).toContain("刚输入的正文");
 });
+test("writes only the final Callout settings to disk when saving mid-edit", async ({ page }) => {
+  await page.goto("/");
+  const directory = path.join(root, "Callout settings");
+  await create(page, "提示块测试库", directory);
+  await note(page, "外观检查");
+  const panel = page.getByTestId("research-notebook");
+  await panel.getByRole("button", { name: "在笔记末尾插入", exact: true }).click();
+  await page.getByRole("dialog", { name: "插入笔记内容" }).getByRole("button", { name: "Callout 提示框", exact: true }).click();
+  await panel.locator(".research-callout-label").first().click();
+  await panel.getByRole("button", { name: "Callout 设置", exact: true }).click();
+  const settings = panel.getByRole("dialog", { name: "Callout 设置", exact: true });
+  await expect(panel.getByTestId("research-library-save-status")).toHaveAttribute("data-save-status", "saved");
+  const start = new Date();
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(new Date(start.getTime() + 1000));
+  const writes: string[] = [];
+  page.on("request", request => {
+    if (request.method() === "PUT" && /\/api\/research-library(?:\?|$)/.test(request.url())) writes.push(request.postData()!);
+  });
+  await settings.getByLabel("标签文字", { exact: true }).fill("待保存的推论");
+  const color = settings.locator('input[type="color"][aria-label="标签背景色"]');
+  for (const value of ["#613520", "#613523", "#613527"]) await color.fill(value);
+  const hex = settings.getByLabel("边框颜色 HEX", { exact: true });
+  await hex.fill("#ab7245");
+  expect(writes).toHaveLength(0);
+  await hex.press("Control+s");
+  await expect(panel.getByTestId("research-note-save-feedback")).toContainText("已保存到本地");
+  await page.clock.runFor(1200);
+  expect(writes).toHaveLength(1);
+  const file = JSON.parse(await readFile(path.join(directory, "research-library.webbench.json"), "utf8"));
+  const saved = file.notebook.notes.find((item: { title: string }) => item.title === "外观检查");
+  expect(saved.blocks).toContainEqual(expect.objectContaining({
+    type: "callout", title: "待保存的推论",
+    appearance: expect.objectContaining({ labelBackground: "#613527", borderColor: "#ab7245" }),
+  }));
+});
+
 test("creates separate libraries, flushes before switching and remembers each entry independently", async ({
   page,
   context,

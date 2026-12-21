@@ -1,4 +1,14 @@
 export const PROTOCOL: 'mewiki.integration';
+export interface SelectionAddress { libraryId: string; noteId: string; blockIds: string[] }
+export interface NativeSelection extends SelectionAddress { version: 1; title: string; excerpt: string; content: string; digest: string }
+export type ReferenceState = 'current' | 'changed' | 'unavailable' | 'invalid';
+export type ReferenceRequest = { mode: 'pick'; initial?: SelectionAddress; context?: string } | { mode: 'read'; selection: NativeSelection; follow?: boolean } | { mode: 'check' };
+export function connectReference(options: {
+  iframe: HTMLIFrameElement; url: string; request: ReferenceRequest; timeout?: number;
+  onSelect?(result: { kind: 'link'; address: SelectionAddress } | { kind: 'content'; selection: NativeSelection }): unknown;
+  onCancel?(): void; onResize?(height: number): void; onState?(state: ReferenceState): void;
+}): { ready: Promise<void>; check(selection: NativeSelection): Promise<ReferenceState>; refresh(): Promise<void>; dispose(): void };
+export function referencePeer(): MessagePeer;
 export function exportLegacyBrowserNotebook(): Promise<void>;
 export interface MessagePeer {
   handle(method: string, handler: (value: unknown) => unknown): () => boolean;

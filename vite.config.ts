@@ -13,7 +13,7 @@ export default defineConfig({
   optimizeDeps: { include: ["ajv/dist/2020", "fflate", "read-excel-file/browser"] },
   build: { rolldownOptions: {
     preserveEntrySignatures: 'strict',
-    input: { main: fileURLToPath(new URL('./index.html', import.meta.url)), legacyExport: fileURLToPath(new URL('./src/integrations/legacyBrowserExport.ts', import.meta.url)) },
+    input: { main: fileURLToPath(new URL('./index.html', import.meta.url)), reference: fileURLToPath(new URL('./reference.html', import.meta.url)), legacyExport: fileURLToPath(new URL('./src/integrations/legacyBrowserExport.ts', import.meta.url)) },
     output: { entryFileNames: chunk => chunk.name === 'legacyExport' ? 'integration/legacy-export.js' : 'assets/[name]-[hash].js' },
   } },
 });

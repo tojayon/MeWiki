@@ -65,6 +65,7 @@ export class ResearchLibraryController {
   private incomingBrowserState: ResearchNotebookState | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private inFlight: Promise<void> | null = null;
+  private settingsDrafts = new Set<() => void>();
   constructor(options: Options) {
     this.options = options;
     this.dirty = Boolean(options.recovery);
@@ -80,6 +81,13 @@ export class ResearchLibraryController {
     };
   }
   getSnapshot = () => this.value;
+  registerSettingsDraft(commit: () => void) {
+    this.settingsDrafts.add(commit);
+    return () => this.settingsDrafts.delete(commit);
+  }
+  commitSettingsDrafts() {
+    for (const commit of [...this.settingsDrafts]) commit();
+  }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => {
@@ -133,7 +141,8 @@ export class ResearchLibraryController {
     )
       return;
     this.timer = setTimeout(() => {
-      void this.flush().catch(() => {});
+      // An older autosave must not interrupt an ongoing color drag or typing burst.
+      void this.saveChanges().catch(() => {});
     }, this.options.delay ?? 600);
   }
   setState = (
@@ -144,12 +153,13 @@ export class ResearchLibraryController {
     const previous = this.value.notebook;
     const next = typeof update === "function" ? update(previous) : update;
     if (next === previous) return;
-    const changed = key(previous) !== key(next);
+    const nextKey = key(next);
+    const changed = key(previous) !== nextKey;
     this.patch({ notebook: next });
     this.cache(next);
     if (!changed) return;
     this.generation++;
-    this.dirty = key(next) !== this.savedKey;
+    this.dirty = nextKey !== this.savedKey;
     if (
       this.initialized &&
       this.value.directory &&
@@ -278,10 +288,14 @@ export class ResearchLibraryController {
     this.rememberPending();
   }
   async flush(): Promise<void> {
+    this.commitSettingsDrafts();
+    return this.saveChanges();
+  }
+  private async saveChanges(): Promise<void> {
     this.cancelTimer();
     if (this.inFlight) {
       await this.inFlight;
-      return await this.flush();
+      return await this.saveChanges();
     }
     if (
       !this.initialized ||
@@ -337,9 +351,10 @@ export class ResearchLibraryController {
     } finally {
       if (this.inFlight === saving) this.inFlight = null;
     }
-    if (this.dirty && !this.blocked) await this.flush();
+    if (this.dirty && !this.blocked) await this.saveChanges();
   }
   async synchronize() {
+    this.commitSettingsDrafts();
     if (!this.initialized || this.inFlight || this.value.busy) return;
     const generation = this.generation;
     const revision = this.revision;
@@ -348,6 +363,7 @@ export class ResearchLibraryController {
       generation === this.generation &&
       revision === this.revision &&
       connection === this.connectionGeneration &&
+      !this.settingsDrafts.size &&
       !this.inFlight &&
       !this.value.busy;
     try {
@@ -394,6 +410,7 @@ export class ResearchLibraryController {
     }
   }
   async retry() {
+    this.commitSettingsDrafts();
     this.cancelTimer();
     if (this.inFlight) await this.inFlight.catch(() => {});
     if (this.initialReadFailed) {
@@ -503,6 +520,7 @@ export class ResearchLibraryController {
     }
   }
   connect(directory: string, mode: "create" | "open") {
+    this.commitSettingsDrafts();
     return this.replace(async () => {
       const notebook = this.value.notebook;
       const mediaStagingId = await this.options.prepareMedia?.(
@@ -525,6 +543,7 @@ export class ResearchLibraryController {
   }
   async restore(filename: string) {
     if (!this.value.directory) throw new Error("请先设置本地保存路径。");
+    this.commitSettingsDrafts();
     if (this.dirty && !this.blocked) await this.flush();
     return await this.replace(async () => {
       const location = await this.client.read();
@@ -548,6 +567,7 @@ export class ResearchLibraryController {
   async importBackup(content: string) {
     if (!this.value.directory)
       throw new Error("请先设置本地保存路径，再恢复完整备份。");
+    this.commitSettingsDrafts();
     if (this.dirty && !this.blocked) await this.flush();
     return await this.replace(async () => {
       const location = await this.client.read();
@@ -569,6 +589,7 @@ export class ResearchLibraryController {
     });
   }
   async exportBackup() {
+    this.commitSettingsDrafts();
     return (
       JSON.stringify(
         await createResearchLibraryFile(this.value.notebook),
@@ -578,6 +599,7 @@ export class ResearchLibraryController {
     );
   }
   hasUnsavedChanges() {
+    if (this.settingsDrafts.size) return true;
     return (
       this.dirty &&
       Boolean(
@@ -588,6 +610,7 @@ export class ResearchLibraryController {
     );
   }
   dispose() {
+    this.commitSettingsDrafts();
     this.cancelTimer();
     this.listeners.clear();
   }

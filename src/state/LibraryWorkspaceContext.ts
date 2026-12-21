@@ -4,7 +4,9 @@ import type {
   LibraryProfile,
 } from "./researchLibraryCatalog.ts";
 import type { LibrarySession } from "./researchLibrarySession.ts";
+import type { NoteDestination } from "./noteNavigation.ts";
 export interface LibraryWorkspace {
+  entryTarget?: NoteDestination;
   catalog: LibraryCatalog;
   profile: LibraryProfile;
   context: string;

@@ -1,5 +1,52 @@
 // MeWiki Integration SDK v1. This file is served by MeWiki and shared by every host.
 export const PROTOCOL = 'mewiki.integration';
+// A separate, read-only surface. No context, workspace, editing or library RPC.
+export function connectReference({ iframe, url, request, onSelect, onCancel, onResize, onState, timeout = 25000 }) {
+  const origin = localOrigin(new URL(url).origin);
+  const hostOrigin = localOrigin(window.location.origin);
+  const session = crypto.randomUUID();
+  if (!['pick', 'read', 'check'].includes(request?.mode)) throw Error('引用方式无效。');
+  const peer = createMessagePeer({ target: iframe.contentWindow, origin, session, timeout });
+  let resolve, reject;
+  const ready = new Promise((ok, fail) => { resolve = ok; reject = fail; });
+  ready.catch(() => {});
+  const timer = setTimeout(() => reject(Error('无法连接觅维，请启动新版本地服务。')), timeout);
+  peer.handle('reference.ready', () => request);
+  peer.handle('reference.connected', () => { clearTimeout(timer); resolve(); });
+  if (request.mode === 'pick') {
+    peer.handle('reference.select', value => onSelect?.(value));
+    peer.handle('reference.cancel', () => onCancel?.());
+  } else if (request.mode === 'read') {
+    peer.handle('reference.resize', height => {
+      if (Number.isFinite(height)) onResize?.(Math.max(24, Math.min(30000, Math.ceil(height))));
+    });
+    peer.handle('reference.state', state => {
+      if (['current', 'changed', 'unavailable', 'invalid'].includes(state)) onState?.(state);
+    });
+  }
+  iframe.src = integrationUrl(new URL('/reference.html', origin), { hostOrigin, session });
+  return {
+    ready,
+    async check(selection) {
+      if (request.mode !== 'check') throw Error('此引用窗口不支持核对。');
+      await ready;
+      return peer.request('reference.check', selection);
+    },
+    async refresh() { await ready; return peer.request('reference.refresh'); },
+    dispose() { clearTimeout(timer); reject(Error('连接已关闭。')); peer.dispose(); },
+  };
+}
+function localOrigin(value) {
+  const origin = originOf(value);
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(origin).hostname))
+    throw Error('引用窗口仅允许本机程序连接。');
+  return origin;
+}
+export function referencePeer() {
+  const query = new URLSearchParams(window.location.search);
+  if (query.get('embed') !== '1' || window.parent === window) throw Error('请从本机程序打开引用窗口。');
+  return createMessagePeer({ target: window.parent, origin: localOrigin(query.get('hostOrigin')), session: query.get('session'), timeout: 25000 });
+}
 export async function exportLegacyBrowserNotebook() {
   const url = new URL('./legacy-export.js', import.meta.url).href;
   const exporter = await import(url);

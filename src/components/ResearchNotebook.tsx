@@ -22,6 +22,7 @@ import IntegrationNotice from "../integrations/IntegrationNotice.tsx";
 import { useIntegration } from "../integrations/IntegrationContext.ts";
 import { openPublicationTab, openImageCreation, withPublicationPdfPages } from '../state/publicationNavigation.ts';
 import { useLibraryWorkspace } from "../state/LibraryWorkspaceContext.ts";
+import { copyNoteDestination } from "../state/noteNavigation.ts";
 import { isMeWikiManualNote } from "../domain/meWikiManual.ts";
 import { ensureMeWikiManual } from "../domain/meWikiWorkspace.ts";
 import ResearchManualSidebar from "./ResearchManualSidebar.tsx";
@@ -34,6 +35,7 @@ import { isResearchRichBlock } from "../domain/researchRichContent.ts";
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -111,6 +113,7 @@ import ResearchMathText from "./ResearchMathText.tsx";
 import ResearchTextBlock from "./ResearchTextBlock.tsx";
 import { researchTitleInputValue } from "../domain/researchTextPlaceholders.ts";
 import ResearchCallout from "./ResearchCallout.tsx";
+import { useSettingsDraft } from "./useSettingsDraft.ts";
 import ResearchExamples from "./ResearchExamples.tsx";
 import ResearchMediaBlock from "./ResearchMediaBlock.tsx";
 import ResearchBookmarkBlock from "./ResearchBookmarkBlock.tsx";
@@ -250,7 +253,7 @@ function revealPaneInRail(rail: HTMLDivElement | null, id: string) {
   if (rect.left < bounds.left) rail.scrollLeft += rect.left - bounds.left;
   else if (rect.right > bounds.right) rail.scrollLeft += rect.right - bounds.right;
 }
-type ContentTarget = FormulaAddress & { headingId?: string; atom?: ResearchNoteAtomAddress };
+type ContentTarget = FormulaAddress & { headingId?: string; atom?: ResearchNoteAtomAddress; linkedBlock?: boolean };
 
 function loadReadOnlyMode() {
   try {
@@ -330,6 +333,7 @@ function EvidenceBlock({
   onComplete: () => void;
 }) {
   useLocale();
+  const [preview, edit, flush] = useSettingsDraft(block, patch => onNote(patch.note ?? ""), block.id);
   return (
     <article className="research-evidence-block">
       <div className="research-evidence-heading">
@@ -365,8 +369,8 @@ function EvidenceBlock({
         <input
           aria-label={t("回放观察备注")}
           placeholder={t("补充这条证据对应的观察…")}
-          value={block.note ?? ""}
-          onChange={(event) => onNote(event.target.value)}
+          value={preview.note ?? ""}
+          onChange={(event) => edit({ note: event.target.value })}
           onKeyDown={(event) => {
             if (
               event.key !== "Enter" ||
@@ -380,6 +384,7 @@ function EvidenceBlock({
             event.preventDefault();
             event.stopPropagation();
             event.currentTarget.blur();
+            flush();
             onComplete();
           }}
         />
@@ -699,7 +704,9 @@ export default function ResearchNotebook({
       event.preventDefault();
       if (event.repeat || event.isComposing || event.keyCode === 229 || controller.getSnapshot().busy || workspace.switching) return;
       // A real focus destination lets text editors commit through their normal blur handlers.
-      if (active instanceof HTMLElement && (active.isContentEditable || active.matches("input, textarea")) &&
+      if (active instanceof HTMLInputElement && active.hasAttribute("data-research-commit-on-blur")) {
+        active.blur();
+      } else if (active instanceof HTMLElement && (active.isContentEditable || active.matches("input, textarea")) &&
           (focusTarget.contains(active) || active.hasAttribute("data-research-text-picker-search")) &&
           (!active.closest("[popover]") || active.hasAttribute("data-research-text-picker-search"))) {
         focusTarget.focus({ preventScroll: true });
@@ -983,7 +990,7 @@ export default function ResearchNotebook({
       locatedContentRef.current = contentTarget;
       element.focus({ preventScroll: true });
       element.scrollIntoView({ block: "center", inline: "nearest" });
-      if (contentTarget.headingId || contentTarget.atom) {
+      if (contentTarget.headingId || contentTarget.atom || contentTarget.linkedBlock) {
         for (const animation of pageRef.current?.getAnimations({
           subtree: true,
         }) ?? [])
@@ -1011,8 +1018,9 @@ export default function ResearchNotebook({
       else locate(element);
       return true;
     };
-    const stopWaiting = contentTarget.atom ? whenReadingTargetIsReady(container, locateWhenRendered) : undefined;
-    if (!contentTarget.atom) locateWhenRendered();
+    const waitForBlock = contentTarget.atom || contentTarget.linkedBlock;
+    const stopWaiting = waitForBlock ? whenReadingTargetIsReady(container, locateWhenRendered) : undefined;
+    if (!waitForBlock) locateWhenRendered();
     return () => {
       cancelled = true;
       stopWaiting?.();
@@ -1055,7 +1063,7 @@ export default function ResearchNotebook({
     focusTarget?.focus({ preventScroll: true });
   }, [note?.blocks, drawers.given, drawers.conclusion]);
 
-  const openContent = (ref: TheoryReference, headingId?: string, keepFilters = false, atom?: ResearchNoteAtomAddress) => {
+  const openContent = (ref: TheoryReference & { linkedBlock?: boolean }, headingId?: string, keepFilters = false, atom?: ResearchNoteAtomAddress) => {
     const targetNote = state.notes.find((note) => note.id === ref.noteId);
     const location =
       targetNote && ref.blockId
@@ -1073,6 +1081,7 @@ export default function ResearchNotebook({
         ? {
             noteId: ref.noteId,
             formulaId: ref.blockId,
+            linkedBlock: ref.linkedBlock,
             ...(headingId ? { headingId } : {}),
             ...(atom ? { atom } : {}),
           }
@@ -1097,6 +1106,16 @@ export default function ResearchNotebook({
       patchTheoryMapView(openLibraryNote(latestState.current, ref.noteId, !keepFilters), { open: false }),
     );
   };
+  const entryApplied = useRef(false);
+  const openEntryTarget = useEffectEvent((target: TheoryReference) => {
+    setReading(current => selectReadingPrimary(current, target.noteId));
+    openContent({ ...target, linkedBlock: true }, undefined, true);
+  });
+  useLayoutEffect(() => {
+    if (!workspace.entryTarget || entryApplied.current) return;
+    entryApplied.current = true;
+    openEntryTarget(workspace.entryTarget);
+  }, [workspace.entryTarget]);
   const closeOutline = () => {
     if (rightPeek) { closeEdgePanel(true); return; }
     const target = recipeActive && recipeInspection?.target.isConnected ? recipeInspection.target : null;
@@ -1462,20 +1481,24 @@ export default function ResearchNotebook({
     });
   };
 
-  const patchBlock = (blockId: string, patch: Record<string, unknown>) => {
-    const current = latestState.current;
-    const currentNote = current.notes.find((item) => item.id === note.id);
+  const patchNoteBlock = (noteId: string, blockId: string, patch: Record<string, unknown>) => {
+    // A blur and a settings commit can run before React renders the first change.
+    const current = ensureTheoryMaps(controller.getSnapshot().notebook);
+    const currentNote = current.notes.find(item => item.id === noteId);
     if (!currentNote) return;
-    onChange(
-      updateResearchNote(current, note.id, {
-        blocks: updateResearchBlockTree(
-          currentNote.blocks,
-          blockId,
-          (block) => ({ ...block, ...patch }) as ResearchNotebookBlock,
-        ),
-      }),
-    );
+    // A different window can replace a block while keeping its stable ID.
+    const original = state.notes === current.notes ? currentNote : state.notes.find(item => item.id === noteId);
+    if (!original) return;
+    const blocks = updateResearchBlockTree(currentNote.blocks, blockId, block => {
+      if (original.blocks !== currentNote.blocks && findResearchBlock(original.blocks, blockId)?.block.type !== block.type) return block;
+      return { ...block, ...patch } as ResearchNotebookBlock;
+    });
+    if (blocks === currentNote.blocks) return;
+    const next = updateResearchNote(current, noteId, { blocks });
+    latestState.current = next;
+    onChange(next);
   };
+  const patchBlock = (blockId: string, patch: Record<string, unknown>) => patchNoteBlock(note.id, blockId, patch);
   const insertReadingBlock = async (ownerNoteId: string, adjacentBlockId: string, position: BlockInsertPosition, type: ResearchContentType, options?: BlockInsertOptions, container?: ResearchBlockContainer) => {
     if (type === "evidence" && !citation) return;
     if (type === "noteEmbed") {
@@ -1901,6 +1924,7 @@ export default function ResearchNotebook({
           }
           onChangeType={(type) => changeBlockType(block.id, type)}
           onCopyMarkdown={() => copyBlockMarkdown(block.id)}
+          onCopyLink={() => copyNoteDestination({ libraryId: workspace.profile.id, noteId: note.id, blockId: block.id })}
           onCopyBlock={() => copyResearchBlock(note.id, block.id)}
           onPasteBlock={() => pasteResearchBlock(note.id, block.id)}
           canPasteBlock={copiedResearchBlock?.libraryId === workspace.profile.id}
@@ -2125,6 +2149,7 @@ export default function ResearchNotebook({
           block={block}
           readOnly={readOnly}
           onNote={(noteText) => patchBlock(block.id, { note: noteText })}
+          onReplace={(content) => patchBlock(block.id, { ...content })}
         />
       )}
       {block.type === 'noteEmbed' && <ResearchNoteEmbed block={block} ownerNoteId={note.id} state={state} readOnly={readOnly} onPatch={patch => patchBlock(block.id, patch)} />}
@@ -2419,6 +2444,7 @@ export default function ResearchNotebook({
           }}
           onImport={() => importRef.current?.click()}
           onExport={exportNote}
+          onCopyLink={() => copyNoteDestination({ libraryId: workspace.profile.id, noteId: note.id })}
           onExportMedia={() => void exportNoteWithMedia()}
           onDelete={deleteNote}
           extraActions={[...integration.catalog.filter(plugin => integration.plugins[plugin.id] === 'enabled').flatMap(plugin => (plugin.exporters ?? []).map(exporter => ({
@@ -3321,14 +3347,7 @@ export default function ResearchNotebook({
                               onOpenNote={(id, blockId, source, atom) =>
                                 openLinkedNote(pane.id, id, blockId, source, atom)
                               }
-                              onPatchBlock={(noteId, blockId, patch) => {
-                                const current = latestState.current;
-                                const currentNote = current.notes.find(item => item.id === noteId);
-                                if (!currentNote) return;
-                                onChange(updateResearchNote(current, noteId, {
-                                  blocks: updateResearchBlockTree(currentNote.blocks, blockId, block => ({ ...block, ...patch }) as ResearchNotebookBlock),
-                                }));
-                              }}
+                              onPatchBlock={patchNoteBlock}
                               onInsertBlock={insertReadingBlock}
                               onChangeBlockType={changeReadingBlockType}
                               onDeleteBlock={(block, button, paneElement) => deleteBlock(block, button, targetNote.id, paneElement)}

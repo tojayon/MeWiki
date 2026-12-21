@@ -17,7 +17,7 @@ async function openNote(page: Page) {
   await expect(panel).toBeVisible();
   await runNotebookAction(panel, '插件管理');
   const manager = page.getByTestId('mewiki-plugin-manager');
-  await manager.locator('.mewiki-plugin-row').filter({ hasText: 'org.mewiki.webbench' }).getByRole('button', { name: '安装并启用', exact: true }).click();
+  await manager.locator('.mewiki-plugin-row').filter({ has: page.getByText('org.mewiki.webbench', { exact: true }) }).getByRole('button', { name: '安装并启用', exact: true }).click();
   await closeSettingsPage(page);
   await page.evaluate(() => {
     const state = JSON.parse(localStorage.getItem('mewiki:research-notebook')!);
@@ -102,7 +102,7 @@ test('offline, empty and cancelled selection do not create blocks; disabling rem
   await page.getByLabel('搜索内容类型', { exact: true }).press('Escape');
   await runNotebookAction(panel, '插件管理');
   const manager = page.getByTestId('mewiki-plugin-manager');
-  await manager.locator('.mewiki-plugin-row').filter({ hasText: 'org.mewiki.webbench' }).getByRole('button', { name: '停用', exact: true }).click();
+  await manager.locator('.mewiki-plugin-row').filter({ has: page.getByText('org.mewiki.webbench', { exact: true }) }).getByRole('button', { name: '停用', exact: true }).click();
   await closeSettingsPage(page);
   await panel.getByRole('button', { name: '在笔记末尾插入', exact: true }).click();
   await expect(page.getByRole('button', { name: '插入回放位置', exact: true })).toHaveCount(0);

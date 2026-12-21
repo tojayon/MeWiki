@@ -79,6 +79,30 @@ describe("local library HTTP boundary", () => {
     expect(await response.json()).toEqual({ directory: null, file: null });
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
+  it("limits reference reads to same-origin, explicitly selected content in the addressed library", async () => {
+    const url = await start();
+    const origin = new URL(url).origin;
+    const headers = { "Content-Type":"application/json", "X-WebBench-Request":"research-library", origin };
+    const directory = path.join(root, "only-this-library");
+    const notebook = createNotebookFixture();
+    const note = notebook.notes.find(note => note.id === "fixture-definition")!;
+    note.blocks.push({id:"ignored",type:"paragraph",text:"other-private-text"});
+    const first = await fetch(url+"/connect", {method:"POST",headers,body:JSON.stringify({directory,mode:"create",notebook})});
+    expect(first.status).toBe(200);
+    const revision = (await first.json()).file.revision;
+    const address = {libraryId:"default",noteId:note.id,blockIds:[note.id+":text"]};
+    const read = (target = address, from = origin) => fetch(url+"/selection",{method:"POST",headers:{...headers,origin:from},body:JSON.stringify(target)});
+    const response = await read();
+    expect(response.status).toBe(200);
+    const projected = await response.json();
+    expect(projected).toMatchObject(address);
+    expect(projected.content).not.toContain("other-private-text");
+    expect(JSON.stringify(projected)).not.toContain("only-this-library");
+    expect((await read({...address,libraryId:"unknown"})).status).toBe(400);
+    expect((await read({...address,blockIds:["absent"]})).status).toBe(400);
+    expect((await read(address,"http://127.0.0.1:9999")).status).toBe(403);
+    expect((await (await fetch(url)).json()).file.revision).toBe(revision);
+  });
   it("stores custom bucket credentials behind the local API without returning them", async () => {
     const base = await start();
     const headers = { "Content-Type": "application/json", "X-WebBench-Request": "research-library" };

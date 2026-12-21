@@ -106,7 +106,7 @@ test('localizes built-in plugin details and the insertion entry without changing
   const manager = page.getByTestId('mewiki-plugin-manager');
   await expect(manager.getByRole('heading', { name: `WebBench simulation replay ${webbenchManifest.version}`, exact: true })).toBeVisible();
   await expect(manager).toContainText('Save a real experiment');
-  await manager.locator('.mewiki-plugin-row').filter({ hasText: 'org.mewiki.webbench' }).getByRole('button', { name: 'Install and enable', exact: true }).click();
+  await manager.locator('.mewiki-plugin-row').filter({ has: page.getByText('org.mewiki.webbench', { exact: true }) }).getByRole('button', { name: 'Install and enable', exact: true }).click();
   await closeSettingsPage(page);
   await page.getByRole('button', { name: 'Switch to edit mode', exact: true }).click();
   await page.getByRole('button', { name: 'Insert at end of note', exact: true }).click();

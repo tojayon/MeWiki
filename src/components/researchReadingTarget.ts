@@ -15,5 +15,9 @@ export function whenReadingTargetIsReady(container: HTMLElement, locate: () => b
   if (locate()) return;
   const observer = new MutationObserver(() => { if (locate()) observer.disconnect(); });
   observer.observe(container, { childList: true, subtree: true });
+  // A direct link can mount before the typography provider releases #root.
+  // That transition only changes an ancestor attribute, not the content tree.
+  const loading = container.closest("[data-mewiki-font-loading]");
+  if (loading) observer.observe(loading, { attributes: true, attributeFilter: ["inert"] });
   return () => observer.disconnect();
 }

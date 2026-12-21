@@ -1,6 +1,7 @@
 import { useLocale } from "../i18n/react.ts";
 import { t, localizeError } from "../i18n/locale.ts";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useSettingsDraft } from "./useSettingsDraft.ts";
 import { BarChart3, ChevronLeft, ChevronRight, Download, FileSpreadsheet, Pencil, RefreshCw, Settings2, Upload, X } from "lucide-react";
 import { DATASET_MAX_CHARACTERS, DATASET_MAX_FILE_BYTES, datasetChartSeries, defaultDatasetChart, parseDatasetText, serializeDatasetCsv, type DatasetChart, type ResearchDatasetBlock as DatasetBlock } from "../domain/researchDataset.ts";
 import type { DatasetImportResult, DatasetWorkerResult } from "../domain/researchDatasetImport.ts";
@@ -78,7 +79,7 @@ function axis(values: number[], start: number, end: number, zero = false) {
   };
 }
 
-function DatasetChartView({ block, svgRef }: { block: DatasetBlock; svgRef: React.RefObject<SVGSVGElement | null> }) {
+const DatasetChartView = memo(function DatasetChartView({ block, svgRef }: { block: DatasetBlock; svgRef: React.RefObject<SVGSVGElement | null> }) {
   useLocale();
   const result = useMemo(() => datasetChartSeries(block), [block]);
   const { chart, series, numericX } = result;
@@ -119,14 +120,23 @@ function DatasetChartView({ block, svgRef }: { block: DatasetBlock; svgRef: Reac
     </svg></div>
     {skipped > 0 && <p className="research-dataset-status" role="status">{t("已跳过")} {skipped.toLocaleString()}  {t("个空值或非数值项；折线在缺失处断开。")}</p>}
   </>;
+});
+
+function DatasetTitle({ block, onPatch }: { block: DatasetBlock; onPatch: (patch: Partial<DatasetBlock>) => void }) {
+  const [preview, edit] = useSettingsDraft(block, onPatch, block.id);
+  return <input className="research-dataset-title" aria-label={t("数据标题")} placeholder={t("数据与图表")} maxLength={2000}
+    value={preview.title ?? ""} onChange={event => edit({ title: event.target.value })} />;
 }
 
 export default function ResearchDatasetBlock({ block, readOnly = false, onPatch }: { block: DatasetBlock; readOnly?: boolean; onPatch: (patch: Partial<DatasetBlock>) => void }) {
   useLocale();
   const view = useResearchMediaSource(block.source);
-  const key = contentKey(block), originalKey = sourceKey(block);
+  const [preview, editSettings, flushSettings] = useSettingsDraft(block, onPatch, block.id);
+  const { columns, rows, source } = block;
+  const key = useMemo(() => JSON.stringify([columns, rows, source]), [columns, rows, source]);
+  const originalKey = sourceKey(block);
   const [editing, setEditing] = useState(false), [settings, setSettings] = useState(false);
-  const [draft, setDraft] = useState({ key, value: serializeDatasetCsv(block) });
+  const [draft, setDraft] = useState<{ key: string; value: string }>();
   const [error, setError] = useState("");
   const [pending, setPending] = useState<string>();
   const [page, setPage] = useState(0);
@@ -135,7 +145,7 @@ export default function ResearchDatasetBlock({ block, readOnly = false, onPatch 
   const operation = useRef<{ token: number; abort?: AbortController }>({ token: 0 });
   const blocked = view.busy || view.status === "loading";
   const canEdit = !readOnly && !blocked;
-  const contextKey = JSON.stringify([block.id, key, view.directory, readOnly, blocked]);
+  const contextKey = useMemo(() => JSON.stringify([block.id, key, view.directory, readOnly, blocked]), [block.id, key, view.directory, readOnly, blocked]);
   const latest = useRef({ block, readOnly, blocked, directory: view.directory });
   useLayoutEffect(() => { latest.current = { block, readOnly, blocked, directory: view.directory }; }, [block, readOnly, blocked, view.directory]);
   useEffect(() => {
@@ -144,18 +154,19 @@ export default function ResearchDatasetBlock({ block, readOnly = false, onPatch 
     cancel(); return cancel;
   }, [block.id, key, view.directory, readOnly, blocked]);
   const loading = pending === contextKey;
-  const text = draft.key === key ? draft.value : serializeDatasetCsv(block);
-  const chart = block.chart ?? defaultDatasetChart(block);
+  const text = useMemo(() => draft?.key === key ? draft.value : editing ? serializeDatasetCsv({ columns, rows }) : "", [draft, key, editing, columns, rows]);
+  const chart = useMemo(() => preview.chart ?? defaultDatasetChart({ columns, rows }), [preview.chart, columns, rows]);
   const pages = Math.max(1, Math.ceil(block.rows.length / PAGE_ROWS)), currentPage = Math.min(page, pages - 1);
   const workbook = cache?.source === originalKey ? cache.data : undefined;
   const updateChart = (patch: Partial<DatasetChart>) => {
     if (!canEdit || !block.columns.length) return;
-    onPatch({ chart: { kind: "line", x: 0, ys: [Math.min(1, block.columns.length - 1)], ...chart, ...patch } });
+    editSettings({ chart: { kind: "line", x: 0, ys: [Math.min(1, block.columns.length - 1)], ...chart, ...patch } });
   };
   const applyText = () => {
     if (!canEdit || loading) return;
     try {
       const data = parseDatasetText(text);
+      flushSettings();
       onPatch({ ...data, chart: defaultDatasetChart(data) }); setEditing(false); setPage(0); setError("");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "数据格式无效。"); }
   };
@@ -179,6 +190,7 @@ export default function ResearchDatasetBlock({ block, readOnly = false, onPatch 
       if (!current()) return;
       const source = { type: "asset" as const, assetId: asset.id };
       refreshResearchMediaAsset(directory, asset.id);
+      flushSettings();
       setCache({ source: JSON.stringify(source), data: result });
       onPatch({ columns: first.columns, rows: first.rows, source, sourceName: input.name, sheetName: first.name || undefined, chart: defaultDatasetChart(first), ...(latest.current.block.title === original.title && !original.title ? { title: input.name.replace(/\.[^.]+$/, "") } : {}) });
       setEditing(false); setPage(0);
@@ -188,7 +200,7 @@ export default function ResearchDatasetBlock({ block, readOnly = false, onPatch 
   const selectSheet = (name: string) => {
     if (!canEdit || !workbook || loading) return;
     const sheet = workbook.sheets.find(item => item.name === name);
-    if (sheet) { onPatch({ columns: sheet.columns, rows: sheet.rows, sheetName: sheet.name || undefined, chart: defaultDatasetChart(sheet) }); setPage(0); setError(""); }
+    if (sheet) { flushSettings(); onPatch({ columns: sheet.columns, rows: sheet.rows, sheetName: sheet.name || undefined, chart: defaultDatasetChart(sheet) }); setPage(0); setError(""); }
   };
   const exportCsv = () => {
     try { downloadFile(new Blob(["\uFEFF", serializeDatasetCsv(block)], { type: "text/csv;charset=utf-8" }), filename(block.title || t("研究数据"), ".csv")); }
@@ -197,7 +209,7 @@ export default function ResearchDatasetBlock({ block, readOnly = false, onPatch 
   return <div className="research-dataset-block" aria-busy={loading}>
     <div className="research-dataset-toolbar">
       <FileSpreadsheet size={17} aria-hidden="true" />
-      {canEdit ? <input className="research-dataset-title" aria-label={t("数据标题")} placeholder={t("数据与图表")} maxLength={2000} value={block.title ?? ""} onChange={event => onPatch({ title: event.target.value })} /> : <strong>{block.title || t("数据与图表")}</strong>}
+      {canEdit ? <DatasetTitle block={block} onPatch={onPatch} /> : <strong>{block.title || t("数据与图表")}</strong>}
       <span className="research-dataset-tools">
         {canEdit && <><input ref={inputRef} type="file" hidden aria-label={t("选择数据文件")} accept=".csv,.tsv,.txt,.xlsx" onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; void readFile(file); }} /><button type="button" data-ui="icon-action" aria-label={t("导入数据文件")} title={t("导入 CSV、TSV 或 Excel .xlsx；最多 10 MB、10,000 行、50 列、200,000 个单元格")} disabled={loading} onClick={() => inputRef.current?.click()}><Upload size={15} /></button><button type="button" data-ui="icon-action" aria-label={t("编辑数据")} title={t("编辑或粘贴 CSV 数据；第一行为列名")} aria-expanded={editing || !block.columns.length} disabled={loading} onClick={() => setEditing(value => !value)}><Pencil size={15} /></button></>}
         {!!block.columns.length && <button type="button" data-ui="icon-action" aria-label={t("导出 CSV")} title={t("导出当前数据为 CSV")} onClick={exportCsv}><Download size={15} /></button>}
@@ -207,12 +219,12 @@ export default function ResearchDatasetBlock({ block, readOnly = false, onPatch 
     </div>
     {loading && <div className="research-dataset-progress"><span role="status">{t("正在读取并保存数据…")}</span><button type="button" data-ui="icon-action" aria-label={t("取消数据导入")} title={t("取消导入，保留原数据")} onClick={() => { operation.current.token++; operation.current.abort?.abort(); operation.current.abort = undefined; setPending(undefined); }}><X size={14} /></button></div>}
     {error && <p role="alert" className="research-dataset-error">{localizeError(error)}</p>}
-    {canEdit && (editing || !block.columns.length) && <div className="research-dataset-editor"><textarea aria-label={t("CSV 数据")} placeholder={t('时间,观测值\n0,1.2\n1,2.4')} rows={6} spellCheck={false} maxLength={DATASET_MAX_CHARACTERS} value={text} onChange={event => setDraft({ key, value: event.target.value })} /><div><button type="button" disabled={loading || !text.trim()} onClick={applyText}>{t("应用数据")}</button>{block.columns.length > 0 && <button type="button" onClick={() => { setDraft({ key, value: serializeDatasetCsv(block) }); setEditing(false); setError(""); }}>{t("取消")}</button>}</div></div>}
+    {canEdit && (editing || !block.columns.length) && <div className="research-dataset-editor"><textarea aria-label={t("CSV 数据")} placeholder={t('时间,观测值\n0,1.2\n1,2.4')} rows={6} spellCheck={false} maxLength={DATASET_MAX_CHARACTERS} value={text} onChange={event => setDraft({ key, value: event.target.value })} /><div><button type="button" disabled={loading || !text.trim()} onClick={applyText}>{t("应用数据")}</button>{block.columns.length > 0 && <button type="button" onClick={() => { setDraft(undefined); setEditing(false); setError(""); }}>{t("取消")}</button>}</div></div>}
     {canEdit && workbook && workbook.sheets.length > 1 && <label className="research-dataset-sheet">{t("工作表")}<select aria-label={t("Excel 工作表")} disabled={loading} value={block.sheetName ?? ""} onChange={event => selectSheet(event.target.value)}>{workbook.sheets.map(sheet => <option key={sheet.name} value={sheet.name}>{sheet.name || t("数据")}</option>)}</select></label>}
     {canEdit && !workbook && /\.xlsx$/i.test(block.sourceName ?? "") && view.originalUrl && <button className="research-dataset-reload" type="button" aria-label={t("重新读取工作表")} title={t("从保留的 Excel 原件读取工作表列表；不更改当前数据")} disabled={loading} onClick={() => void readFile(undefined, true)}><RefreshCw size={13} />{t("选择其他工作表")}</button>}
-    {canEdit && settings && !!block.columns.length && <div className="research-dataset-settings"><label>{t("图表类型")}<select aria-label={t("图表类型")} value={chart?.kind ?? "line"} onChange={event => { const next = { ...(chart ?? { x: 0, ys: [Math.min(1, block.columns.length - 1)] }), kind: event.target.value as DatasetChart["kind"] }; onPatch({ chart: next }); }}><option value="line">{t("折线图")}</option><option value="scatter">{t("散点图")}</option><option value="bar">{t("柱状图")}</option></select></label><label>{t("横轴")}<select aria-label={t("横轴列")} value={chart?.x ?? 0} onChange={event => updateChart({ x: Number(event.target.value) })}>{block.columns.map((column, index) => <option key={index} value={index}>{column || t`列 ${index + 1}`}</option>)}</select></label><fieldset><legend>{t("数据系列")}</legend>{block.columns.map((column, index) => <label key={index}><input type="checkbox" aria-label={t`数据系列 ${column || t`列 ${index + 1}`}`} checked={chart?.ys.includes(index) ?? false} disabled={chart?.ys.includes(index) ? chart.ys.length === 1 : (chart?.ys.length ?? 0) >= 10} onChange={event => { const ys = event.target.checked ? [...(chart?.ys ?? []), index] : (chart?.ys ?? []).filter(item => item !== index); if (ys.length) onPatch({ chart: { kind: chart?.kind ?? "line", x: chart?.x ?? 0, ys } }); }} />{column || t`列 ${index + 1}`}</label>)}</fieldset></div>}
+    {canEdit && settings && !!block.columns.length && <div className="research-dataset-settings" data-research-settings><label>{t("图表类型")}<select aria-label={t("图表类型")} value={chart?.kind ?? "line"} onChange={event => updateChart({ kind: event.target.value as DatasetChart["kind"] })}><option value="line">{t("折线图")}</option><option value="scatter">{t("散点图")}</option><option value="bar">{t("柱状图")}</option></select></label><label>{t("横轴")}<select aria-label={t("横轴列")} value={chart?.x ?? 0} onChange={event => updateChart({ x: Number(event.target.value) })}>{block.columns.map((column, index) => <option key={index} value={index}>{column || t`列 ${index + 1}`}</option>)}</select></label><fieldset><legend>{t("数据系列")}</legend>{block.columns.map((column, index) => <label key={index}><input type="checkbox" aria-label={t`数据系列 ${column || t`列 ${index + 1}`}`} checked={chart?.ys.includes(index) ?? false} disabled={chart?.ys.includes(index) ? chart.ys.length === 1 : (chart?.ys.length ?? 0) >= 10} onChange={event => { const ys = event.target.checked ? [...(chart?.ys ?? []), index] : (chart?.ys ?? []).filter(item => item !== index); if (ys.length) updateChart({ ys }); }} />{column || t`列 ${index + 1}`}</label>)}</fieldset></div>}
     {!!block.columns.length && <>
-      <DatasetChartView block={block} svgRef={svgRef} />
+      <DatasetChartView block={preview} svgRef={svgRef} />
       <div className="research-dataset-table-scroll"><table aria-label={t("数据表预览")}><thead><tr><th scope="col">{t("行")}</th>{block.columns.map((column, index) => <th scope="col" key={index}>{column || t`列 ${index + 1}`}</th>)}</tr></thead><tbody>{block.rows.slice(currentPage * PAGE_ROWS, (currentPage + 1) * PAGE_ROWS).map((row, index) => <tr key={currentPage * PAGE_ROWS + index}><th scope="row">{currentPage * PAGE_ROWS + index + 1}</th>{row.map((cell, column) => <td key={column} title={cell}>{cell}</td>)}</tr>)}</tbody></table></div>
       <div className="research-dataset-footer"><span>{block.rows.length.toLocaleString()}  {t("行 ·")} {block.columns.length}  {t("列")}{block.sheetName ? ` · ${block.sheetName}` : ""}</span>{pages > 1 && <span className="research-dataset-pages"><button type="button" data-ui="icon-action" aria-label={t("数据上一页")} title={t("上一页数据")} disabled={!currentPage} onClick={() => setPage(value => Math.max(0, value - 1))}><ChevronLeft size={14} /></button><span>{currentPage + 1} / {pages}</span><button type="button" data-ui="icon-action" aria-label={t("数据下一页")} title={t("下一页数据")} disabled={currentPage >= pages - 1} onClick={() => setPage(value => Math.min(pages - 1, value + 1))}><ChevronRight size={14} /></button></span>}{view.originalUrl && <a href={view.originalUrl} download={block.sourceName ?? view.asset?.name} title={t("下载导入时保存的数据原件")}>{block.sourceName || t("数据原件")}</a>}</div>
     </>}

@@ -1,10 +1,10 @@
 import { useLocale } from "../i18n/react.ts";
 import { t, localizeError } from "../i18n/locale.ts";
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { X, Check, Copy, Pencil, Settings } from "lucide-react";
 import katex from "katex";
 import { Formula } from "./Formula.tsx";
-import { formulaPartsToTex, type FormulaLayout, type FormulaOperator, type FormulaPart } from "../domain/researchDictionary.ts";
+import { formulaPartsToTex, type FormulaLayout, type FormulaOperator, type FormulaOutput, type FormulaPart } from "../domain/researchDictionary.ts";
 import { insertFormulaPart, removeFormulaPart } from "../domain/formulaEditing.ts";
 import { renderedFormulaTex, type FormulaDerivationReference, type ResearchNotebookBlock, type ResearchNotebookState } from "../domain/researchNotebook.ts";
 import { noteEmbedSelectionError } from "../domain/researchNoteEmbed.ts";
@@ -33,6 +33,7 @@ type FormulaEditorSession = {
   anchor: { left: number; top: number; bottom: number };
 };
 const formulaFingerprint = (parts: FormulaPart[], layout: FormulaLayout) => JSON.stringify([parts, layout]);
+const emptyReferences: FormulaDerivationReference[] = [];
 
 function FormulaSettingsPopover({ block, state, owner, triggerRef, onCancel, onSave, onOpenFormula }: {
   block: FormulaBlock;
@@ -52,8 +53,12 @@ function FormulaSettingsPopover({ block, state, owner, triggerRef, onCancel, onS
   const [picking, setPicking] = useState<number | null>(null);
   const [outputs, setOutputs] = useState(() => (block.outputs ?? []).map((output) => ({ ...output, bindings: { ...output.bindings } })));
   const [error, setError] = useState("");
-  useFormulaPopover({ ref, getAnchor: () => triggerRef.current!.getBoundingClientRect(),
-    onCancel: restore => { if (picking === null) onCancel(restore); }, triggerRef });
+  // Keep the expensive reference and recipe panels independent of ordinary text drafts.
+  const changeReferences = useCallback((next: FormulaDerivationReference[]) => { setReferences(next); setError(""); }, []);
+  const changeOutputs = useCallback((next: FormulaOutput[]) => { setOutputs(next); setError(""); }, []);
+  const getAnchor = useCallback(() => triggerRef.current!.getBoundingClientRect(), [triggerRef]);
+  const cancel = useCallback((restore?: boolean) => { if (picking === null) onCancel(restore); }, [picking, onCancel]);
+  useFormulaPopover({ ref, getAnchor, onCancel: cancel, triggerRef });
   return (
     <div ref={ref} id={"formula-settings-" + block.id} className="research-formula-inline-editor research-formula-settings-popover" popover="manual" role="dialog" aria-label={t("公式设置")}>
       <strong className="research-formula-settings-heading">{t("公式设置")}</strong>
@@ -63,9 +68,9 @@ function FormulaSettingsPopover({ block, state, owner, triggerRef, onCancel, onS
       <label>{t("解释说明")}<textarea rows={3} value={conditionsDraft ?? block.conditions ?? ""} placeholder={t("解释公式、变量含义或适用范围")}
         onChange={(event) => setConditionsDraft(event.target.value)} /></label>
       <label className="research-formula-explanation-switch"><input type="checkbox" role="switch" checked={showExplanation} onChange={event => setShowExplanation(event.target.checked)} />{t("在正文中显示说明")}</label>
-      <FormulaDerivationSettings state={state} owner={owner} references={references ?? block.derivationReferences ?? []}
-        picking={picking} onPick={setPicking} onChange={next => { setReferences(next); setError(""); }} />
-      <FormulaResultSettings state={state} owner={owner} block={block} outputs={outputs} onChange={(next) => { setOutputs(next); setError(""); }} onOpenFormula={onOpenFormula} />
+      <FormulaDerivationSettings state={state} owner={owner} references={references ?? block.derivationReferences ?? emptyReferences}
+        picking={picking} onPick={setPicking} onChange={changeReferences} />
+      <FormulaResultSettings state={state} owner={owner} block={block} outputs={outputs} onChange={changeOutputs} onOpenFormula={onOpenFormula} />
       {error && <p className="research-formula-error" role="alert">{localizeError(error)}</p>}
       <div className="research-formula-inline-editor-actions">
         <button data-ui="icon-action" onClick={() => onCancel(true)} aria-label={t("取消")} title={t("取消")}><X size={15} /></button>

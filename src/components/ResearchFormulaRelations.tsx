@@ -1,6 +1,6 @@
 import { useLocale } from "../i18n/react.ts";
 import { t, localizeError } from "../i18n/locale.ts";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import ResearchSelectionField from './ResearchSelectionField.tsx';
 import { researchSymbolChoice } from './researchChoices.ts';
 import { researchFormulaChoices } from './researchFormulaChoices.ts';
@@ -149,7 +149,7 @@ export function FormulaSymbolPopover({ state, owner, part, target, instanceTex, 
   </div></InlineSymbolDetailsContext.Provider>;
 }
 
-export function FormulaResultSettings({ state, owner, block, outputs, onChange, onOpenFormula }: {
+export const FormulaResultSettings = memo(function FormulaResultSettings({ state, owner, block, outputs, onChange, onOpenFormula }: {
   state: ResearchNotebookState;
   owner: FormulaAddress;
   block: ResearchFormulaBlock;
@@ -161,22 +161,33 @@ export function FormulaResultSettings({ state, owner, block, outputs, onChange, 
   const confirmDelete = useDeleteConfirmation();
   const latest = useRef({ state, owner, outputs, onChange });
   useLayoutEffect(() => { latest.current = { state, owner, outputs, onChange }; }, [state, owner, outputs, onChange]);
-  const consumers = listFormulaConsumers(state, owner);
+  const { usedOutputs, uniqueConsumers } = useMemo(() => {
+    const uses = listFormulaConsumers(state, owner);
+    const seen = new Set<string>();
+    const uniqueConsumers = uses.filter(use => {
+      const key = JSON.stringify([use.noteId, use.formulaId]);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).map(use => ({ ...use, title: researchFormulaTitle(use.formula, state.notes.find(note => note.id === use.noteId)!) }));
+    return { usedOutputs: new Set(uses.map(use => use.outputId)), uniqueConsumers };
+  }, [state, owner]);
+  const hasOutputs = outputs.length > 0;
+  const symbolChoices = useMemo(() => hasOutputs ? state.symbols.map(researchSymbolChoice) : [], [state.symbols, hasOutputs]);
   const patch = (index: number, update: Partial<FormulaOutput>) => onChange(outputs.map((output, at) => at === index ? { ...output, ...update } : output));
   const add = () => {
     const first = block.parts?.find((part) => part.type === "symbol");
     const entry = state.symbols.find((item) => item.id === (first?.type === "symbol" ? first.entryId : "")) ?? state.symbols[0];
     if (entry) onChange([...outputs, { id: crypto.randomUUID(), entryId: entry.id, bindings: first?.type === "symbol" && first.entryId === entry.id ? { ...first.bindings } : Object.fromEntries(entry.slots.map((slot) => [slot.key, slot.defaultValue])) }]);
   };
-  const uniqueConsumers = consumers.filter((use, index) => consumers.findIndex((other) => other.noteId === use.noteId && other.formulaId === use.formulaId) === index);
   return <section className="research-formula-result-settings" aria-label={t("公式结果")}>
     <div className="research-formula-results-heading"><strong>{t("结果符号")}</strong><button data-ui="icon-action" className="research-definition-open" disabled={!state.symbols.length} onClick={add} aria-label={t("添加结果符号")} title={t("添加结果符号")}><Plus size={12} /></button></div>
     {!outputs.length && <p className="research-formula-relation-hint">{t("选择此公式定义或求解的量。允许多个结果，约束或中间推导也可以不声明结果。")}</p>}
     {outputs.map((output, index) => {
       const entry = state.symbols.find((item) => item.id === output.entryId);
-      const used = consumers.some((consumer) => consumer.outputId === output.id);
+      const used = usedOutputs.has(output.id);
       return <div className="research-formula-result-row" key={output.id}>
-        <div className="research-formula-result-select"><label>{t("结果符号")} {index + 1}<ResearchSelectionField storageKey={`mewiki:selection-folds:结果符号 ${index + 1}`} label={t("结果符号 ") + (index + 1)} value={output.entryId} disabled={used} emptyLabel={t("缺少词条")} choices={state.symbols.map(researchSymbolChoice)} onChange={id => {
+        <div className="research-formula-result-select"><label>{t("结果符号")} {index + 1}<ResearchSelectionField storageKey={`mewiki:selection-folds:结果符号 ${index + 1}`} label={t("结果符号 ") + (index + 1)} value={output.entryId} disabled={used} emptyLabel={t("缺少词条")} choices={symbolChoices} onChange={id => {
           const symbol = state.symbols.find((item) => item.id === id)!;
           patch(index, { entryId: symbol.id, bindings: Object.fromEntries(symbol.slots.map((slot) => [slot.key, slot.defaultValue])), recipe: undefined });
         }} /></label>
@@ -190,6 +201,6 @@ export function FormulaResultSettings({ state, owner, block, outputs, onChange, 
           <VariableRecipeSettings state={state} owner={owner} block={{ ...block, outputs }} output={output} index={index} onChange={next => onChange(outputs.map(item => item.id === output.id ? next : item))} /></>}
       </div>;
     })}
-    {uniqueConsumers.length > 0 && <div className="research-formula-consumers"><strong>{t("使用此结果的公式")}</strong>{uniqueConsumers.map((use) => <button className="research-definition-open" key={use.noteId + ":" + use.formulaId} onClick={() => onOpenFormula(use)}>{use.noteTitle} · {researchFormulaTitle(use.formula, state.notes.find((note) => note.id === use.noteId)!)}<ArrowUpRight size={12} /></button>)}</div>}
+    {uniqueConsumers.length > 0 && <div className="research-formula-consumers"><strong>{t("使用此结果的公式")}</strong>{uniqueConsumers.map((use) => <button className="research-definition-open" key={use.noteId + ":" + use.formulaId} onClick={() => onOpenFormula(use)}>{use.noteTitle} · {use.title}<ArrowUpRight size={12} /></button>)}</div>}
   </section>;
-}
+});

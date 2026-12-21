@@ -64,10 +64,15 @@ export function parsePluginManifest(value: unknown): PluginManifest {
   if (!types.length && !Object.hasOwn(plugin, 'exporters')) fail();
   const ids = new Set<string>();
   for (const type of types) {
-    const item = obj(type, ['id', 'schemaVersion', 'insertionLabel', 'schema', 'view', 'source', 'picker'], ['id', 'schemaVersion', 'insertionLabel', 'schema', 'view']);
+    const item = obj(type, ['id', 'schemaVersion', 'insertionLabel', 'schema', 'view', 'source', 'picker', 'localReference'], ['id', 'schemaVersion', 'insertionLabel', 'schema', 'view']);
     if (!identifier(item.id) || ids.has(item.id) || !Number.isSafeInteger(item.schemaVersion) || Number(item.schemaVersion) < 1 || !text(item.insertionLabel, 100)) fail();
     ids.add(item.id); schemaRule(item.schema);
     if ((item.schema as PluginSchema).type !== 'object') fail();
+    if (item.localReference !== undefined) {
+      if (item.source || item.picker || !capabilities.includes('context.read') || !capabilities.includes('content.open')) fail();
+      const reference = obj(item.localReference, ['origin'], ['origin']);
+      if (validatePluginOrigin(reference.origin, true) !== reference.origin) fail();
+    }
     for (const raw of list(item.view, 32)) {
       const field = obj(raw, ['label', 'path', 'unit', 'digits'], ['label', 'path']);
       if (!text(field.label, 100) || !pluginPath(field.path) || !String(field.path).startsWith('data.')) fail();

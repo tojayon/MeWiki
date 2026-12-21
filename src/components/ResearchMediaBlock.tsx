@@ -16,6 +16,7 @@ import { ResearchLibraryImagePicker } from "./ResearchImageLibrary.tsx";
 import ResearchMarkdown from "./ResearchMarkdown.tsx";
 import ResearchMediaPlayer from "./ResearchMediaPlayer.tsx";
 import { refreshResearchMediaAsset, useResearchMediaSource } from "./useResearchMediaSource.ts";
+import { useSettingsDraft } from "./useSettingsDraft.ts";
 import "./ResearchMediaBlock.css";
 
 const imageFileAccept = mediaFileAccept("image");
@@ -23,11 +24,14 @@ const ResearchPdfReader = lazy(() => import("./ResearchPdfReader.tsx"));
 const sizeLabel = (bytes: number) => bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`;
 const message = (cause: unknown) => cause instanceof Error ? cause.message : "媒体导入失败，请重试。";
 const bindingKey = (block: MediaBlock) => JSON.stringify([block.source, block.illustratorOriginal]);
-export default function ResearchMediaBlock({ block, readOnly = false, onPatch, onInsertAfter, onCancelEmpty, onOpenStorage }: {
+export default function ResearchMediaBlock({ block: savedBlock, readOnly = false, onPatch, onInsertAfter, onCancelEmpty, onOpenStorage, deferSettings = true }: {
   block: MediaBlock; readOnly?: boolean; onPatch: (patch: Partial<MediaBlock>) => void;
+  deferSettings?: boolean;
   onInsertAfter?: (blocks: MediaBlock[]) => void; onCancelEmpty?: () => void; onOpenStorage?: () => void;
 }) {
   useLocale();
+  const [block, edit] = useSettingsDraft(savedBlock, onPatch, savedBlock.id);
+  const editSettings = deferSettings ? edit : onPatch;
   const reading = useContext(ResearchContentLibraryContext);
   const workspace = useContext(LibraryWorkspaceContext);
   const view = useResearchMediaSource(block.source);
@@ -216,7 +220,7 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
         {downloadView.originalUrl && <a className="research-media-download" href={downloadView.originalUrl} download={block.source?.type === "asset" ? downloadView.asset?.name || block.kind : undefined} target={block.source?.type === "url" ? "_blank" : undefined} rel="noopener noreferrer" title={block.source?.type === "url" ? t`打开来源${label}` : t("下载原件")} aria-label={block.source?.type === "url" ? t`打开来源${label}` : t`下载${label}原件`}><Download size={15} /></a>}
         {canEdit && <>
           <span className="research-media-toolbar-divider" />
-          {(["left", "center", "right"] as const).map((align, index) => { const Icon = [AlignLeft, AlignCenter, AlignRight][index]; const alignLabel = [t`${label}左对齐`, t`${label}居中`, t`${label}右对齐`][index]; return <button type="button" key={align} data-ui="icon-action" aria-label={alignLabel} title={alignLabel} aria-pressed={(block.display?.align ?? "left") === align} onClick={() => onPatch({ display: { ...block.display, align } })}><Icon size={15} /></button>; })}
+          {(["left", "center", "right"] as const).map((align, index) => { const Icon = [AlignLeft, AlignCenter, AlignRight][index]; const alignLabel = [t`${label}左对齐`, t`${label}居中`, t`${label}右对齐`][index]; return <button type="button" key={align} data-ui="icon-action" aria-label={alignLabel} title={alignLabel} aria-pressed={(block.display?.align ?? "left") === align} onClick={() => editSettings({ display: { ...block.display, align } })}><Icon size={15} /></button>; })}
           <button type="button" data-ui="icon-action" aria-label={t`替换${label}`} title={t`替换${label}，原件保留用于历史恢复`} disabled={Boolean(progress)} onClick={() => { setUrl(block.source?.type === "url" ? block.source.url : ""); setImporting(value => !value); }}><RefreshCw size={15} /></button>
           {block.source?.type === "url" && <button type="button" data-ui="icon-action" aria-label={t`下载并保存${label}`} title={t("下载到本地资料库，之后可离线使用")} disabled={Boolean(progress)} onClick={() => void downloadRemote()}><Upload size={15} /></button>}
           <button type="button" data-ui="icon-action" aria-label={t`${label}设置`} title={isImage ? t("替代说明、尺寸与文件信息") : t("名称、显示宽度与文件信息")} aria-expanded={settings} onClick={() => setSettings(value => !value)}><Settings2 size={15} /></button>
@@ -253,11 +257,11 @@ export default function ResearchMediaBlock({ block, readOnly = false, onPatch, o
     </div>}
     {progress && <div className="research-media-progress" role="status"><progress max={progress.total || undefined} value={progress.total ? progress.loaded : undefined} /><span>{({ hashing: t("正在校验"), uploading: t("正在保存"), saving: t("正在验证原件"), downloading: t("正在下载"), rendering: t("正在生成 Illustrator 预览") })[progress.phase]}{progress.total ? ` ${Math.round(progress.loaded / progress.total * 100)}%` : progress.loaded ? ` ${sizeLabel(progress.loaded)}` : ""}</span><button type="button" data-ui="icon-action" aria-label={t`暂停${label}导入`} title={t("暂停；重新选择相同文件可续传")} onClick={() => abortRef.current?.abort()}><X size={14} /></button></div>}
     {remote?.message && progress && <small>{remote.message}</small>}
-    {(hasSource || block.caption) && <figcaption>{canEdit ? <textarea rows={1} aria-label={isImage ? t("图片图注") : t`${label}说明`} placeholder={isImage ? t("添加图注…") : t("添加说明…")} value={block.caption ?? ""} onChange={event => onPatch({ caption: event.target.value })} /> : block.caption}</figcaption>}
+    {(hasSource || block.caption) && <figcaption>{canEdit ? <textarea rows={1} aria-label={isImage ? t("图片图注") : t`${label}说明`} placeholder={isImage ? t("添加图注…") : t("添加说明…")} value={block.caption ?? ""} onChange={event => editSettings({ caption: event.target.value })} /> : block.caption}</figcaption>}
     {choosingImage && canUseImageLibrary && <ResearchLibraryImagePicker onSelect={applyLibraryImage} onClose={() => setChoosingImage(false)} />}
-    {settings && canEdit && <div className="research-media-settings">
-      <label>{isImage ? t("替代说明") : t("名称")}<input aria-label={isImage ? t("图片替代说明") : t`${label}名称`} value={block.alt ?? ""} onChange={event => onPatch({ alt: event.target.value })} /></label>
-      <label>{t("显示宽度")}<select aria-label={t`${label}显示宽度`} value={block.display?.widthPercent ?? 100} onChange={event => onPatch({ display: { ...block.display, widthPercent: Number(event.target.value) } })}>{[25, 50, 75, 100].map(width => <option key={width} value={width}>{width}%</option>)}</select></label>
+    {settings && canEdit && <div className="research-media-settings" data-research-settings>
+      <label>{isImage ? t("替代说明") : t("名称")}<input aria-label={isImage ? t("图片替代说明") : t`${label}名称`} value={block.alt ?? ""} onChange={event => editSettings({ alt: event.target.value })} /></label>
+      <label>{t("显示宽度")}<select aria-label={t`${label}显示宽度`} value={block.display?.widthPercent ?? 100} onChange={event => editSettings({ display: { ...block.display, widthPercent: Number(event.target.value) } })}>{[25, 50, 75, 100].map(width => <option key={width} value={width}>{width}%</option>)}</select></label>
       {block.kind === "video" && <div className="research-media-poster">
         <input ref={posterFileRef} type="file" hidden accept={imageFileAccept} aria-label={t("选择视频封面文件")} disabled={Boolean(progress)} onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void acceptPoster(file); }} />
         {posterUrl && <img src={posterUrl} alt={t("视频封面")} />}

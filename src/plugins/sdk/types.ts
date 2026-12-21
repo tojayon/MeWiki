@@ -61,6 +61,8 @@ export interface PluginContentType {
   view: PluginViewField[];
   source?: PluginSource;
   picker?: PluginPicker;
+  /** Local application selection via an isolated picker and a fixed, data-only preview. */
+  localReference?: { origin: string };
 }
 interface PluginManifestBase {
   id: string;

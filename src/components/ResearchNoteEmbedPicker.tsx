@@ -36,12 +36,16 @@ export default function ResearchNoteEmbedPicker({ state, ownerNoteId, blockId, i
   />;
 }
 
-export function ResearchNoteContentPicker({ state, initial, title, actionLabel, testId, validateSelection, onSelect, onClose }: {
+export function ResearchNoteContentPicker({ state, initial, title, actionLabel, testId, validateSelection, onSelect, onClose, toolbar, notice, allowNote, pending }: {
   state: ResearchNotebookState;
   initial?: NoteContentSelection;
   title: string;
   actionLabel: string;
   testId: string;
+  toolbar?: ReactNode;
+  notice?: ReactNode;
+  allowNote?: boolean;
+  pending?: boolean;
   validateSelection?: (selection: NoteContentSelection) => string | null;
   onSelect: (selection: NoteContentSelection) => void;
   onClose: () => void;
@@ -87,12 +91,14 @@ export function ResearchNoteContentPicker({ state, initial, title, actionLabel, 
   const renderBlocks = (blocks: ResearchNotebookBlock[]) => <div className="research-note-blocks research-note-embed-document">{blocks.map(render)}</div>;
   return <DeviceInspectorModal open hideHeader title={title} testId={testId} className="research-note-embed-picker" onClose={onClose}>
     <div className="research-note-embed-picker-toolbar" role="toolbar" aria-label={t("引用内容操作")}>
+      {toolbar}
       <label className="research-note-embed-search"><Search size={16} aria-hidden="true" /><input data-ui="search-input" aria-label={t("搜索来源笔记")} placeholder={t("搜索笔记标题或标签…")} value={query} onChange={event => setQuery(event.target.value)} autoFocus /></label>
       <span className="research-note-embed-count" role="status" title={t("勾选的内容会随来源更新；新增的其他内容不会自动加入")}>{t("已选择")} {selection.blockIds.length}  {t("项")}</span>
       <button type="button" onClick={onClose}>{t("取消")}</button>
-      <button type="button" disabled={!source || !selection.blockIds.length || !!issue}
+      <button type="button" disabled={pending || !source || (!allowNote && !selection.blockIds.length) || !!issue}
         onClick={() => onSelect(selection)}>{actionLabel}</button>
     </div>
+    {notice}
     <div className="research-note-embed-picker-body">
       <ResearchClassifiedList className="research-note-embed-notes" choices={choices} selectedId={sourceId} activeTags={source?.tags} query={query} label={t("来源笔记")} storageKey="mewiki:note-embed-source-folds"
         onSelect={note => { if (sourceId !== note.id) { setSourceId(note.id); setSelected([]); setError(''); } }} empty={t("没有匹配的笔记。")} />

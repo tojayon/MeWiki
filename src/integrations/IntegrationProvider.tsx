@@ -10,10 +10,12 @@ import type { PluginManifest } from '../plugins/sdk/types.ts';
 import { buildPluginSourceUrl, parsePluginContent, pluginContentType } from '../plugins/sdk/runtime.ts';
 import { listPluginPackages, PLUGIN_PACKAGES_EVENT, PLUGIN_PACKAGES_STORAGE_KEY } from '../plugins/packageClient.ts';
 import PluginContentPicker from '../plugins/PluginContentPicker.tsx';
+import { LocalReferenceDialog } from '../plugins/LocalReference.tsx';
 import { openSettings } from '../state/settingsNavigation.ts';
 import './Integration.css';
 
 interface InsertionRequest {
+  previous?: ExternalContent;
   provider: string;
   contentType: string;
   definition: PluginManifest;
@@ -85,21 +87,21 @@ export default function IntegrationProvider({ children }: { children: ReactNode 
     if (!plugin || !content) return null;
     try { return { label: translate(pluginContentType(plugin, content.contentType).insertionLabel, [], locale), content: parsePluginContent(plugin, content) }; } catch { return null; }
   }, [catalog, plugins, content, locale]);
-  const insertions = useMemo(() => catalog.filter(plugin => plugins[plugin.id] === 'enabled').flatMap(plugin => plugin.contentTypes.filter(type => type.picker || insertion?.content.provider === plugin.id && insertion.content.contentType === type.id).map(type => ({
+  const insertions = useMemo(() => catalog.filter(plugin => plugins[plugin.id] === 'enabled').flatMap(plugin => plugin.contentTypes.filter(type => type.localReference || type.picker || insertion?.content.provider === plugin.id && insertion.content.contentType === type.id).map(type => ({
     provider: `${plugin.id}#${type.id}`, label: translate(type.insertionLabel, [], locale),
     description: insertion?.content.provider === plugin.id && insertion.content.contentType === type.id ? insertion.content.title : translate(plugin.description, [], locale),
   }))), [catalog, plugins, insertion, locale]);
-  const chooseContent = useCallback((token: string, signal: AbortSignal): Promise<ExternalContent | null> => {
+  const chooseContent = useCallback((token: string, signal: AbortSignal, previous?: ExternalContent): Promise<ExternalContent | null> => {
     const [provider, requestedType] = token.split('#');
     const plugin = catalog.find(item => item.id === provider && plugins[item.id] === 'enabled');
     if (!plugin || signal.aborted) return Promise.resolve(null);
-    const type = plugin.contentTypes.find(item => requestedType ? item.id === requestedType : item.picker || insertion?.content.provider === provider && insertion.content.contentType === item.id);
+    const type = plugin.contentTypes.find(item => requestedType ? item.id === requestedType : item.localReference || item.picker || insertion?.content.provider === provider && insertion.content.contentType === item.id);
     if (!type) return Promise.resolve(null);
-    if (insertion?.content.provider === provider && insertion.content.contentType === type.id) return Promise.resolve(insertion.content);
-    if (!type.picker) return Promise.resolve(null);
+    if (!previous && insertion?.content.provider === provider && insertion.content.contentType === type.id) return Promise.resolve(insertion.content);
+    if (!type.picker && !type.localReference) return Promise.resolve(null);
     finishInsertion(pendingRef.current, null);
     return new Promise(resolve => {
-      const request: InsertionRequest = { provider, contentType: type.id, definition: plugin, resolve, dispose: () => signal.removeEventListener('abort', aborted) };
+      const request: InsertionRequest = { provider, contentType: type.id, definition: plugin, previous, resolve, dispose: () => signal.removeEventListener('abort', aborted) };
       const aborted = () => finishInsertion(request, null);
       pendingRef.current = request; signal.addEventListener('abort', aborted, { once: true }); setPending(request);
     });
@@ -108,7 +110,7 @@ export default function IntegrationProvider({ children }: { children: ReactNode 
     const plugin = catalogRef.current.find(item => item.id === value.provider && loadPluginState(window.localStorage)[item.id] === 'enabled' && item.capabilities.includes('content.open'));
     if (!plugin) throw new Error('请先安装并启用此内容的插件。');
     const parsed = parsePluginContent(plugin, value);
-    if (connection?.providers.includes(value.provider) && connection.capabilities.includes('content.open') && bridge.current) await bridge.current.openContent(parsed);
+    if (!pluginContentType(plugin, parsed.contentType).localReference && connection?.providers.includes(value.provider) && connection.capabilities.includes('content.open') && bridge.current) await bridge.current.openContent(parsed);
     else {
       const opened = window.open(buildPluginSourceUrl(plugin, parsed), '_blank', 'noopener,noreferrer');
       // noopener intentionally makes the return value unavailable in some browsers.
@@ -117,9 +119,10 @@ export default function IntegrationProvider({ children }: { children: ReactNode 
   }, [connection]);
   const pendingPlugin = pending && catalog.find(plugin => plugin === pending.definition);
   const pendingType = pendingPlugin?.contentTypes.find(type => type.id === pending?.contentType);
+  const Picker = pendingType?.localReference ? LocalReferenceDialog : PluginContentPicker;
   return <IntegrationContext.Provider value={{ catalogReady, catalog, plugins, content, insertion, insertions, chooseContent, connection, error, setPlugin, showManager: () => openSettings('plugins'), openContent }}>
     {children}
-    {pending && pendingPlugin && pendingType?.picker && <PluginContentPicker key={`${pendingPlugin.id}:${pendingType.id}`} plugin={pendingPlugin} type={pendingType} onClose={() => finishInsertion(pending, null)} onSelect={value => {
+    {pending && pendingPlugin && pendingType && (pendingType.picker || pendingType.localReference) && <Picker key={`${pendingPlugin.id}:${pendingType.id}`} plugin={pendingPlugin} type={pendingType} previous={pending.previous} onClose={() => finishInsertion(pending, null)} onSelect={value => {
       if (loadPluginState(window.localStorage)[pending.provider] !== 'enabled' || !catalogRef.current.includes(pending.definition)) { finishInsertion(pending, null); return; }
       try { finishInsertion(pending, parsePluginContent(pendingPlugin, value)); }
       catch (cause) { setError(cause instanceof Error ? cause.message : '外部内容无效。'); }

@@ -1,5 +1,6 @@
 import { parseExternalContent, type ExternalContent, type JsonValue } from '../../integrations/externalContent.ts';
 import { pluginPath, validatePluginOrigin } from './manifest.ts';
+import { localData } from './localReference.ts';
 import type { PluginCatalog, PluginContentType, PluginManifest, PluginSchema, PluginValue } from './types.ts';
 
 function atPath(value: unknown, path: string): unknown {
@@ -48,10 +49,17 @@ export function parsePluginContent(plugin: PluginManifest, value: unknown): Exte
   const type = pluginContentType(plugin, content.contentType);
   if (content.provider !== plugin.id || content.schemaVersion !== type.schemaVersion) throw new Error('此插件尚不支持该内容版本。');
   assertPluginSchema(type.schema, content.data);
+  if (type.localReference) localData(content);
   return content;
 }
 export function buildPluginSourceUrl(plugin: PluginManifest, value: unknown): string {
   const content = parsePluginContent(plugin, value), type = pluginContentType(plugin, content.contentType);
+  if (type.localReference && plugin.capabilities.includes('content.open')) {
+    const { origin, locator } = localData(content);
+    const address = new URL('/?page=reference', origin);
+    address.hash = encodeURIComponent(locator);
+    return address.href;
+  }
   if (!plugin.capabilities.includes('content.open') || !type.source) throw new Error('插件未提供来源打开接口。');
   const scope = { content, data: content.data };
   const url = new URL(type.source.pathname, validatePluginOrigin(readPluginValue(type.source.origin, scope)));

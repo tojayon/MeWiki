@@ -1,6 +1,6 @@
 import { useLocale } from "../i18n/react.ts";
 import { t, localizeError } from "../i18n/locale.ts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, Check, Copy, ExternalLink, FileText, Pencil, Plus, RefreshCw, Settings2 } from "lucide-react";
 import { citationDoiUrl, formatCitation, type ResearchCitationBlock as CitationBlock } from "../domain/researchCitation.ts";
 import { normalizeMediaUrl, type ResearchMediaBlock as MediaBlock } from "../domain/researchMedia.ts";
@@ -9,14 +9,16 @@ import { useResearchContentLibrary } from "../state/ResearchContentLibraryContex
 import ResearchMarkdown from "./ResearchMarkdown.tsx";
 import ResearchMediaBlock from "./ResearchMediaBlock.tsx";
 import { useCitationDoiMetadata } from "./useCitationDoiMetadata.ts";
+import { useSettingsDraft } from "./useSettingsDraft.ts";
 import { CollectLiterature } from "./ResearchLiterature.tsx";
 import "./ResearchCitationBlock.css";
 
-export default function ResearchCitationBlock({ block, readOnly = false, onPatch, libraryEntry = false }: {
+export default function ResearchCitationBlock({ block: source, readOnly = false, onPatch, libraryEntry = false }: {
   block: CitationBlock; readOnly?: boolean; onPatch: (patch: Partial<CitationBlock>) => void; libraryEntry?: boolean;
 }) {
   useLocale();
   const library = useResearchContentLibrary();
+  const [block, edit] = useSettingsDraft(source, onPatch, source.id);
   const [editing, setEditing] = useState(() => !(block.title || block.authors || block.venue || block.year || block.doi || block.url || block.notes));
   const [advanced, setAdvanced] = useState(false);
   const [pdfOpen, setPdfOpen] = useState(false);
@@ -26,7 +28,11 @@ export default function ResearchCitationBlock({ block, readOnly = false, onPatch
   const copyOperation = useRef(0);
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const canEdit = !readOnly && !library.busy && library.status !== "loading";
-  const metadata = useCitationDoiMetadata({ block, canEdit, directory: library.directory, onPatch });
+  // Record each edit in the DOI guard before batching. The library already owns a manual-save draft.
+  const metadata = useCitationDoiMetadata({ block, canEdit, directory: library.directory, onPatch: value => {
+    if (libraryEntry || "doi" in value || "url" in value || "pdf" in value || "pdfName" in value || "pdfPage" in value) onPatch(value);
+    else edit(value);
+  } });
   const hasDetails = Boolean(block.title || block.authors || block.venue || block.year || block.doi || block.url || block.notes);
   const showEditor = canEdit && (libraryEntry || editing || !hasDetails);
   const url = urlDraft.original === block.url ? urlDraft.value : block.url ?? "";
@@ -48,7 +54,12 @@ export default function ResearchCitationBlock({ block, readOnly = false, onPatch
     if (copyOperation.current !== token) return;
     clearTimeout(copyTimer.current); copyTimer.current = setTimeout(() => setStatus(""), 2500);
   };
-  const pdfOptions = canEdit && pdfOpen && !block.pdf ? library.notebook.notes.flatMap(note => flattenResearchBlocks(note.blocks).flatMap(item => item.type === "media" && item.kind === "pdf" && item.source ? [{ key: `${note.id}:${item.id}`, name: `${note.title || t("未命名笔记")} · ${item.alt || t("PDF 文档")}`, block: item }] : [])) : [];
+  const showPdfChoices = canEdit && pdfOpen && !block.pdf;
+  const untitledNote = t("未命名笔记"), untitledPdf = t("PDF 文档");
+  const pdfOptions = useMemo(() => showPdfChoices ? library.notebook.notes.flatMap(note => flattenResearchBlocks(note.blocks).flatMap(item =>
+    item.type === "media" && item.kind === "pdf" && item.source
+      ? [{ key: `${note.id}:${item.id}`, name: `${note.title || untitledNote} · ${item.alt || untitledPdf}`, block: item }]
+      : [])) : [], [showPdfChoices, library.notebook.notes, untitledNote, untitledPdf]);
   const pdfPatch = (value: Partial<MediaBlock>) => {
     if (!canEdit) return;
     const result: Partial<CitationBlock> = {};
@@ -70,8 +81,8 @@ export default function ResearchCitationBlock({ block, readOnly = false, onPatch
       {block.doi && <a href={citationDoiUrl(block.doi)} target="_blank" rel="noopener noreferrer" title={t("打开 DOI 来源")}>DOI: {block.doi}<ExternalLink size={12} /></a>}
       {block.url && <a href={block.url} target="_blank" rel="noopener noreferrer">{t("来源网页")}<ExternalLink size={12} /></a>}
     </div>}
-    {showEditor && <div className="research-citation-editor">
-      <label className="research-citation-title-field">DOI<div className="research-citation-doi-input"><input aria-label={t("文献 DOI")} placeholder={t("粘贴 DOI，自动获取文献信息…")} maxLength={8192} value={metadata.doi} onChange={event => metadata.changeDoi(event.target.value)} onBlur={metadata.saveDoi} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); metadata.saveDoi(); } }} /><button type="button" data-ui="icon-action" aria-label={t("获取 DOI 元信息")} title={t("获取标题、作者、年份与期刊；保留已有内容和查询期间的手动修改")} disabled={metadata.loading || !metadata.doi.trim()} onClick={metadata.fetchMetadata}><RefreshCw size={15} /></button></div></label>
+    {showEditor && <div className="research-citation-editor" data-research-settings>
+      <label className="research-citation-title-field">DOI<div className="research-citation-doi-input"><input data-research-commit-on-blur={!libraryEntry || undefined} aria-label={t("文献 DOI")} placeholder={t("粘贴 DOI，自动获取文献信息…")} maxLength={8192} value={metadata.doi} onChange={event => metadata.changeDoi(event.target.value)} onBlur={metadata.saveDoi} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); metadata.saveDoi(); } }} /><button type="button" data-ui="icon-action" aria-label={t("获取 DOI 元信息")} title={t("获取标题、作者、年份与期刊；保留已有内容和查询期间的手动修改")} disabled={metadata.loading || !metadata.doi.trim()} onClick={metadata.fetchMetadata}><RefreshCw size={15} /></button></div></label>
       <label className="research-citation-title-field">{t("标题")}<input aria-label={t("文献标题")} maxLength={16000} value={block.title ?? ""} onChange={event => patch({ title: event.target.value })} /></label>
       <label>{t("作者")}<input aria-label={t("文献作者")} placeholder={t("多位作者用分号分隔")} maxLength={16000} value={block.authors ?? ""} onChange={event => patch({ authors: event.target.value })} /></label>
       <label>{t("年份")}<input aria-label={t("文献年份")} placeholder={t("例如 2026")} maxLength={16000} value={block.year ?? ""} onChange={event => patch({ year: event.target.value })} /></label>
@@ -81,14 +92,14 @@ export default function ResearchCitationBlock({ block, readOnly = false, onPatch
       {!libraryEntry && <label className="research-citation-title-field">{t("阅读笔记")}<textarea aria-label={t("文献阅读笔记")} rows={3} maxLength={160000} value={block.notes ?? ""} onChange={event => patch({ notes: event.target.value })} /></label>}
       <div className="research-citation-advanced-toggle"><button type="button" data-ui="icon-action" aria-label={t("文献链接设置")} title={t("填写来源网址")} aria-expanded={advanced} onClick={() => setAdvanced(value => !value)}><Settings2 size={15} /></button>{advanced && <span>{t("来源链接")}</span>}</div>
       {advanced && <>
-        <label className="research-citation-title-field">{t("网址")}<input aria-label={t("文献来源网址")} type="url" placeholder="https://…" value={url} onChange={event => { metadata.editUrlDraft(); setUrlDraft({ original: block.url, value: event.target.value }); }} onBlur={() => saveLink(url)} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); saveLink(url); } }} /></label>
+        <label className="research-citation-title-field">{t("网址")}<input data-research-commit-on-blur={!libraryEntry || undefined} aria-label={t("文献来源网址")} type="url" placeholder="https://…" value={url} onChange={event => { metadata.editUrlDraft(); setUrlDraft({ original: block.url, value: event.target.value }); }} onBlur={() => saveLink(url)} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); saveLink(url); } }} /></label>
       </>}
     </div>}
     {!showEditor && block.notes && <div className="research-citation-notes"><ResearchMarkdown text={block.notes} /></div>}
     {(canEdit || block.pdf) && <div className="research-citation-pdf-toggle"><button type="button" aria-label={block.pdf ? t("阅读关联 PDF") : t("关联文献 PDF")} aria-expanded={pdfOpen} title={block.pdf ? t("展开或收起原文，阅读页码随文献保存") : t("选择文件、关联已有 PDF 或使用网络直链")} onClick={() => setPdfOpen(value => !value)}>{block.pdf ? <FileText size={15} /> : <Plus size={15} />}<span>{block.pdf ? block.pdfName || t("PDF 原文") : t("关联 PDF")}</span></button>{block.pdf && <small>{block.pdfPage ? t`第 ${block.pdfPage} 页` : ""}</small>}</div>}
     {pdfOpen && (canEdit || block.pdf) && <div className="research-citation-pdf">
       {pdfOptions.length > 0 && <label className="research-citation-existing-pdf">{t("已有 PDF")}<select aria-label={t("关联已有 PDF")} value="" onChange={event => { const selected = pdfOptions.find(option => option.key === event.target.value); if (selected) patch({ pdf: selected.block.source, pdfName: selected.block.alt, pdfPage: selected.block.document?.page ?? 1 }); }}><option value="">{t("选择笔记中的 PDF…")}</option>{pdfOptions.map(option => <option key={option.key} value={option.key}>{option.name}</option>)}</select></label>}
-      <ResearchMediaBlock key={`${block.id}:${library.directory ?? "browser"}`} block={{ id: `${block.id}-pdf`, type: "media", kind: "pdf", source: block.pdf, alt: block.pdfName, ...(block.pdfPage === undefined ? {} : { document: { page: block.pdfPage } }) }} readOnly={!canEdit} onPatch={pdfPatch} onCancelEmpty={() => setPdfOpen(false)} />
+      <ResearchMediaBlock key={`${block.id}:${library.directory ?? "browser"}`} block={{ id: `${block.id}-pdf`, type: "media", kind: "pdf", source: block.pdf, alt: block.pdfName, ...(block.pdfPage === undefined ? {} : { document: { page: block.pdfPage } }) }} readOnly={!canEdit} onPatch={pdfPatch} deferSettings={!libraryEntry} onCancelEmpty={() => setPdfOpen(false)} />
     </div>}
     {status && <p className="research-citation-status" role="status">{localizeError(status)}</p>}
     {metadata.loading && <p className="research-citation-status" role="status">{t("正在获取文献元信息…")}</p>}

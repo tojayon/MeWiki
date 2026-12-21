@@ -7,6 +7,7 @@ import {
 } from "./researchLibraryStore.ts";
 import { ResearchMediaStore } from "./researchMediaStore.ts";
 import { ResearchCloudSync } from "./researchCloudSync.ts";
+import { freezeSelection, selectionAddress } from "../src/integrations/referenceSelection.ts";
 import {
   createResearchMediaMiddleware,
   researchMediaPrefix,
@@ -58,6 +59,16 @@ async function body(request: IncomingMessage) {
 }
 
 export function createResearchLibraryMiddleware(store: ResearchLibraryStore) {
+  // Coalesce concurrent requests for several selections of the same library.
+  // Never cache a completed read across refreshes or across libraries.
+  const reads = new Map<string, ReturnType<ResearchLibraryStore["read"]>>();
+  function readForSelection(id: string) {
+    const pending = reads.get(id);
+    if (pending) return pending;
+    const read = store.read(id).finally(() => reads.delete(id));
+    reads.set(id, read);
+    return read;
+  }
   const media = new ResearchMediaStore(store);
   const sync = new ResearchCloudSync(store, media);
   const mediaHandler = createResearchMediaMiddleware(media);
@@ -111,7 +122,14 @@ export function createResearchLibraryMiddleware(store: ResearchLibraryStore) {
         result = await store.testObjectStorage(await body(request) as Parameters<ResearchLibraryStore["testObjectStorage"]>[0]).then(() => ({ connected: true }));
       else {
         const value = await body(request);
-        if (request.method === "PUT" && route === prefix + "/object-storage")
+        if (request.method === "POST" && route === prefix + "/selection") {
+          const address = selectionAddress(value);
+          if (address.libraryId !== libraryId)
+            throw new ResearchLibraryError("来源资料库不一致。", 400);
+          const { file } = await readForSelection(libraryId);
+          if (!file) throw new ResearchLibraryError("来源资料库不可用。", 404);
+          result = await freezeSelection(file.notebook, address);
+        } else if (request.method === "PUT" && route === prefix + "/object-storage")
           result = await store.updateObjectStorage(value as Parameters<ResearchLibraryStore["updateObjectStorage"]>[0]);
         else if (request.method === "POST" && route === prefix + "/object-storage/sync")
           result = await media.syncObjectStorage(value.directory as string, Array.isArray(value.assetIds) ? value.assetIds as string[] : undefined);

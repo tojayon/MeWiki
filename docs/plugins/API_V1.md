@@ -20,9 +20,19 @@
 
 ## 内容类型
 
-每个类型必填 `id`、正安全整数 `schemaVersion`、`insertionLabel`、`schema` 和 `view`，可选 `picker` 与 `source`。各个类型使用自己的结构与内容版本；相同插件内不存在一个通用内容版本。
+每个类型必填 `id`、正安全整数 `schemaVersion`、`insertionLabel`、`schema` 和 `view`。可选 `picker` 与 `source`，也可以单独声明 `localReference`。每个类型使用自己的内容结构和版本。
 
 核心先使用既有 `parseExternalContent` 校验通用字段，再核对 provider、类型和版本，最后校验 `data`。内容结构的未声明字段继续保留。通用内容字段、长度和交换兼容见[外部内容格式](../integrations/README.md#稳定的外部内容格式)。
+
+### 本机数据选取
+
+使用 `localReference: {origin}` 的内容类型同时声明 `context.read` 和 `content.open`，不能再声明 `picker` 或 `source`。地址限定为规范化后的本机 HTTP(S) origin。觅维用独立窗口承载程序自己的选取界面，用通用预览组件显示保存的结果。详见[本机选取协议](../integrations/README.md#从本机程序选取数据快照)。
+
+数据至少包含 `origin`、`locator` 和 `preview`。定位串非空且不超过 30000 个字符，含义由提供方校验。预览至少包含一项图片或矩形表格，可附文字说明 `caption` 和最多 32 项文字图例 `legend`。
+
+- `image` 限定为 PNG、JPEG 或 WebP 的 Base64 数据地址。禁用外链和 SVG。
+- `table` 用 `columns`、`rows` 存放文本列头与行，最多 512 列、3000 行。`offset` 从零计，`total` 为选取范围的总行数。可选 `heat` 与表格同形，单元格为 0 至 1 的数或空值。
+- 外部内容仍遵循 256 KiB 的序列化长度限制。禁用插件后保留原始字段。智能助理只读取已授权的标题、摘要和备注。
 
 `schema` 是受限结构描述，根必须为 `object`。支持 `object`、`array`、`string`、`number`、`integer`、`boolean`，以及 `required`、`properties`、`items`、标量 `const` / `enum`、字符串长度、数组长度、数值上下界。字符串可用 `format: "local-origin"` 或 `"http-origin"` 校验程序地址。它不是完整 JSON Schema，不支持 `$ref`、正则、表达式或远程引用。
 

@@ -6,11 +6,14 @@ import { normalizeMediaUrl } from "../domain/researchMedia.ts";
 import type { ResearchBookmarkBlock as BookmarkBlock } from "../domain/researchBookmark.ts";
 import { researchMediaClient } from "../state/researchMediaClient.ts";
 import { useResearchContentLibrary } from "../state/ResearchContentLibraryContext.ts";
+import { useSettingsDraft } from "./useSettingsDraft.ts";
 import "./ResearchBookmarkBlock.css";
 
-export default function ResearchBookmarkBlock({ block, readOnly = false, onPatch }: { block: BookmarkBlock; readOnly?: boolean; onPatch: (patch: Partial<BookmarkBlock>) => void }) {
+export default function ResearchBookmarkBlock({ block: source, readOnly = false, onPatch }: { block: BookmarkBlock; readOnly?: boolean; onPatch: (patch: Partial<BookmarkBlock>) => void }) {
   useLocale();
   const library = useResearchContentLibrary();
+  // Metadata completion must compare against the user's latest typing, including pending edits.
+  const [block, edit] = useSettingsDraft(source, onPatch, source.id);
   const [draftState, setDraft] = useState({ url: block.url, value: block.url ?? "" });
   const draft = draftState.url === block.url ? draftState.value : block.url ?? "";
   const [settings, setSettings] = useState(false);
@@ -59,11 +62,11 @@ export default function ResearchBookmarkBlock({ block, readOnly = false, onPatch
         <button type="button" data-ui="icon-action" aria-label={t("网页卡片设置")} title={t("编辑网址、标题、摘要与来源")} aria-expanded={settings} onClick={() => setSettings(value => !value)}><Settings2 size={14} /></button>
         {loading && <span role="status">{t("正在读取网页信息…")}</span>}
       </div>
-      {settings && <div className="research-bookmark-settings">
+      {settings && <div className="research-bookmark-settings" data-research-settings>
         {block.url && <label>{t("网址")}<div className="research-bookmark-edit-url"><input type="url" aria-label={t("网页网址")} value={draft} onChange={event => setDraft({ url: block.url, value: event.target.value })} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); save(); } }} /><button type="button" onClick={save}>{t("更新链接")}</button></div></label>}
-        <label>{t("标题")}<input aria-label={t("网页标题")} value={block.title ?? ""} onChange={event => onPatch({ title: event.target.value })} /></label>
-        <label>{t("摘要")}<textarea aria-label={t("网页摘要")} rows={3} value={block.description ?? ""} onChange={event => onPatch({ description: event.target.value })} /></label>
-        <label>{t("来源")}<input aria-label={t("网页来源")} value={block.siteName ?? ""} onChange={event => onPatch({ siteName: event.target.value })} /></label>
+        <label>{t("标题")}<input aria-label={t("网页标题")} value={block.title ?? ""} onChange={event => edit({ title: event.target.value })} /></label>
+        <label>{t("摘要")}<textarea aria-label={t("网页摘要")} rows={3} value={block.description ?? ""} onChange={event => edit({ description: event.target.value })} /></label>
+        <label>{t("来源")}<input aria-label={t("网页来源")} value={block.siteName ?? ""} onChange={event => edit({ siteName: event.target.value })} /></label>
       </div>}
       {error && <p role="alert" className="research-bookmark-error">{localizeError(error)}</p>}
     </>}

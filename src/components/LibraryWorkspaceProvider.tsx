@@ -19,6 +19,7 @@ import {
   type LibraryProfile,
 } from "../state/researchLibraryCatalog.ts";
 import { openSettings } from "../state/settingsNavigation.ts";
+import { checkNoteDestination, readNoteDestination, type NoteDestination } from "../state/noteNavigation.ts";
 import "./LibraryManager.css";
 
 const catalogClient = new ResearchLibraryClient();
@@ -44,6 +45,7 @@ export default function LibraryWorkspaceProvider({
     profile: LibraryProfile;
     catalog: LibraryCatalog;
     session: LibrarySession;
+    entryTarget?: NoteDestination;
   } | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -93,23 +95,43 @@ export default function LibraryWorkspaceProvider({
       } catch {
         /* Use the registered entry default. */
       }
+      const entryUrl = new URL(location.href);
+      const entryTarget = readNoteDestination(entryUrl);
       const id = selectLibrary(catalog, {
         context,
-        explicit: new URLSearchParams(location.search).get("library"),
+        explicit: entryUrl.searchParams.get("library"),
         remembered,
       });
       const session = getSession(id);
       session.watchBrowser();
       await session.controller.initialize();
       if (!cancelled) {
+        if (entryTarget) {
+          try {
+            const snapshot = session.controller.getSnapshot();
+            if (snapshot.status === "error" || snapshot.status === "conflict")
+              throw new Error(snapshot.error || t("无法打开资料库。"));
+            checkNoteDestination(entryTarget, id, snapshot.notebook.notes);
+          } catch (cause) {
+            session.stop();
+            sessions.current.delete(id);
+            throw cause;
+          }
+          // The link identifies this window, not the user's default library.
+          // Consume it once so a later library switch never reuses its note ID.
+          entryUrl.searchParams.delete("note");
+          entryUrl.searchParams.delete("block");
+          history.replaceState(history.state, "", entryUrl);
+        }
         setCurrent({
           id,
           profile: catalog.libraries.find((item) => item.id === id)!,
           catalog,
           session,
+          entryTarget,
         });
         setError("");
-        remember(id);
+        if (!entryTarget) remember(id);
       }
     })().catch((cause) => {
       if (!cancelled)
@@ -137,6 +159,7 @@ export default function LibraryWorkspaceProvider({
       return;
     if (document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
+    current.session.controller.commitSettingsDrafts();
     const notebook = JSON.stringify(
       current.session.controller.getSnapshot().notebook,
     );
@@ -162,6 +185,7 @@ export default function LibraryWorkspaceProvider({
       try {
         if (document.activeElement instanceof HTMLElement)
           document.activeElement.blur();
+        current.session.controller.commitSettingsDrafts();
         const catalog = await catalogClient.catalog();
         const removed = !catalog.libraries.some(
           (item) => item.id === current.id,
@@ -241,6 +265,8 @@ export default function LibraryWorkspaceProvider({
               onClick={() => {
                 const url = new URL(location.href);
                 url.searchParams.delete("library");
+                url.searchParams.delete("note");
+                url.searchParams.delete("block");
                 history.replaceState(null, "", url);
                 setAttempt((value) => value + 1);
               }}
@@ -262,6 +288,7 @@ export default function LibraryWorkspaceProvider({
         profile,
         context,
         session: current.session,
+        entryTarget: current.entryTarget,
         switching,
         showManager: () => openSettings("libraries"),
         switchLibrary,

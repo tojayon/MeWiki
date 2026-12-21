@@ -1,0 +1,36 @@
+:root, body, #root { min-width: 0; min-height: 0; height: auto; background: var(--mewiki-ui-surface); }
+.reference-empty { padding: 20px; display: grid; justify-items: start; align-content: start; }
+.reference-empty select, .research-note-embed-picker-toolbar select { max-width: 186px; min-width: 8em; height: 34px; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; font: inherit; color: inherit; background: var(--mewiki-ui-surface); }
+.reference-notice { margin-block: -8px 0; color: var(--mewiki-ui-secondary); font-size: 12px; }
+.reference-notice [role="alert"], .reference-empty [role="alert"] { color: var(--mewiki-ui-warning); }
+.reference-link-option { white-space: nowrap; display: inline-flex; align-items: center; gap: 3px; }
+dialog[data-testid="reference-picker"][open] { width: 100vw; height: 100dvh; max-width: 100vw; max-height: 100dvh; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
+dialog[data-testid="reference-picker"] .research-note-embed-picker-body { grid-template-columns: minmax(196px, 30%) minmax(0, 1fr); gap: 14px; }
+dialog[data-testid="reference-picker"] .research-note-embed-picker-toolbar { flex-wrap: wrap; height: auto; }
+dialog[data-testid="reference-picker"] .research-note-embed-search { min-width: 170px; }
+.reference-reader { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-block: 3px 6px; }
+.reference-reader section { min-width: 0; display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); }
+.reference-reader section > strong { font: inherit; font-size: 12px; font-weight: 600; color: var(--mewiki-ui-secondary); }
+.reference-reader nav { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; }
+.reference-reader nav button, .reference-empty button { cursor: pointer; border: 0; border-radius: 4px; font: inherit; font-size: 12px; padding: 4px 8px; color: var(--mewiki-ui-ink); background: transparent; }
+.reference-reader nav button:hover { background: var(--mewiki-ui-hover); }
+.reference-reader nav button[aria-pressed="true"], .reference-empty button { background: var(--mewiki-ui-accent); color: var(--mewiki-ui-on-accent); }
+.reference-content { min-width: 0; font-size: calc(var(--mewiki-document-unit, 1px) * 15); line-height: 1.72; }
+.reference-content .research-reference-item { max-width: 100%; min-width: 0; }
+.reference-content .research-reference-blocks { grid-template-columns: minmax(0, 1fr); }
+.reference-content .research-note-embed-sync { display: none; }
+.reference-reader .reference-changes { font-size: 12px; line-height: 1.65; color: var(--mewiki-ui-secondary); overflow-wrap: anywhere; }
+.reference-reader .reference-changes span { color: var(--mewiki-ui-ink); font-weight: 600; margin-right: 6px; }
+.reference-content details { margin-top: 6px; }
+.reference-content details > summary { cursor: pointer; color: var(--mewiki-ui-secondary); font-size: 12px; }
+.reference-content details > summary:hover { color: var(--mewiki-ui-accent); }
+.reference-content details[open] > summary { margin-bottom: 7px; }
+.reference-glossary dl { margin: 0; font-size: 13px; }
+.reference-glossary dl > div { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr) minmax(0, 2.5fr); padding: 6px 0; border-top: 1px solid var(--mewiki-ui-border); overflow-wrap: anywhere; }
+.reference-glossary dt, .reference-glossary dd { margin: 0; min-width: 0; }
+/* 原生公式和 Markdown 各自已有整行滚动容器。按公式本身宽度排版的
+   KaTeX 内层需要允许对齐列、重音等伸出，避免触发第二条滚动条。 */
+.reference-content .research-formula-read-expression .katex-display { overflow: visible; }
+@media (max-width: 570px) {
+  dialog[data-testid="reference-picker"] .research-note-embed-picker-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(100px, 30%) minmax(0, 1fr); }
+}
