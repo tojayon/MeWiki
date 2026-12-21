@@ -183,3 +183,109 @@ test('activates an existing reading split and closes the temporary vertical pane
   await expect(split).toHaveCount(0);
   await expect(tabs.getByRole('button', { name: '导航笔记甲', exact: true })).toBeFocused();
 });
+
+test('uses the top tab strip for switching, pinning, reordering, middle close and session restore', async ({ page }) => {
+  const workspace = await setup(page);
+  const strip = workspace.locator('.research-workspace-tab-strip');
+  const first = strip.getByRole('tab', { name: '导航笔记甲', exact: true });
+  await expect(strip).toBeVisible();
+  await workspace.locator('#research-notebook-sidebar').getByRole('button', { name: '参考笔记乙', exact: true }).click();
+  const second = strip.getByRole('tab', { name: '参考笔记乙', exact: true });
+  await expect(second).toBeVisible();
+
+  await first.click();
+  await expect(first).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Control+Tab');
+  await expect(second).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Alt+[');
+  await expect(first).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Alt+]');
+  await expect(second).toHaveAttribute('aria-selected', 'true');
+
+  const secondItem = second.locator('xpath=..');
+  const pin = secondItem.locator('[data-tab-action="pin"]');
+  await pin.click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  await expect(strip.getByRole('tab').first()).toHaveAccessibleName('参考笔记乙');
+  await pin.click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'false');
+
+  const firstBox = (await first.boundingBox())!;
+  const secondBox = (await second.boundingBox())!;
+  await page.mouse.move(secondBox.x + secondBox.width / 2, secondBox.y + secondBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(firstBox.x + firstBox.width - 5, firstBox.y + firstBox.height / 2);
+  await page.mouse.up();
+  await expect(strip.getByRole('tab').first()).toHaveAccessibleName('导航笔记甲');
+  await second.click({ button: 'middle' });
+  await expect(second).toHaveCount(0);
+
+  await workspace.locator('#research-notebook-sidebar').getByRole('button', { name: '参考笔记乙', exact: true }).click();
+  const reopened = strip.getByRole('tab', { name: '参考笔记乙', exact: true });
+  await expect(reopened).toBeVisible();
+  const reopenedPin = reopened.locator('xpath=..').locator('[data-tab-action="pin"]');
+  await reopenedPin.click();
+  await reopened.click();
+  await expect(reopened).toHaveAttribute('aria-selected', 'true');
+
+  await page.reload();
+  const restoredStrip = workspace.locator('.research-workspace-tab-strip');
+  const restoredSecond = restoredStrip.getByRole('tab', { name: '参考笔记乙', exact: true });
+  await expect(restoredSecond).toHaveAttribute('aria-selected', 'true');
+  await expect(restoredStrip.getByRole('tab').first()).toHaveAccessibleName('参考笔记乙');
+  await expect(restoredSecond.locator('xpath=..').locator('[data-tab-action="pin"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(restoredStrip.getByRole('tab', { name: '导航笔记甲', exact: true })).toBeVisible();
+});
+
+test('restores the note scroll position when switching workspace tabs', async ({ page }) => {
+  const workspace = await setup(page);
+  await page.addStyleTag({ content: '.research-note-scroll > .research-note-blocks-with-controls { min-height: 1600px !important; }' });
+  const scroll = workspace.locator('[data-reading-pane-id="primary"] .research-note-scroll');
+  await scroll.evaluate(element => { element.scrollTop = 340; element.dispatchEvent(new Event('scroll')); });
+  await expect.poll(() => page.evaluate(() => {
+    const entries = JSON.parse(localStorage.getItem('mewiki:workspace-scroll:v1:default') ?? '[]');
+    return entries.find((entry: unknown[]) => entry[0] === '["note","tabs-first"]')?.[1];
+  })).toBe(340);
+
+  const strip = workspace.locator('.research-workspace-tab-strip');
+  await workspace.locator('#research-notebook-sidebar').getByRole('button', { name: '参考笔记乙', exact: true }).click();
+  await expect.poll(() => scroll.evaluate(element => element.scrollTop)).toBe(0);
+  await strip.getByRole('tab', { name: '导航笔记甲', exact: true }).click();
+  await expect.poll(() => scroll.evaluate(element => element.scrollTop)).toBe(340);
+});
+
+test('creates a reading split from the top tab menu', async ({ page }) => {
+  const workspace = await setup(page);
+  await workspace.locator('#research-notebook-sidebar').getByRole('button', { name: '参考笔记乙', exact: true }).click();
+  const strip = workspace.locator('.research-workspace-tab-strip');
+  await strip.getByRole('tab', { name: '导航笔记甲', exact: true }).click();
+  const second = strip.getByRole('tab', { name: '参考笔记乙', exact: true });
+  await second.click({ button: 'right' });
+  await workspace.getByRole('menuitem', { name: '向右分屏', exact: true }).click();
+  const split = workspace.locator('.research-reading-pane[data-reading-note-id="tabs-second"]');
+  await expect(split).toBeVisible();
+  await expect(split).toHaveAttribute('data-reading-active', 'true');
+  await expect(workspace.locator('.research-reading-rail')).toHaveClass(/has-splits/);
+  const first = strip.getByRole('tab', { name: '导航笔记甲', exact: true });
+  await first.locator('xpath=..').locator('[data-tab-action="close"]').click();
+  await expect(first).toHaveCount(0);
+  await expect(workspace.getByLabel('笔记标题', { exact: true })).toHaveValue('参考笔记乙');
+  await expect(strip.getByRole('tab', { name: '参考笔记乙', exact: true })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('drops a note tab at the reading edge to create a split', async ({ page }) => {
+  const workspace = await setup(page);
+  await workspace.locator('#research-notebook-sidebar').getByRole('button', { name: '参考笔记乙', exact: true }).click();
+  const strip = workspace.locator('.research-workspace-tab-strip');
+  const tab = strip.getByRole('tab', { name: '参考笔记乙', exact: true });
+  const tabBox = (await tab.boundingBox())!;
+  const rail = workspace.locator('.research-reading-rail');
+  const railBox = (await rail.boundingBox())!;
+  await page.mouse.move(tabBox.x + tabBox.width / 2, tabBox.y + tabBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(railBox.x + railBox.width - 2, railBox.y + railBox.height / 2, { steps: 8 });
+  await expect(workspace.locator('.research-strip-split-preview[data-side="right"]')).toBeVisible();
+  await page.mouse.up();
+  await expect(workspace.locator('.research-reading-pane[data-reading-note-id="tabs-second"]')).toBeVisible();
+  await expect(rail).toHaveClass(/has-splits/);
+});

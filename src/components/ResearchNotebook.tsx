@@ -152,8 +152,11 @@ import ResearchBlockInsert, {
 } from "./ResearchBlockInsert.tsx";
 import ResearchSidebarResize from "./ResearchSidebarResize.tsx";
 import ResearchSidebarTabs, { type ResearchSidebarTab } from './ResearchSidebarTabs.tsx';
-import ResearchWorkspaceTabs, { type ResearchWorkspaceTab } from './ResearchWorkspaceTabs.tsx';
+import ResearchWorkspaceTabs from './ResearchWorkspaceTabs.tsx';
+import ResearchWorkspaceTabStrip from './ResearchWorkspaceTabStrip.tsx';
 import { workspacePageKey, workspacePageTitle, type ResearchWorkspacePage } from '../state/researchWorkspacePages.ts';
+import { closeWorkspaceSessionTab, moveWorkspaceTab, readWorkspaceSession, saveWorkspaceSession, toggleWorkspacePin, workspaceTabList, type StoredWorkspaceSession } from '../state/researchWorkspaceSession.ts';
+import { useWorkspaceScroll } from '../state/useWorkspaceScroll.ts';
 import ResearchNoteTree from "./ResearchNoteTree.tsx";
 import ResearchNoteMoreMenu, {
   type ResearchNoteMenuAction,
@@ -220,6 +223,7 @@ import {
   detachReadingPane,
   openReadingPane,
   selectReadingPrimary,
+  splitReadingPane,
 } from "../state/researchReadingPanes.ts";
 import { useResearchReadingPanes } from "../state/useResearchReadingPanes.ts";
 import "./ResearchNoteLinks.css";
@@ -502,7 +506,32 @@ export default function ResearchNotebook({
   const calloutInsertionMenus = useRef(new Map<string, ResearchBlockInsertHandle>());
   const locatedContentRef = useRef<ContentTarget | null>(null);
   const [contentTarget, setContentTarget] = useState<ContentTarget | null>(null);
-  const [openedWorkspacePages, setOpenedWorkspacePages] = useState<ResearchWorkspacePage[]>([]);
+  const workspaceSessionScope = workspace.profile.id;
+  const [workspaceSessionState, setWorkspaceSessionState] = useState(() => ({
+    scope: workspaceSessionScope,
+    session: readWorkspaceSession(workspaceSessionScope),
+  }));
+  const workspaceSession = workspaceSessionState.scope === workspaceSessionScope
+    ? workspaceSessionState.session : readWorkspaceSession(workspaceSessionScope);
+  const restoredWorkspaceScope = useRef<string | null>(null);
+  const pendingWorkspaceRestore = useRef<{ scope: string; id: string } | null>(null);
+  if (workspaceSessionState.scope !== workspaceSessionScope) {
+    setWorkspaceSessionState({ scope: workspaceSessionScope, session: workspaceSession });
+  }
+  const setWorkspaceSession = (update: (current: StoredWorkspaceSession) => StoredWorkspaceSession) => {
+    setWorkspaceSessionState(current => {
+      const base = current.scope === workspaceSessionScope ? current.session : readWorkspaceSession(workspaceSessionScope);
+      const session = update(base);
+      return session === base ? current : { scope: workspaceSessionScope, session };
+    });
+  };
+  const openedWorkspacePages = workspaceSession.pages;
+  const setOpenedWorkspacePages = (update: ResearchWorkspacePage[] | ((pages: ResearchWorkspacePage[]) => ResearchWorkspacePage[])) => {
+    setWorkspaceSession(current => ({
+      ...current,
+      pages: typeof update === 'function' ? update(current.pages) : update,
+    }));
+  };
   const [activeImagePageId, setActiveImagePageId] = useState<string | null>(null);
   const [pendingDeleteNoteId, setPendingDeleteNoteId] = useState<string | null>(
     null,
@@ -637,6 +666,7 @@ export default function ResearchNotebook({
     note.id,
     new Set(state.notes.map((note) => note.id)),
     readingScope,
+    workspaceSessionScope,
   );
   const primaryPane = synchronizedReading.panes.find(
     (pane) => pane.id === "primary",
@@ -2576,7 +2606,8 @@ export default function ResearchNotebook({
   const selectWorkspaceTab = (id: string) => {
     if (rightPeek) closeEdgePanel(true);
     else if ((outlineToggleRef.current?.closest('.research-notebook-layout')?.clientWidth ?? window.innerWidth) < 1000) closeOutline();
-    const page = openedWorkspacePages.find(item => workspacePageKey(item) === id);
+    const page = [...openedWorkspacePages, ...(activeWorkspacePage ? [activeWorkspacePage] : [])]
+      .find(item => workspacePageKey(item) === id);
     if (page) {
       openWorkspacePage(page);
       return;
@@ -2589,16 +2620,28 @@ export default function ResearchNotebook({
     if (pane.blockId) setReadingTarget({ paneId: pane.id, target: { blockId: pane.blockId, atom: pane.atom } });
   };
   const closeWorkspaceTab = (id: string) => {
-    const index = openedWorkspacePages.findIndex(item => workspacePageKey(item) === id);
-    if (index < 0) {
-      closeReading(id);
+    const index = workspaceTabs.findIndex(tab => tab.id === id);
+    const active = id === activeWorkspaceTabId;
+    const fallback = workspaceTabs.filter(tab => tab.id !== id)[Math.min(index, workspaceTabs.length - 2)];
+    const pane = extraPanes.find(item => item.id === id);
+    const closesPrimaryPage = showingNotes && id === currentPageKey;
+    const closesFormulaTarget = showingNotes && id === currentFormulaKey;
+    const formulaWasActive = closesPrimaryPage && activeWorkspaceTabId === currentFormulaKey;
+    setWorkspaceSession(current => {
+      const next = closeWorkspaceSessionTab(current, id);
+      return closesPrimaryPage && currentFormulaKey
+        ? closeWorkspaceSessionTab(next, currentFormulaKey)
+        : next;
+    });
+    if (closesFormulaTarget) setContentTarget(null);
+    if (pane) closeReading(id);
+    if (closesPrimaryPage) {
+      closeReading('primary');
+      if ((active || formulaWasActive) && fallback) selectWorkspaceTab(fallback.id);
       return;
     }
-    const remaining = openedWorkspacePages.filter((_, offset) => offset !== index);
-    setOpenedWorkspacePages(remaining);
-    if (id !== (activeImagePageKey ?? currentFormulaKey ?? currentPageKey)) return;
-    const fallback = remaining[Math.min(index, remaining.length - 1)];
-    if (fallback) openWorkspacePage(fallback);
+    if (!active) return;
+    if (fallback) selectWorkspaceTab(fallback.id);
     else if (showingNotes) closeReading('primary');
     else {
       const next = patchTheoryMapView(openLibraryNote(latestState.current, note.id, false), { open: false });
@@ -2606,21 +2649,114 @@ export default function ResearchNotebook({
       onChange(note.id ? next : { ...next, view: 'notes' });
     }
   };
-  const workspaceTabs: ResearchWorkspaceTab[] = openedWorkspacePages.flatMap(page => {
-    const title = workspacePageTitle(state, page);
-    if (title === undefined) return [];
-    return [{ id: workspacePageKey(page), title, kind: page.kind }];
-  });
-  if (showingNotes) for (const pane of extraPanes) {
-    const targetNote = state.notes.find(item => item.id === pane.noteId);
-    if (!targetNote) continue;
-    const formulaTitle = pane.blockId ? workspacePageTitle(state, { kind: 'formula', id: pane.noteId, blockId: pane.blockId }) : undefined;
-    workspaceTabs.push({
-      id: pane.id, title: formulaTitle ?? (targetNote.title.trim() || t('未命名笔记')), kind: formulaTitle ? 'formula' : 'note',
-    });
-  }
+  const canSplitWorkspaceTab = (id: string) => {
+    if (extraPanes.some(pane => pane.id === id)) return true;
+    const page = [...openedWorkspacePages, ...(activeWorkspacePage ? [activeWorkspacePage] : [])]
+      .find(item => workspacePageKey(item) === id);
+    return page?.kind === 'note' || page?.kind === 'formula';
+  };
+  const splitWorkspaceTab = (id: string, side: 'left' | 'right') => {
+    const pane = extraPanes.find(item => item.id === id);
+    if (pane) {
+      setReading(current => splitReadingPane(current, pane, side));
+      return;
+    }
+    const page = [...openedWorkspacePages, ...(activeWorkspacePage ? [activeWorkspacePage] : [])]
+      .find(item => workspacePageKey(item) === id);
+    if (page?.kind === 'note' || page?.kind === 'formula') {
+      setReading(current => splitReadingPane(current, {
+        id: crypto.randomUUID(), noteId: page.id, ...(page.kind === 'formula' ? { blockId: page.blockId } : {}),
+      }, side));
+    }
+  };
+  const restoreWorkspacePage = useEffectEvent((page: ResearchWorkspacePage) => openWorkspacePage(page));
+  const restoreWorkspacePane = useEffectEvent((id: string) => activateReadingPane(id));
+  const activeWorkspacePage = formulaWorkspacePage ?? currentWorkspacePage;
+  const workspaceTabState = workspaceTabList(
+    workspaceSession,
+    state,
+    showingNotes ? synchronizedReading.panes : [],
+    activeWorkspacePage,
+  );
+  const workspaceTabs = workspaceTabState.tabs;
+  if (workspaceTabState.next !== workspaceSession) setWorkspaceSession(() => workspaceTabState.next);
   const activeWorkspaceTabId = activeImagePageKey ?? (showingNotes && activeReadingPane?.id !== 'primary' && activeReadingPane?.id
     ? activeReadingPane.id : currentFormulaKey ?? currentPageKey);
+  useWorkspaceScroll({
+    scope: library.status === 'loading' ? null : workspaceSessionScope,
+    shell: notebookShell,
+    pageKey: activeImagePageKey ?? currentFormulaKey ?? currentPageKey,
+    sidebarPageKey: JSON.stringify([sidebarView, sidebarNoteLibrary, manualOpen]),
+    panes: synchronizedReading.panes,
+    primaryTarget: contentTarget && contentTarget.noteId === note.id ? contentTarget : false,
+    readingTarget,
+    visible: state.open && !settingsSection,
+  });
+
+  useEffect(() => {
+    if (library.status === 'loading' || workspaceSessionState.scope !== workspaceSessionScope) return;
+    if (pendingWorkspaceRestore.current && pendingWorkspaceRestore.current.scope !== workspaceSessionScope)
+      pendingWorkspaceRestore.current = null;
+    const pending = pendingWorkspaceRestore.current;
+    if (pending?.scope === workspaceSessionScope) {
+      if (activeWorkspaceTabId === pending.id) {
+        pendingWorkspaceRestore.current = null;
+        restoredWorkspaceScope.current = workspaceSessionScope;
+      }
+      return;
+    }
+    if (restoredWorkspaceScope.current === workspaceSessionScope) return;
+    const id = workspaceSession.active;
+    if (!id || activeWorkspaceTabId === id) {
+      restoredWorkspaceScope.current = workspaceSessionScope;
+      return;
+    }
+    const page = [...workspaceSession.pages, ...(activeWorkspacePage ? [activeWorkspacePage] : [])]
+      .find(item => workspacePageKey(item) === id && workspacePageTitle(state, item) !== undefined);
+    if (page) {
+      pendingWorkspaceRestore.current = { scope: workspaceSessionScope, id };
+      window.setTimeout(() => {
+        if (notebookShell.current && pendingWorkspaceRestore.current?.scope === workspaceSessionScope)
+          restoreWorkspacePage(page);
+      }, 0);
+      return;
+    }
+    const pane = extraPanes.find(item => item.id === id);
+    if (pane) {
+      pendingWorkspaceRestore.current = { scope: workspaceSessionScope, id };
+      window.setTimeout(() => {
+        if (notebookShell.current && pendingWorkspaceRestore.current?.scope === workspaceSessionScope)
+          restoreWorkspacePane(pane.id);
+      }, 0);
+      return;
+    }
+    restoredWorkspaceScope.current = workspaceSessionScope;
+  }, [activeWorkspacePage, activeWorkspaceTabId, extraPanes, library.status, state, workspaceSession, workspaceSessionScope, workspaceSessionState.scope]);
+
+  useEffect(() => {
+    if (workspaceSessionState.scope !== workspaceSessionScope || restoredWorkspaceScope.current !== workspaceSessionScope || pendingWorkspaceRestore.current) return;
+    saveWorkspaceSession(workspaceSessionScope, workspaceSession, activeWorkspaceTabId);
+  }, [activeWorkspaceTabId, workspaceSession, workspaceSessionScope, workspaceSessionState.scope]);
+
+  const navigateWorkspaceTab = useEffectEvent((direction: -1 | 1) => {
+    if (!workspaceTabs.length) return;
+    const activeIndex = workspaceTabs.findIndex(tab => tab.id === activeWorkspaceTabId);
+    const next = (activeIndex + direction + workspaceTabs.length) % workspaceTabs.length;
+    selectWorkspaceTab(workspaceTabs[next].id);
+  });
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !state.open || settingsSection || !workspaceTabs.length) return;
+      const alternate = event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === '[' || event.key === ']');
+      const control = (event.ctrlKey || event.metaKey) && !event.altKey && (event.key === 'Tab' || event.key === 'PageUp' || event.key === 'PageDown');
+      if (!alternate && !control) return;
+      event.preventDefault();
+      const backwards = event.key === '[' || event.key === 'PageUp' || (event.key === 'Tab' && event.shiftKey);
+      navigateWorkspaceTab(backwards ? -1 : 1);
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [settingsSection, state.open, workspaceTabs.length]);
 
   const selectedRightTab: RightSidebarView = aiDockSelected ? 'ai' : workspaceTabsSelected ? 'tabs' : recipeActive ? 'recipe' : symbolBacklinksAvailable ? 'backlinks' : rightContentTab;
   const rightTabs: ResearchSidebarTab<RightSidebarView>[] = [
@@ -2747,6 +2883,16 @@ export default function ResearchNotebook({
               {t("正在读取本地资料库…")}</div>
           ) : (
             <ResearchTagTreeToolbarContext.Provider value={{ target: categoryToolbar, setTarget: setCategoryToolbar }}>
+              {workspaceTabs.length > 0 && <ResearchWorkspaceTabStrip
+                tabs={workspaceTabs}
+                activeId={activeWorkspaceTabId}
+                onSelect={selectWorkspaceTab}
+                onClose={closeWorkspaceTab}
+                onPin={id => setWorkspaceSession(current => toggleWorkspacePin(current, id))}
+                onMove={(id, target, after) => setWorkspaceSession(current => moveWorkspaceTab(current, id, target, after))}
+                onSplit={splitWorkspaceTab}
+                canSplit={canSplitWorkspaceTab}
+              />}
               <div
                 className={`research-notebook-layout${sidebarCollapsed ? " is-sidebar-collapsed" : ""}${outlineCollapsed ? " has-right-ribbon" : " has-outline"}`}
                 data-left-peek={leftPeek || undefined}

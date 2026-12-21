@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { closeReadingPane, createReadingPanes, detachReadingPane, openReadingPane, synchronizeReadingPanes } from "./researchReadingPanes.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { closeReadingPane, createReadingPanes, detachReadingPane, openReadingPane, splitReadingPane, synchronizeReadingPanes } from "./researchReadingPanes.ts";
 import { loadReadingPanes, READING_PANES_STORAGE_KEY, saveReadingPanes } from "./researchReadingPanesStorage.ts";
 
 function memoryStorage() {
@@ -12,6 +12,48 @@ const chain = () => openReadingPane(
 );
 
 describe("阅读面板会话保存", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("remembers both sides across launches while keeping each open window's own layout", () => {
+    vi.stubGlobal("localStorage", memoryStorage());
+    const windowA = memoryStorage(), windowB = memoryStorage();
+    const state = splitReadingPane(chain(), { id: "left", noteId: "d", blockId: "formula" }, "left");
+    const other = splitReadingPane(state, { id: "right", noteId: "e" }, "right");
+    saveReadingPanes(state, "browser", windowA, "standalone:A");
+    expect(loadReadingPanes("a", "browser", windowB, "standalone:A")).toEqual(state);
+    saveReadingPanes(other, "browser", windowB, "standalone:A");
+    expect(loadReadingPanes("a", "browser", windowA, "standalone:A")).toEqual(state);
+    expect(loadReadingPanes("a", "browser", memoryStorage(), "standalone:A")).toEqual(other);
+    for (const key of ["embedded:A", "standalone:B"]) {
+      expect(loadReadingPanes("a", "browser", windowA, key)).toEqual(createReadingPanes("a"));
+    }
+  });
+
+  it("uses the legacy session on upgrade and writes location metadata without lookup text", () => {
+    const storage = memoryStorage(), persistent = memoryStorage();
+    vi.stubGlobal("localStorage", persistent);
+    saveReadingPanes(chain(), "directory", storage);
+    expect(loadReadingPanes("a", "directory", storage, "standalone:A")).toEqual(chain());
+    const atom = { blockId: "b-body", kind: "tab" as const, childId: "tab-b", title: "private title", parentTitles: ["private tab"] };
+    const state = openReadingPane(createReadingPanes("a"), "primary", "b", "pane-b", atom.blockId, undefined, atom);
+    saveReadingPanes(state, "directory", storage, "standalone:A");
+    expect(persistent.getItem(READING_PANES_STORAGE_KEY + ":workspace:standalone:A")).not.toContain("private");
+    expect(loadReadingPanes("a", "directory", memoryStorage(), "standalone:A").panes[1].atom)
+      .toEqual({ blockId: "b-body", kind: "tab", childId: "tab-b" });
+  });
+
+  it("handles blocked session or durable storage independently and preserves an intentionally closed layout", () => {
+    const blocked = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("full"); } };
+    vi.stubGlobal("localStorage", memoryStorage());
+    const closed = closeReadingPane(chain(), "primary");
+    saveReadingPanes(closed, "browser", blocked, "A");
+    expect(loadReadingPanes("a", "browser", blocked, "A")).toEqual(closed);
+    vi.stubGlobal("localStorage", blocked);
+    const storage = memoryStorage();
+    saveReadingPanes(chain(), "browser", storage, "A");
+    expect(loadReadingPanes("a", "browser", storage, "A")).toEqual(chain());
+  });
+
   it("restores pane order, active pane, formula target and source relationships", () => {
     const storage = memoryStorage();
     const state = chain();
@@ -55,6 +97,14 @@ describe("阅读面板会话保存", () => {
     const unavailable = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("full"); } };
     expect(loadReadingPanes("a", "library-a", unavailable)).toEqual(createReadingPanes("a"));
     expect(() => saveReadingPanes(chain(), "library-a", unavailable)).not.toThrow();
+  });
+
+  it("rejects a forged layout putting a child and parent on opposite sides of the primary", () => {
+    const storage = memoryStorage();
+    const invalid = chain();
+    invalid.panes.at(-1)!.beforePrimary = true;
+    saveReadingPanes(invalid, "library-a", storage);
+    expect(loadReadingPanes("a", "library-a", storage)).toEqual(createReadingPanes("a"));
   });
 
   it("uses the first remaining pane when the saved active pane no longer exists", () => {

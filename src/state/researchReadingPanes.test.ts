@@ -1,7 +1,56 @@
 import { describe, expect, it } from "vitest";
-import { closeReadingPane, createReadingPanes, detachReadingPane, openReadingPane, selectReadingPrimary, synchronizeReadingPanes } from "./researchReadingPanes.ts";
+import {
+  closeReadingPane, createReadingPanes, detachReadingPane, openReadingPane, readingPaneOrder,
+  selectReadingPrimary, splitReadingPane, synchronizeReadingPanes, type ResearchReadingPanes,
+} from "./researchReadingPanes.ts";
 
 const chain = () => openReadingPane(openReadingPane(createReadingPanes("a"), "primary", "b", "pane-b"), "pane-b", "c", "pane-c");
+const visualOrder = (state: ResearchReadingPanes) => state.panes
+  .map(pane => ({ id: pane.id, order: readingPaneOrder(state, pane.id) }))
+  .sort((a, b) => a.order - b.order).map(pane => pane.id);
+
+describe("标签页独立分屏", () => {
+  const first = { id: "left", noteId: "a", blockId: "a-formula" };
+  const second = { id: "right", noteId: "d" };
+  it("places independent copies at either outer edge without displacing the primary or replacing its references", () => {
+    const state = splitReadingPane(splitReadingPane(chain(), first, "left"), second, "right");
+    expect(state.panes[0].id).toBe("primary");
+    expect(state.activeId).toBe(second.id);
+    expect(state.panes.at(-1)).toMatchObject({ ...first, parentId: null });
+    expect(visualOrder(state)).toEqual(["left", "primary", "pane-b", "pane-c", "right"]);
+    const moved = splitReadingPane(state, second, "left");
+    expect(visualOrder(moved)).toEqual(["right", "left", "primary", "pane-b", "pane-c"]);
+    expect(visualOrder(selectReadingPrimary(moved, "new"))).toEqual(["right", "left", "primary"]);
+    expect(visualOrder(closeReadingPane(state, "primary"))).toEqual(["left", "primary"]);
+  });
+
+  it("detaches an existing pane, keeps its target and moves the entire referenced branch", () => {
+    const source = { blockId: "source", linkIndex: 1 };
+    const parent = openReadingPane(createReadingPanes("a"), "primary", "b", "pane-b", "b-block", source);
+    const state = openReadingPane(parent, "pane-b", "c", "pane-c", undefined, source);
+    const moved = splitReadingPane(state, { id: "pane-b", noteId: "b" }, "left");
+    expect(moved.activeId).toBe("pane-b");
+    expect(visualOrder(moved)).toEqual(["pane-b", "pane-c", "primary"]);
+    expect(moved.panes[1]).toMatchObject({ parentId: null, blockId: "b-block" });
+    expect(moved.panes[1].source).toBeUndefined();
+    expect(moved.panes[2]).toMatchObject({ parentId: "pane-b", source });
+    const reopened = openReadingPane(moved, "pane-b", "d", "pane-d");
+    expect(visualOrder(reopened)).toEqual(["pane-b", "pane-d", "primary"]);
+    const promoted = closeReadingPane(reopened, "primary");
+    expect(promoted.primaryNoteId).toBe("b");
+    expect(visualOrder(promoted)).toEqual(["primary", "pane-d"]);
+    expect(promoted.panes[1].parentId).toBe("primary");
+    expect(visualOrder(splitReadingPane(moved, moved.panes[1], "right"))).toEqual(["primary", "pane-b", "pane-c"]);
+    expect(visualOrder(closeReadingPane(moved, "pane-b"))).toEqual(["primary"]);
+  });
+
+  it("does not move the primary itself or reopen a closed layout", () => {
+    const state = chain();
+    expect(splitReadingPane(state, state.panes[0], "left")).toBe(state);
+    const closed = closeReadingPane(state, "primary");
+    expect(splitReadingPane(closed, first, "right")).toBe(closed);
+  });
+});
 
 describe("分屏阅读链", () => {
   it("opens consecutive panes and reuses only a source's direct target", () => {

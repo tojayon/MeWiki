@@ -1,0 +1,87 @@
+.research-workspace-tab-strip {
+  display: flex;
+  flex: 0 0 44px;
+  box-sizing: border-box;
+  height: 44px;
+  min-width: 0;
+  gap: 2px;
+  border-bottom: 1px solid var(--mewiki-ui-border);
+  padding: 0 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--mewiki-ui-field-border) transparent;
+  color: var(--mewiki-ui-secondary);
+  background: var(--mewiki-ui-surface);
+  user-select: none;
+}
+.research-strip-item {
+  position: relative;
+  display: flex;
+  flex: 0 1 196px;
+  min-width: min(142px, 100%);
+  align-items: center;
+  padding-inline-end: 4px;
+}
+.research-strip-item + .research-strip-item { border-inline-start: 1px solid var(--mewiki-ui-border); }
+.research-strip-item:hover,
+.research-strip-item:focus-within { background: var(--mewiki-ui-hover); }
+.research-strip-item[data-selected] {
+  color: var(--mewiki-ui-accent);
+  background: var(--mewiki-ui-selected);
+}
+.research-strip-item > [role=tab] {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px 0 10px;
+  border: 0;
+  background: transparent;
+  cursor: grab;
+  font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
+  touch-action: pan-x;
+}
+.research-strip-item > [role=tab]:active { cursor: grabbing; }
+.research-strip-item > [role=tab] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.research-strip-item > [role=tab] > svg { flex-shrink: 0; }
+.research-strip-item[data-selected] > [role=tab] { font-weight: 600; }
+:root .research-strip-item > button[data-ui=icon-action][aria-label] {
+  --action-size: 24px;
+  --action-ink: var(--mewiki-ui-secondary);
+}
+:root .research-strip-item > button[data-ui=icon-action][aria-label] > svg { width: 14px; height: 14px; }
+@media (hover: hover) {
+  .research-strip-item:not(:hover, :focus-within, [data-selected], [data-pinned]) > [data-tab-action=pin] { opacity: 0; }
+}
+.research-strip-item[data-insert]::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  bottom: 2px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--mewiki-ui-accent);
+  pointer-events: none;
+}
+.research-strip-item[data-insert=before]::after { left: -3px; }
+.research-strip-item[data-insert=after]::after { right: -2px; }
+.research-strip-split-preview {
+  position: fixed;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  border: 2px solid var(--mewiki-ui-accent);
+  background: color-mix(in srgb, var(--mewiki-ui-accent) 12%, transparent);
+}
+.research-strip-split-preview > span {
+  border: 1px solid var(--mewiki-ui-accent);
+  border-radius: 4px;
+  padding: 6px 12px;
+  background: var(--mewiki-ui-surface);
+  color: var(--mewiki-ui-accent);
+}

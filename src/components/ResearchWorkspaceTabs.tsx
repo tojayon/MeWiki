@@ -12,6 +12,11 @@ export interface ResearchWorkspaceTab {
 
 const icons = { note: FileText, 'note-map': Network, formula: Sigma, symbol: Atom, term: BookOpen, map: Network, image: Images };
 
+export function ResearchWorkspaceTabIcon({ kind }: Pick<ResearchWorkspaceTab, 'kind'>) {
+  const Icon = icons[kind];
+  return <Icon size={15} aria-hidden="true" />;
+}
+
 export default function ResearchWorkspaceTabs({ tabs, activeId, onSelect, onClose }: {
   tabs: readonly ResearchWorkspaceTab[];
   activeId?: string;
@@ -42,11 +47,10 @@ export default function ResearchWorkspaceTabs({ tabs, activeId, onSelect, onClos
       buttons[next]?.focus();
     }}>
       {tabs.map(tab => {
-        const Icon = icons[tab.kind];
         return <li key={tab.id}>
           <button type="button" className="research-workspace-tab" title={tab.title}
             aria-current={tab.id === activeId ? 'page' : undefined} onClick={() => onSelect(tab.id)}>
-            <Icon size={15} aria-hidden="true" /><span>{tab.title}</span>
+            <ResearchWorkspaceTabIcon kind={tab.kind} /><span>{tab.title}</span>
           </button>
           <button type="button" data-ui="icon-action" className="research-workspace-close-tab"
             aria-label={t`关闭标签页 ${tab.title}`} title={t`关闭标签页 ${tab.title}`} onClick={() => closeTab(tab.id)}>
