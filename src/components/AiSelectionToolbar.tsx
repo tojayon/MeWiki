@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { Bold, Code, Highlighter, Italic, Strikethrough } from 'lucide-react';
+import { Bold, Code, Highlighter, Italic, Link2, Strikethrough } from 'lucide-react';
 import AiMascot from './AiMascot.tsx';
 import { t } from '../i18n/locale.ts';
 import { useLocale } from '../i18n/react.ts';
@@ -8,7 +8,7 @@ import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { createAiTextSelection, type AiTextSelection } from '../ai/textSelection.ts';
 import type { AiSelectionHint } from '../ai/selectionRanges.ts';
 import type { AiPanelBounds } from './aiFloatingPanelLayout.ts';
-import { researchSelectionEditor, researchSelectionFormat, type ResearchSelectionFormat } from './researchSelectionFormat.ts';
+import { researchLocationSelection, researchSelectionEditor, researchSelectionFormat, type ResearchSelectionFormat } from './researchSelectionFormat.ts';
 import './AiSelectionToolbar.css';
 
 const formats = [
@@ -185,6 +185,7 @@ export default function AiSelectionToolbar({ rootRef, state, libraryId, disabled
   }, [rootRef, choose]);
   if (!candidate || disabled) return null;
   const showFormats = Object.values(candidate.activeFormats).some(value => value !== undefined);
+  const canLink = showFormats && candidate.range.startContainer.isConnected && !!researchLocationSelection(candidate.range);
   return createPortal(<div ref={toolbar} className="mewiki-ai-selection-toolbar" role="toolbar" aria-label={t('选中文字工具')}
     onPointerDown={event => event.preventDefault()}>
     {showFormats && formats.map(({ type, label, Icon }) => <button key={type} type="button" data-ui="menu-action"
@@ -195,6 +196,8 @@ export default function AiSelectionToolbar({ rootRef, state, libraryId, disabled
         researchSelectionFormat(editor, candidate.range, type, true);
         setCandidate(candidateFromDom(root, latest.current.getState()));
       }}><Icon size={16} aria-hidden="true" /></button>)}
+    {canLink && <button type="button" data-ui="menu-action" aria-label={t("关联实验")} title={t("关联实验")}
+      onClick={() => { researchLocationSelection(candidate.range)?.(); setCandidate(null); }}><Link2 size={16} aria-hidden="true" /></button>}
     {candidate.canAskAi && <button type="button" data-ui="menu-action" className={showFormats ? 'mewiki-selection-ai-action is-separated' : 'mewiki-selection-ai-action'} aria-label={t('用 AI 处理选中文字')} title={t('用 AI 处理选中文字')} aria-keyshortcuts="Alt+Enter" onClick={choose}><AiMascot size={22} /></button>}
   </div>, candidate.host);
 }

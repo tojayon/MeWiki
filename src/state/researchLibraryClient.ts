@@ -1,3 +1,16 @@
+import type {
+  LibraryFormat,
+  LibraryStamp,
+  LibraryQuery,
+  LibraryDeltaWrite,
+  LibraryWriteReceipt,
+  NotePage,
+} from "./researchLibraryDelta.ts";
+import {
+  deferredNote,
+  type NoteCatalogEntry,
+} from "../domain/researchNoteCatalog.ts";
+import type { ResearchNoteBacklink } from "../domain/researchNoteLinks.ts";
 import type { ResearchNotebookState } from "../domain/researchNotebook.ts";
 import type {
   LibraryCatalog,
@@ -12,9 +25,16 @@ import {
 export interface LibraryLocation {
   directory: string | null;
   file: ResearchLibraryFile | null;
+  storage?: LibraryFormat;
+  bytes?: number;
   error?: string;
 }
+export interface WorkspaceLocation extends Omit<LibraryLocation, "file"> {
+  file: (LibraryStamp & { notebook: ResearchNotebookState }) | null;
+  unchanged?: boolean;
+}
 export interface LibraryInspection {
+  storage?: LibraryFormat;
   directory: string;
   exists: boolean;
   summary: ResearchLibrarySummary | null;
@@ -33,6 +53,15 @@ interface DraftBackup {
 }
 export interface ResearchLibraryTransport {
   read(): Promise<LibraryLocation>;
+  workspace?(revision?: string): Promise<WorkspaceLocation>;
+  readRevision?(request: LibraryQuery): Promise<LibraryLocation>;
+  notes?(request: LibraryQuery & { ids: string[] }): Promise<NotePage>;
+  search?(request: LibraryQuery & { text: string }): Promise<string[]>;
+  backlinks?(
+    request: LibraryQuery & { target: string },
+  ): Promise<ResearchNoteBacklink[]>;
+  upgrade?(request: LibraryQuery): Promise<LibraryLocation>;
+  saveDelta?(request: LibraryDeltaWrite): Promise<LibraryWriteReceipt>;
   inspect(directory: string): Promise<LibraryInspection>;
   connect(request: {
     directory: string;
@@ -73,11 +102,20 @@ export class ResearchLibraryClient implements ResearchLibraryTransport {
     this.fetcher = fetcher;
     this.libraryId = libraryId;
   }
+  // Keep grants only in the live window. They never enter backups or browser storage.
+  private readonly grants = new Map<string, string>();
+  private rememberGrant(revision?: string, grant?: string) {
+    if (!revision || !grant) return;
+    this.grants.set(revision, grant);
+    if (this.grants.size > 32)
+      this.grants.delete(this.grants.keys().next().value!);
+  }
   private async request<T>(
     route = "",
     method = "GET",
     value?: unknown,
     signal?: AbortSignal,
+    headers?: Record<string, string>,
   ): Promise<T> {
     let response: Response;
     try {
@@ -92,10 +130,23 @@ export class ResearchLibraryClient implements ResearchLibraryTransport {
           headers: {
             "Content-Type": "application/json",
             "X-WebBench-Request": "research-library",
+            ...headers,
           },
           ...(value === undefined ? {} : { body: JSON.stringify(value) }),
           cache: "no-store",
-          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000),
+          signal: signal
+            ? AbortSignal.any([signal, AbortSignal.timeout(30000)])
+            : AbortSignal.timeout(
+                [
+                  "/upgrade",
+                  "/import",
+                  "/restore",
+                  "/connect",
+                  "/revision",
+                ].includes(route)
+                  ? 600000
+                  : 30000,
+              ),
         },
       );
     } catch {
@@ -127,9 +178,84 @@ export class ResearchLibraryClient implements ResearchLibraryTransport {
   read() {
     return this.location(this.request<LibraryLocation>());
   }
-  selection(address: import("../integrations/referenceSelection.ts").SelectionAddress, signal?: AbortSignal) {
-    return this.request<import("../integrations/referenceSelection.ts").NativeSelection>(
-      "/selection", "POST", { libraryId: address.libraryId, noteId: address.noteId, blockIds: address.blockIds }, signal,
+  async workspace(revision?: string): Promise<WorkspaceLocation> {
+    const result = await this.request<
+      LibraryLocation & {
+        outline?: LibraryStamp & {
+          state: ResearchNotebookState;
+          notes: NoteCatalogEntry[];
+        };
+        unchanged?: boolean;
+        revision?: string;
+        exportGrant?: string;
+      }
+    >("", "GET", undefined, undefined, {
+      "X-MeWiki-Workspace": "outline",
+      ...(revision
+        ? { "X-MeWiki-Revision": encodeURIComponent(revision) }
+        : {}),
+    });
+    this.rememberGrant(
+      result.outline?.revision ?? result.revision,
+      result.exportGrant,
+    );
+    if (!result.outline) return this.location(Promise.resolve(result));
+    const { state, notes, revision: current, savedAt } = result.outline;
+    return {
+      directory: result.directory,
+      storage: "sqlite",
+      bytes: result.bytes,
+      file: {
+        revision: current,
+        savedAt,
+        notebook: { ...state, notes: notes.map(deferredNote) },
+      },
+    };
+  }
+  notes(request: LibraryQuery & { ids: string[] }) {
+    return this.request<NotePage>("/notes", "POST", request);
+  }
+  readRevision(request: LibraryQuery) {
+    return this.location(
+      this.request<LibraryLocation>("/revision", "POST", {
+        ...request,
+        exportGrant: this.grants.get(request.baseRevision),
+      }),
+    );
+  }
+  search(request: LibraryQuery & { text: string }) {
+    return this.request<string[]>("/search", "POST", request);
+  }
+  backlinks(request: LibraryQuery & { target: string }) {
+    return this.request<ResearchNoteBacklink[]>("/backlinks", "POST", request);
+  }
+  async saveDelta(request: LibraryDeltaWrite) {
+    const { exportGrant, ...receipt } = await this.request<
+      LibraryWriteReceipt & { exportGrant?: string }
+    >("", "PUT", request);
+    this.rememberGrant(receipt.revision, exportGrant);
+    return receipt;
+  }
+  upgrade(request: LibraryQuery) {
+    return this.location(
+      this.request<LibraryLocation>("/upgrade", "POST", request),
+    );
+  }
+  selection(
+    address: import("../integrations/referenceSelection.ts").SelectionAddress,
+    signal?: AbortSignal,
+  ) {
+    return this.request<
+      import("../integrations/referenceSelection.ts").NativeSelection
+    >(
+      "/selection",
+      "POST",
+      {
+        libraryId: address.libraryId,
+        noteId: address.noteId,
+        blockIds: address.blockIds,
+      },
+      signal,
     );
   }
   catalog(signal?: AbortSignal) {

@@ -28,6 +28,8 @@
 
 使用 `localReference: {origin}` 的内容类型同时声明 `context.read` 和 `content.open`，不能再声明 `picker` 或 `source`。地址限定为规范化后的本机 HTTP(S) origin。觅维用独立窗口承载程序自己的选取界面，用通用预览组件显示保存的结果。详见[本机选取协议](../integrations/README.md#从本机程序选取数据快照)。
 
+同一内容类型也可声明 `localReference: {origin, inline: true}`，支持用户在正文或表格中通过 `&` 选取位置。省略 `inline` 或设为 `false` 时仅提供原有卡片。行内模式按[位置选取协议](../integrations/README.md#行内位置选取)返回完整路径和定位串，显示文字由觅维本地处理。
+
 数据至少包含 `origin`、`locator` 和 `preview`。定位串非空且不超过 30000 个字符，含义由提供方校验。预览至少包含一项图片或矩形表格，可附文字说明 `caption` 和最多 32 项文字图例 `legend`。
 
 - `image` 限定为 PNG、JPEG 或 WebP 的 Base64 数据地址。禁用外链和 SVG。

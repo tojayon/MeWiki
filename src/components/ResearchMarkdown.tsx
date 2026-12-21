@@ -18,6 +18,7 @@ import "./ResearchMarkdown.css";
 import "./ResearchNoteLinks.css";
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
 import { parseResearchNoteLink } from "../domain/researchNoteLinks.ts";
+import { isLocationHref } from "../domain/researchLocation.ts";
 import { resolveResearchNoteAtom } from '../domain/researchNoteAtoms.ts';
 import { ResearchNoteReferenceIcon } from './ResearchNoteReferenceIcon.tsx';
 import { aiProductModuleId } from '../ai/productCatalog.ts';
@@ -155,6 +156,14 @@ function NoteAnchor({ href, children, raw, ...props }: ComponentProps<"a"> & { r
   useLocale();
   const context = useContext(ResearchNoteLinkContext);
   const citations = parseLiteratureReference(href);
+  if (isLocationHref(href)) return <a {...props} href={href} data-reference-href={href} className="research-location-link"
+    target="_blank" rel="noopener noreferrer" onClick={event => {
+      event.stopPropagation();
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        window.open(href, "_blank", "noopener,noreferrer");
+      }
+    }}>{children}</a>;
   if (citations) return <ResearchLiteratureReference href={href} items={citations} staticView={context?.staticCitations} />;
   const moduleId = href && aiProductModuleId(href);
   if (moduleId) return <a {...props} href={href} onClick={event => { event.preventDefault(); event.stopPropagation(); context?.openProductModule?.(moduleId); }} aria-disabled={!context?.openProductModule || undefined}>{children}</a>;

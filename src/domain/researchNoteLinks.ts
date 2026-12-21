@@ -130,18 +130,28 @@ function blockText(block: ResearchNotebookBlock): string {
   }
 }
 export interface ResearchNoteBacklink { noteId: string; blockId: string; excerpt: string }
-export function buildResearchNoteBacklinks(notes: readonly ResearchNote[], targetId: string): ResearchNoteBacklink[] {
-  return notes.flatMap(note => {
-    const block = flattenResearchBlocks(note.blocks).find(block => {
-      if (blockContentReferences(block).some(reference => reference.sourceNoteId === targetId)) return true;
-      if (block.type === 'noteEmbed') return false;
-      // List items are rendered independently, so definitions and code cannot spill between items.
+/** Same first matching block and Markdown semantics for local and indexed backlinks. */
+export function researchNoteTargets(note: ResearchNote) {
+  const targets = new Map<string, ResearchNoteBacklink>();
+  for (const block of flattenResearchBlocks(note.blocks)) {
+    const ids = blockContentReferences(block).map(reference => reference.sourceNoteId);
+    if (block.type !== 'noteEmbed') {
       const texts = block.type === "list" ? block.items : block.type === "flow" ? block.steps.map(step => step.text) : [block.type === "heading" ? `${"#".repeat(block.level)} ${block.text}` : blockText(block)];
-      return texts.some(text => researchTextNoteLinks(text).includes(targetId));
-    });
-    if (!block) return [];
-    const basis = block.type === 'formula' && block.derivationReferences?.find(reference => reference.sourceNoteId === targetId);
-    const excerpt = basis ? `推导依据 · ${basis.title}` : blockText(block).replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
-    return [{ noteId: note.id, blockId: block.id, excerpt: excerpt.replace(/\s+/g, " ").slice(0, 140) }];
-  });
+      for (const text of texts) {
+        // Escaped and entity-encoded link destinations still need Markdown parsing.
+        if (text.includes("#research-note/") || text.includes("\\") || text.includes("&")) ids.push(...researchTextNoteLinks(text));
+      }
+    }
+    for (const id of ids) {
+      if (targets.has(id)) continue;
+      const basis = block.type === 'formula' && block.derivationReferences?.find(reference => reference.sourceNoteId === id);
+      const excerpt = basis ? `推导依据 · ${basis.title}` : blockText(block).replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
+      targets.set(id, { noteId: note.id, blockId: block.id, excerpt: excerpt.replace(/\s+/g, " ").slice(0, 140) });
+    }
+  }
+  return targets;
+}
+
+export function buildResearchNoteBacklinks(notes: readonly ResearchNote[], targetId: string): ResearchNoteBacklink[] {
+  return notes.flatMap(note => researchNoteTargets(note).get(targetId) ?? []);
 }

@@ -11,6 +11,7 @@ import {
 import { normalizeTermEntries, type ResearchTermEntry } from "./researchTerms.ts";
 import { cleanResearchMarkdownReferences } from "./researchMarkdownReferences.ts";
 import { literatureReferencesInMarkdown, normalizeLiterature, registerLiteratureReferences, renderLiteratureMarkdown, type ResearchLiteratureEntry } from "./researchCitation.ts";
+import { deferredDependencies } from "./researchNoteCatalog.ts";
 import { listFormulaConsumers } from "./researchFormulaLinks.ts";
 import { createResearchFlow } from "./researchFlow.ts";
 import { isResearchRichBlock, normalizeResearchRichBlock, serializeResearchRichMarkdown, type ResearchRichContentBlock } from "./researchRichContent.ts";
@@ -225,6 +226,7 @@ export function deleteResearchNote(
       (note) =>
         note.id !== noteId &&
         (note.basisNoteIds?.includes(noteId) ||
+          deferredDependencies(note)?.formulas.includes(noteId) ||
           flattenResearchBlocks(note.blocks).some(
             (block) =>
               block.type === "formula" &&

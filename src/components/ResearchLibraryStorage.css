@@ -1,3 +1,4 @@
+.research-storage-upgrade { display: grid; justify-items: start; gap: 8px; margin-top: 4px; }
 .research-storage-section {
   display: flex;
   flex-direction: column;

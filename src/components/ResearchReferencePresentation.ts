@@ -12,6 +12,7 @@ import { literatureReferenceLabel, parseLiteratureReference } from "../domain/re
 
 export function referencePresentation(node: EditorNode, context: ContextType<typeof ResearchNoteLinkContext>) {
   const { href, kind, label } = node.attrs;
+  if (kind === "location") return { text: label, missing: false, title: node.attrs.path || label };
   const citations = kind === "citation" ? parseLiteratureReference(href) : null;
   if (citations) return { text: literatureReferenceLabel(citations, context?.citationNumbers ?? new Map(), t("页")), missing: false, title: t("引用的文献") };
   const id = dictionaryReferenceId(href);
@@ -38,6 +39,7 @@ export function paintReference(element: HTMLElement, node: EditorNode, context: 
   const linkClass = node.attrs.kind === 'note' ? ' research-note-link' : node.attrs.kind === 'file' ? ' research-file-link' : node.attrs.kind === 'citation' ? ' research-literature-reference' : '';
   element.className = `research-reference-atom${dictionaryClass}${linkClass}${presentation.missing ? " is-missing" : ""}`;
   element.title = presentation.title;
+  if (node.attrs.kind === "location") element.classList.add("research-location-link");
   element.setAttribute("aria-label", dictionaryClass ? node.attrs.kind === "term"
     ? t`术语：${presentation.text}` + (presentation.attached ? ` · ${presentation.attached.entry.name}` : "")
     : t`符号：${context?.symbols.find(entry => entry.id === dictionaryReferenceId(node.attrs.href))?.name ?? presentation.title}` : t`编辑引用：${presentation.tex ? presentation.title : presentation.text}`);

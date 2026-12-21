@@ -3,6 +3,7 @@ import manifest from '../../../plugins/webbench-views/manifest.json';
 import { parsePluginManifest } from './manifest.ts';
 import { parsePluginContent, buildPluginSourceUrl } from './runtime.ts';
 import { compareLocalRows, localData } from './localReference.ts';
+import { inlineLocation } from './inlineLocation.ts';
 const plugin = parsePluginManifest(manifest);
 const source = {
   provider: plugin.id, schemaVersion: 1, contentType: 'parameter-set', title: '参数配置',
@@ -10,6 +11,35 @@ const source = {
     preview: { table: { columns: ['参数', '生效值'], total: 1, offset: 0, rows: [['状态','1']] } } }
 };
 describe('数据型本机引用', () => {
+  it('位置选择需要内容类型显式声明，旧版清单继续支持卡片', () => {
+    expect(plugin.contentTypes.find(item => item.id === 'parameter-set')?.localReference?.inline).toBe(true);
+    expect(plugin.contentTypes.find(item => item.id === 'result-view')?.localReference?.inline).toBeUndefined();
+    const localReference = { origin: source.data.origin, inline: 'true' };
+    expect(() => parsePluginManifest({ ...manifest, contentTypes: [{ ...manifest.contentTypes[0], localReference }] })).toThrow();
+  });
+  it('空白显示文字采用完整路径，自定义文字和路径均不作为网址参数', () => {
+    const label = 'E031 / P002 / C005 / R003';
+    const locator = JSON.stringify({ v: 1, kind: 'position', at: { key: '名称 (A)&B#%' } });
+    const value = { label, locator };
+    const result = inlineLocation(source.data.origin, value, '   \t');
+    expect(result).toMatchObject({ label, path: label });
+    const target = new URL(result!.href);
+    expect(target.origin).toBe(source.data.origin);
+    expect(target.search).toBe('?page=reference');
+    expect(target.hash).not.toContain(')');
+    expect(decodeURIComponent(target.hash.slice(1))).toBe(locator);
+    expect(inlineLocation(source.data.origin, value, ' 我的文字 ')).toEqual({ ...result, label: '我的文字' });
+  });
+  it('拒绝快照载荷、来源替换、无效定位串和多行标签', () => {
+    const good = { label: 'E005', locator: '{"v":1,"kind":"position","at":{}}' };
+    for (const patch of [
+      { label: ' ' }, { label: '甲\n乙' }, { locator: 'not-json' }, { locator: 'a'.repeat(30001) },
+      { locator: '{"kind":"parameter-set","v":1,"at":{}}' }, { locator: '{"v":2,"kind":"position","at":{}}' },
+      { origin: 'https://elsewhere.example' }, { href: 'javascript:void(0)' }, { preview: {} },
+    ]) expect(inlineLocation(source.data.origin, { ...good, ...patch }, '')).toBeNull();
+    for (const address of ['https://example.com', 'http://localhost:4183/path', 'http://localhost:4183/?p=x'])
+      expect(inlineLocation(address, good, '')).toBeNull();
+  });
   it('按稳定路径比较同名参数，区分变值、来源变化、新增与缺失', () => {
     const columns = ['参数', '值', '层级', '路径'];
     const saved = { columns, total: 4, offset: 0, rows: [

@@ -1,3 +1,4 @@
+import { isDeferredNote } from "../domain/researchNoteCatalog.ts";
 import type { PluginExporter, PluginManifest } from '../plugins/sdk/types.ts';
 import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { mapResearchBlocks } from '../domain/researchBlockTree.ts';
@@ -32,7 +33,10 @@ export function openImageCreation(plugin: PluginManifest, exporter: PluginExport
 
 /** Copy temporary PDF reading pages into the export snapshot, never the saved note. */
 export function withPublicationPdfPages(state: ResearchNotebookState, noteId: string, pages: Record<string, number>): ResearchNotebookState {
-  return { ...state, notes: state.notes.map(note => note.id !== noteId ? note : { ...note, blocks: mapResearchBlocks(note.blocks, block => {
+  // Only the selected note and resolved dependencies are needed in an export
+  // tab. Never give a plugin an unread note disguised as empty content.
+  if (state.notes.some(note => note.id === noteId && isDeferredNote(note))) throw new Error("笔记正文尚未读取。");
+  return { ...state, notes: state.notes.filter(note => !isDeferredNote(note)).map(note => note.id !== noteId ? note : { ...note, blocks: mapResearchBlocks(note.blocks, block => {
     const page = pages[block.id];
     return block.type === 'media' && block.kind === 'pdf' && Number.isSafeInteger(page) && page > 0
       ? { ...block, document: { ...block.document, page } } : block;

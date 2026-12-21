@@ -1,5 +1,8 @@
 import { completeAi, type AiChatRequest } from './client.ts';
-import { aiEditTaskTools, aiTools, buildAiSystemPrompt, executeAiTool, refreshAiEditCoverage, type AiToolContext } from './tools.ts';
+import { aiTaskTools, buildAiSystemPrompt, executeAiTool, refreshAiEditCoverage, type AiToolContext } from './tools.ts';
+import { budgetAiRead } from './nativeTools.ts';
+import { isSimulationTool } from './simulationTools.ts';
+import { requestsSimulation, type SimulationQuery } from './simulationAccess.ts';
 import type { AiCompletion, AiMessage, AiTokenUsage, AiToolCall, AiToolStreamUpdate } from './types.ts';
 import type { AiImage } from './images.ts';
 import type { AiProposal } from './proposals.ts';
@@ -70,6 +73,7 @@ export async function runAiTask(options: {
   editTask?: AiEditTask;
   proposalStates?: Record<string, 'pending' | 'applied' | 'rejected'>;
   editTaskContinuing?: boolean;
+  querySimulation?: SimulationQuery;
   complete?: (request: AiChatRequest, options: { signal: AbortSignal; onText: (text: string) => void; onTool: (update: AiToolStreamUpdate) => void }) => Promise<AiCompletion>;
 }): Promise<AiRunProgress> {
   const { context, signal } = options;
@@ -77,6 +81,10 @@ export async function runAiTask(options: {
   const targetNote = savedTask && context.state.notes.find(note => note.id === savedTask.noteId);
   if (options.editTask && (!savedTask || !targetNote || context.selection || context.noteIds.size !== 1 || !context.noteIds.has(targetNote.id))) throw new Error('长笔记编辑任务的范围已失效。');
   context.editTask = savedTask;
+  // Scope is recalculated from the current request only. Neither notes, memory
+  // nor previous tool results may grant access or trigger a query on resume.
+  const querySimulation = requestsSimulation(options.prompt) ? options.querySimulation : undefined;
+  context.simulationEnabled = !!querySimulation;
   context.pendingEditProposals = (options.existingProposals ?? []).filter(proposal => savedTask?.proposalIds.includes(proposal.id) && options.proposalStates?.[proposal.id] === 'pending');
   const requestId = options.requestId ?? options.checkpoint?.requestId ?? crypto.randomUUID();
   const scopeKey = aiRequestScopeKey([...context.noteIds], context.selection);
@@ -160,7 +168,7 @@ export async function runAiTask(options: {
     const prefix = progress.output ? `${progress.output}\n\n` : '';
     let result: AiCompletion;
     progress.phase = 'thinking'; metrics.modelCalls++; publish();
-    try { result = await (options.complete ?? completeAi)({ providerId: options.providerId, model: options.model, messages, tools: finalizing ? [] : savedTask ? aiEditTaskTools : aiTools }, {
+    try { result = await (options.complete ?? completeAi)({ providerId: options.providerId, model: options.model, messages, tools: finalizing ? [] : aiTaskTools(context) }, {
       signal, onText: text => {
         signal.throwIfAborted(); streamed += text;
         if (streamed.length + prefix.length > 100000) throw new Error('AI 响应超过允许长度。');
@@ -215,7 +223,13 @@ export async function runAiTask(options: {
         if (cached !== undefined && !proposing && !liveDraftRead) { value = cached && typeof cached === 'object' && !Array.isArray(cached) ? { ...cached, reused: true } : cached; step.status = 'reused'; }
         else {
           const before = context.proposals.length;
-          value = executeAiTool(context, call.name, args);
+          if (isSimulationTool(call.name)) {
+            if (!querySimulation) throw new Error('本次任务未授权仿真查询。请启用行内链接插件，并明确要求查询仿真。');
+            if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('AI 工具参数无效。');
+            const result = await querySimulation(call.name, args as Record<string, unknown>, signal);
+            signal.throwIfAborted();
+            value = budgetAiRead(context, result);
+          } else value = executeAiTool(context, call.name, args);
           const produced = context.proposals.splice(before);
           if (proposing && produced.length) {
             const known = new Map([...(options.existingProposals ?? []), ...context.proposals].map(proposal => [proposalKey(proposal), proposal.id]));

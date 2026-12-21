@@ -101,8 +101,8 @@ export class ResearchCloudSync {
     const pending = this.pending.get(id);
     const canFinish = Boolean(pending && pending.expires > Date.now());
     if (!connection) return { phase: canFinish ? 'authorizing' : 'off' };
-    const local = await this.store.read(id);
-    return { phase: local.directory === connection.directory ? connection.confirmed ? 'bound' : 'preview' : 'moved',
+    const profile = (await this.store.catalog()).libraries.find(item => item.id === id);
+    return { phase: profile?.directory === connection.directory ? connection.confirmed ? 'bound' : 'preview' : 'moved',
       target: connection.target.name, lastSync: connection.lastSync, canFinish };
   }
 

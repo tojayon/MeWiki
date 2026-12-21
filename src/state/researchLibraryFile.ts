@@ -1,3 +1,4 @@
+import { isDeferredNote } from "../domain/researchNoteCatalog.ts";
 import Ajv from "ajv";
 import type { ResearchNotebookState } from "../domain/researchNotebook.ts";
 import { flattenResearchBlocks } from "../domain/researchBlockTree.ts";
@@ -9,6 +10,7 @@ import { normalizeBookmarkBlock } from "../domain/researchBookmark.ts";
 import { isResearchRichBlock, normalizeResearchRichBlock } from "../domain/researchRichContent.ts";
 import { normalizeFormulaDerivationReferences, normalizeNoteEmbed } from '../domain/researchNoteEmbed.ts';
 
+export const SQLITE_LIBRARY_FILENAME = "mewiki.db";
 export const RESEARCH_LIBRARY_FILENAME = "research-library.webbench.json";
 export interface ResearchLibraryFile {
   format: "webbench-research-library";
@@ -435,6 +437,7 @@ export function assertResearchLibraryNotebook(
       throw new Error("资料库内容格式错误：术语别名记录与别名数组不一致。");
   });
   state.notes.forEach((note) => {
+    if (isDeferredNote(note)) throw new Error("笔记正文尚未读取，已停止生成完整备份。");
     const blocks = flattenResearchBlocks(note.blocks);
     uniqueIds(blocks);
     blocks.forEach((block) => {
@@ -551,13 +554,14 @@ function migrateLegacyExampleTabs(value: unknown): unknown {
 
 export async function createResearchLibraryFile(
   notebook: ResearchNotebookState,
+  stamp?: Pick<ResearchLibraryFile, "revision" | "savedAt">,
 ): Promise<ResearchLibraryFile> {
   assertResearchLibraryNotebook(notebook);
   const file = {
     format: "webbench-research-library" as const,
     version: 1 as const,
-    revision: crypto.randomUUID(),
-    savedAt: new Date().toISOString(),
+    revision: stamp?.revision ?? crypto.randomUUID(),
+    savedAt: stamp?.savedAt ?? new Date().toISOString(),
     notebook: structuredClone(notebook),
   };
   return { ...file, checksum: await checksum(file) };

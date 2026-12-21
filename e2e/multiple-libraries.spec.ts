@@ -1,3 +1,4 @@
+import { sqliteLibrary } from "../server/sqliteLibrary.ts";
 import { closeSettingsPage, openSettingsSection } from "./helpers/settings.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
@@ -9,6 +10,9 @@ import {
 } from "./helpers/researchNotebook.ts";
 const settings = path.resolve(process.env.MEWIKI_RESEARCH_SETTINGS || ".mewiki/media-e2e-settings.json");
 let root = "";
+function diskSnapshot(directory:string) {
+  return JSON.stringify(sqliteLibrary(directory,false,db => db.read()));
+}
 test.beforeEach(async () => {
   await rm(settings, { force: true });
   root = await mkdtemp(path.join(tmpdir(), "mewiki-multilib-e2e-"));
@@ -71,8 +75,7 @@ test("saves the focused note text to disk on Ctrl+S before the autosave timer ru
   const clockStart = new Date();
   await page.clock.install({ time: clockStart });
   await page.clock.pauseAt(new Date(clockStart.getTime() + 1000));
-  const filename = path.join(directory, "research-library.webbench.json");
-  expect(await readFile(filename, "utf8")).not.toContain("刚输入的正文");
+  expect(diskSnapshot(directory)).not.toContain("刚输入的正文");
   const saved = page.waitForResponse(response => response.request().method() === "PUT" && /\/api\/research-library(?:\?|$)/.test(response.url()), { timeout: 8000 });
   await page.evaluate(() => document.addEventListener("keydown", event => {
     if (event.ctrlKey && event.key.toLowerCase() === "s") document.body.dataset.savePrevented = String(event.defaultPrevented);
@@ -81,7 +84,7 @@ test("saves the focused note text to disk on Ctrl+S before the autosave timer ru
   expect((await saved).ok()).toBe(true);
   await expect(page.locator("body")).toHaveAttribute("data-save-prevented", "true");
   await expect(panel.getByTestId("research-note-save-feedback")).toContainText("已保存到本地");
-  expect(await readFile(filename, "utf8")).toContain("刚输入的正文");
+  expect(diskSnapshot(directory)).toContain("刚输入的正文");
   await page.clock.resume();
   await page.reload();
   await expect(panel).toContainText("刚输入的正文");
@@ -94,7 +97,7 @@ test("saves the focused note text to disk on Ctrl+S before the autosave timer ru
   await editor.press("Control+s");
   await expect(panel.getByTestId("research-note-save-feedback")).toContainText("发现版本冲突 · 当前修改已保留");
   await expect(block).toContainText("保留冲突草稿");
-  expect(await readFile(filename, "utf8")).toContain("刚输入的正文");
+  expect(diskSnapshot(directory)).toContain("刚输入的正文");
 });
 test("writes only the final Callout settings to disk when saving mid-edit", async ({ page }) => {
   await page.goto("/");
@@ -125,7 +128,7 @@ test("writes only the final Callout settings to disk when saving mid-edit", asyn
   await expect(panel.getByTestId("research-note-save-feedback")).toContainText("已保存到本地");
   await page.clock.runFor(1200);
   expect(writes).toHaveLength(1);
-  const file = JSON.parse(await readFile(path.join(directory, "research-library.webbench.json"), "utf8"));
+  const file = JSON.parse(diskSnapshot(directory));
   const saved = file.notebook.notes.find((item: { title: string }) => item.title === "外观检查");
   expect(saved.blocks).toContainEqual(expect.objectContaining({
     type: "callout", title: "待保存的推论",
@@ -157,7 +160,6 @@ test("turns off notebook autosave per library without blocking Ctrl+S", async ({
   const start = new Date();
   await page.clock.install({ time: start });
   await page.clock.pauseAt(new Date(start.getTime() + 1000));
-  const filename = path.join(directory, "research-library.webbench.json");
   let writes = 0;
   page.on("request", request => {
     if (request.method() === "PUT" && /\/api\/research-library(?:\?|$)/.test(request.url())) writes++;
@@ -168,16 +170,16 @@ test("turns off notebook autosave per library without blocking Ctrl+S", async ({
   await page.clock.fastForward(61000);
   await expect(saveStatus).toHaveAttribute("data-save-status", "pending");
   expect(writes).toBe(0);
-  expect(await readFile(filename, "utf8")).not.toContain("仅手动写入的标题");
+  expect(diskSnapshot(directory)).not.toContain("仅手动写入的标题");
   await page.keyboard.press("Control+s");
   await expect(saveStatus).toHaveAttribute("data-save-status", "saved");
   expect(writes).toBe(1);
-  expect(await readFile(filename, "utf8")).toContain("仅手动写入的标题");
+  expect(diskSnapshot(directory)).toContain("仅手动写入的标题");
   await page.clock.resume();
   await title.fill("工具栏保存的标题");
   await panel.getByRole("toolbar", { name: "笔记管理", exact: true }).getByRole("button", { name: "保存修改", exact: true }).click();
   await expect(saveStatus).toHaveAttribute("data-save-status", "saved");
-  expect(await readFile(filename, "utf8")).toContain("工具栏保存的标题");
+  expect(diskSnapshot(directory)).toContain("工具栏保存的标题");
 
   await title.fill("关闭阅读页后仍能保存");
   await runNotebookAction(panel, "关闭当前阅读笔记");
@@ -187,7 +189,7 @@ test("turns off notebook autosave per library without blocking Ctrl+S", async ({
   await expect(saveStatus).toHaveAttribute("data-save-status", "pending");
   await save.press("Control+s");
   await expect(saveStatus).toHaveAttribute("data-save-status", "saved");
-  expect(await readFile(filename, "utf8")).toContain("关闭阅读页后仍能保存");
+  expect(diskSnapshot(directory)).toContain("关闭阅读页后仍能保存");
   await empty.getByRole("button", { name: "重新打开当前笔记" }).click();
 
   await openSettingsSection(page, "storage");
@@ -215,7 +217,6 @@ test("restarts the configured autosave interval after the last note edit", async
   const start = new Date();
   await page.clock.install({ time: start });
   await page.clock.pauseAt(new Date(start.getTime() + 1000));
-  const filename = path.join(directory, "research-library.webbench.json");
   const title = panel.getByLabel("笔记标题", { exact: true });
   await title.fill("修改中的标题");
   await page.clock.runFor(2000);
@@ -223,12 +224,12 @@ test("restarts the configured autosave interval after the last note edit", async
   await title.press("Tab");
   await page.clock.runFor(2999);
   await expect(saveStatus).toHaveAttribute("data-save-status", "pending");
-  expect(await readFile(filename, "utf8")).toContain("延迟写入前的标题");
+  expect(diskSnapshot(directory)).toContain("延迟写入前的标题");
   const saved = page.waitForResponse(response => response.request().method() === "PUT" && /\/api\/research-library(?:\?|$)/.test(response.url()));
   await page.clock.runFor(1);
   expect((await saved).ok()).toBe(true);
   await expect(saveStatus).toHaveAttribute("data-save-status", "saved");
-  expect(await readFile(filename, "utf8")).toContain("最后输入的标题");
+  expect(diskSnapshot(directory)).toContain("最后输入的标题");
 });
 
 test("creates separate libraries, flushes before switching and remembers each entry independently", async ({
@@ -267,10 +268,7 @@ test("creates separate libraries, flushes before switching and remembers each en
   );
   await expect(page.getByRole("tab", { name: "使用手册", exact: true })).toHaveCount(0);
   expect(
-    await readFile(
-      path.join(personal, "research-library.webbench.json"),
-      "utf8",
-    ),
+    diskSnapshot(personal),
   ).not.toContain("Cislunar 的专属研究");
   const host = await context.newPage();
   await host.goto("/?workspace=org.mewiki.webbench");
@@ -400,8 +398,10 @@ test("keeps original attachments and browser caches with their owning library", 
     }),
     { aId, bId },
   );
-  expect(cache.a).toContain("带图片的研究");
-  expect(cache.b).not.toContain("带图片的研究");
+  expect(cache.a).toBeNull();
+  expect(cache.b).toBeNull();
+  expect(diskSnapshot(a)).toContain("带图片的研究");
+  expect(diskSnapshot(b)).not.toContain("带图片的研究");
   const dialog = await manager(page);
   await dialog
     .getByRole("button", { name: "切换到Cislunar", exact: true })
@@ -619,10 +619,7 @@ test("keeps a conflicting recovered draft separate from a newer disk version", a
   await note(page, "原来保存的研究");
   await create(page, "个人 Wiki", path.join(root, "Personal"));
   const original = JSON.parse(
-    await readFile(
-      path.join(directory, "research-library.webbench.json"),
-      "utf8",
-    ),
+    diskSnapshot(directory),
   );
   const draft = structuredClone(original.notebook);
   draft.notes.find(
@@ -657,10 +654,7 @@ test("keeps a conflicting recovered draft separate from a newer disk version", a
     .click();
   await expect(dialog.getByRole("alert")).toContainText("修改已保留");
   expect(
-    await readFile(
-      path.join(directory, "research-library.webbench.json"),
-      "utf8",
-    ),
+    diskSnapshot(directory),
   ).toContain("其他窗口的新版本");
   expect(
     await page.evaluate(

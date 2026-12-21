@@ -40,14 +40,14 @@ describe("independent MeWiki library catalog", () => {
     const old = path.join(root, "Cislunar");
     const original = await store.connect({
       directory: old,
-      mode: "create",
+      mode: "create", storage: "json",
       notebook: notebook("Cislunar 原始研究"),
     });
     const before = await readFile(path.join(old, RESEARCH_LIBRARY_FILENAME));
     const personal = await store.registerLibrary({
       name: "个人 Wiki",
       directory: path.join(root, "个人"),
-      mode: "create",
+      mode: "create", storage: "json",
       notebook: notebook("个人笔记"),
     });
     expect(personal.id).not.toBe("default");
@@ -69,13 +69,13 @@ describe("independent MeWiki library catalog", () => {
     const a = await store.registerLibrary({
       name: "Cislunar",
       directory: path.join(root, "A"),
-      mode: "create",
+      mode: "create", storage: "json",
       notebook: notebook("A"),
     });
     const b = await store.registerLibrary({
       name: "个人",
       directory: path.join(root, "B"),
-      mode: "create",
+      mode: "create", storage: "json",
       notebook: notebook("B"),
     });
     const [first, second] = await Promise.all([
@@ -127,7 +127,7 @@ describe("independent MeWiki library catalog", () => {
     const a = await store.registerLibrary({
       name: "实验",
       directory: path.join(root, "A"),
-      mode: "create",
+      mode: "create", storage: "json",
       notebook: notebook("A"),
     });
     await store.updateLibrary(a.id, {
@@ -181,7 +181,7 @@ describe("independent MeWiki library catalog", () => {
     const { root, settingsFile, store } = await fixture();
     const existing = await store.connect({
       directory: path.join(root, "old"),
-      mode: "create",
+      mode: "create", storage: "json",
       notebook: notebook("旧资料"),
     });
     const oldSettings = JSON.stringify({
@@ -203,13 +203,13 @@ describe("independent MeWiki library catalog", () => {
     const a = await store.registerLibrary({
       name: "A",
       directory: path.join(root, "A"),
-      mode: "create",
+      mode: "create", storage: "json",
       notebook: notebook("A"),
     });
     const b = await store.registerLibrary({
       name: "B",
       directory: path.join(root, "B"),
-      mode: "create",
+      mode: "create", storage: "json",
       notebook: notebook("B"),
     });
     const media = new ResearchMediaStore(store);
@@ -235,14 +235,14 @@ describe("independent MeWiki library catalog", () => {
     const a = await store.registerLibrary({
       name: "A",
       directory: path.join(root, "A"),
-      mode: "create",
+      mode: "create", storage: "json",
       notebook: notebook("A"),
     });
     const destination = path.join(root, "destination");
     const otherSettings = path.join(root, "other-settings.json");
     await new ResearchLibraryStore({ settingsFile: otherSettings }).connect({
       directory: destination,
-      mode: "create",
+      mode: "create", storage: "json",
       notebook: notebook("原目录"),
     });
     let release!: () => void;

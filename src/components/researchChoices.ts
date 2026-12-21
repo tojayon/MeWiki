@@ -14,6 +14,7 @@ export interface ResearchChoice {
   symbol?: ResearchSymbolEntry;
   term?: ResearchTermEntry;
   mentionAliases?: ResearchTermAlias[];
+  disabled?: boolean;
 }
 export function researchNoteChoice(note: ResearchNote, extra: Partial<Pick<ResearchChoice, 'id' | 'label' | 'detail'>> = {}, language: Locale = getLocale()): ResearchChoice {
   return { id: note.id, label: note.title || translate('未命名笔记', [], language), tags: note.tags, note,

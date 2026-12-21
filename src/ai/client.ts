@@ -2,6 +2,7 @@ import type { AiCompletion, AiConnectionTest, AiMessage, AiSettings, AiSettingsI
 import { checkedResponsesReasoning } from './types.ts';
 import { AiRequestError, aiHttpFailure, restoreAiFailure } from './failures.ts';
 import { AI_MAX_TOOL_CALLS } from './limits.ts';
+import type { SimulationQuery, SimulationSource } from './simulationAccess.ts';
 
 const base = '/api/mewiki/ai';
 const headers = { 'Content-Type': 'application/json', 'X-MeWiki-Request': 'ai' };
@@ -40,6 +41,19 @@ export function createAiClient(request: AiRequest = async (path, init, read) => 
   };
 }
 export const { getAiSettings, saveAiSettings, getAiModels, testAiProvider, completeAi } = createAiClient();
+export function localSimulationQuery(source: SimulationSource, enabled: () => boolean): SimulationQuery {
+  return async (name, args, signal) => {
+    const check = () => {
+      signal.throwIfAborted();
+      if (!enabled()) throw new Error('仿真插件已停用或发生变化，请重新发起查询。');
+    };
+    check();
+    const response = await checkedFetch('/simulation', { method: 'POST', body: JSON.stringify({ source, name, args }), signal });
+    const { result } = await response.json();
+    check();
+    return result;
+  };
+}
 function validCompletion(value: unknown): value is AiCompletion {
   if (!value || typeof value !== 'object') return false;
   const result = value as AiCompletion;

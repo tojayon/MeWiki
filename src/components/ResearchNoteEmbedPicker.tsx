@@ -1,3 +1,4 @@
+import { useNoteBody } from "../state/useIndexedNotes.ts";
 import { useLocale } from "../i18n/react.ts";
 import { t, localizeError } from "../i18n/locale.ts";
 import { useMemo, useState, type ReactNode } from 'react';
@@ -55,7 +56,9 @@ export function ResearchNoteContentPicker({ state, initial, title, actionLabel, 
   const [sourceId, setSourceId] = useState(initial?.sourceNoteId ?? '');
   const [selected, setSelected] = useState(initial?.blockIds ?? []);
   const [error, setError] = useState('');
-  const source = state.notes.find(note => note.id === sourceId);
+  const selectedSource = state.notes.find(note => note.id === sourceId);
+  const loading = useNoteBody(selectedSource);
+  const source = loading ? undefined : selectedSource;
   const choices = filterResearchChoices(state.notes.map(note => researchNoteChoice(note)), query);
   const rows = useMemo(() => source ? flattenResearchBlocks(source.blocks) : [], [source]);
   const numbers = useMemo(() => new Map(rows.map((block, index) => [block.id, index + 1])), [rows]);
@@ -103,7 +106,7 @@ export function ResearchNoteContentPicker({ state, initial, title, actionLabel, 
       <ResearchClassifiedList className="research-note-embed-notes" choices={choices} selectedId={sourceId} activeTags={source?.tags} query={query} label={t("来源笔记")} storageKey="mewiki:note-embed-source-folds"
         onSelect={note => { if (sourceId !== note.id) { setSourceId(note.id); setSelected([]); setError(''); } }} empty={t("没有匹配的笔记。")} />
       <div className="research-note-embed-choices is-readonly" role="group" aria-label={t("来源内容")} key={sourceId}>
-        {source ? <ResearchNoteLinkContext.Provider value={{ notes: state.notes, symbols: state.symbols, terms: state.terms ?? [], state, sourceNoteId: source.id, openNote: () => {} }}>
+        {loading ? <p role="status">{localizeError(loading)}</p> : source ? <ResearchNoteLinkContext.Provider value={{ notes: state.notes, symbols: state.symbols, terms: state.terms ?? [], state, sourceNoteId: source.id, openNote: () => {} }}>
           <h2 className="research-note-embed-selection-title">{source.title || t('未命名笔记')}</h2>
           {renderBlocks(source.blocks)}
           {selected.filter(id => !findResearchBlock(source.blocks, id)).map(id => <label key={id} className="research-note-embed-missing"><input type="checkbox" checked aria-label={t`移除失效内容 ${id}`} onChange={() => toggle(id)} /><span>{t("所选内容已删除，取消勾选后可保存新范围。")}</span></label>)}

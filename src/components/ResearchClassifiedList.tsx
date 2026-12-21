@@ -37,7 +37,7 @@ function ChoiceOption({ choice, selected, keyboardTarget, navigation, multiple, 
   return <button type="button" id={id} data-research-choice="" data-choice-id={choice.id} data-note-id={choice.note?.id} data-symbol-id={choice.symbol?.id}
     className={choice.symbol ? 'research-symbol-entry' : choice.term ? 'research-term-item' : 'research-note-item'}
     data-keyboard-target={keyboardTarget === id ? '' : undefined}
-    role={navigation ? undefined : 'option'} aria-label={choice.label} aria-describedby={choice.mentionAliases?.length ? `${id}-aliases` : undefined} title={[choice.label, choice.detail, choice.symbol?.meaning].filter(Boolean).join('\n')}
+    role={navigation ? undefined : 'option'} aria-label={choice.disabled && choice.detail ? `${choice.label}，${choice.detail}` : choice.label} aria-describedby={choice.mentionAliases?.length ? `${id}-aliases` : undefined} title={[choice.label, choice.detail, choice.symbol?.meaning].filter(Boolean).join('\n')}
     aria-current={selected ? navigation && choice.note ? 'page' : 'true' : undefined}
     aria-selected={navigation ? undefined : selected} disabled={disabled}
     onFocus={() => onActive(id)} onClick={event => {

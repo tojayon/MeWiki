@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Expand, RefreshCw, ScanSearch, Settings2 } from 'lucide-react';
 import DeviceInspectorModal from '../components/DeviceInspectorModal.tsx';
 import { t } from '../i18n/locale.ts';
@@ -7,6 +7,8 @@ import { loadHostSdk, type MessagePeer } from '../integrations/sdk.ts';
 import { compareLocalRows, localData, type ComparedRow, type LocalPreview } from './sdk/localReference.ts';
 import { validatePluginOrigin } from './sdk/manifest.ts';
 import { parsePluginContent } from './sdk/runtime.ts';
+import { inlineLocation, type InlineLocation } from './sdk/inlineLocation.ts';
+import { loadPluginState } from './registry.ts';
 import type { PluginContentType, PluginManifest } from './sdk/types.ts';
 import './LocalReference.css';
 
@@ -15,6 +17,12 @@ type Props = {
   type: PluginContentType;
   previous?: ExternalContent;
   onSelect?: (content: ExternalContent) => void;
+  inline?: {
+    display: string;
+    setDisplay: (value: string) => void;
+    onInsert: (value: InlineLocation) => void;
+    select: ReactNode;
+  };
   onClose: () => void;
 };
 
@@ -54,8 +62,9 @@ export function LocalReferenceCheck(props: Pick<Props, 'plugin' | 'type'> & { pr
 }
 
 export function LocalReferenceDialog(props: Props) {
-  const { plugin, type, previous, onSelect, onClose } = props;
-  const picking = !!onSelect;
+  const { plugin, type, previous, onSelect, onClose, inline } = props;
+  const locationOnly = !!inline;
+  const picking = !!onSelect || locationOnly;
   const [{ origin, attempt }, connect] = useState(() => ({ origin: firstOrigin(props), attempt: 0 }));
   const [input, setInput] = useState(origin);
   const [settings, showSettings] = useState(false);
@@ -68,7 +77,7 @@ export function LocalReferenceDialog(props: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const locator = previous ? localData(previous).locator : undefined;
   const priorTable = previous && localData(previous).preview.table;
-  const title = picking ? t(type.insertionLabel) : t('核对引用来源');
+  const title = locationOnly ? t('插入实验链接') : picking ? t(type.insertionLabel) : t('核对引用来源');
   useEffect(() => {
     const node = frame.current!;
     let closed = false;
@@ -89,7 +98,8 @@ export function LocalReferenceDialog(props: Props) {
       channel.handle('selection.ready', () => {
         window.clearTimeout(timer);
         if (!closed) { setReady(true); setError(''); showSettings(false); }
-        return { mode: picking ? 'pick' : 'read', provider: plugin.id, contentType: type.id, locator };
+        return { mode: picking ? 'pick' : 'read', provider: plugin.id, contentType: type.id, locator,
+          ...(locationOnly ? { inline: true } : {}) };
       });
       channel.handle('selection.available', value => {
         if (!closed && picking) enable(value === true);
@@ -113,7 +123,7 @@ export function LocalReferenceDialog(props: Props) {
       channel?.dispose();
       if (peer.current === channel) peer.current = null;
     };
-  }, [plugin.id, type.id, locator, picking, origin, attempt, priorTable]);
+  }, [plugin.id, type.id, locator, picking, locationOnly, origin, attempt, priorTable]);
   function reconnect() {
     try {
       const next = validatePluginOrigin(input.trim(), true);
@@ -124,20 +134,30 @@ export function LocalReferenceDialog(props: Props) {
   }
   async function accept() {
     const channel = peer.current;
-    if (!channel || busy || !enabled || !onSelect) return;
+    if (!channel || busy || !enabled || !ready || settings || !picking) return;
     setBusy(true); setError('');
     try {
       const selected = await channel.request('selection.capture');
       if (channel !== peer.current) return;
-      const content = parsePluginContent(plugin, selected);
-      if (content.contentType !== type.id || localData(content).origin !== origin) throw Error(t('选区与请求的来源或类型不一致。'));
+      if (inline) {
+        if (!type.localReference?.inline || loadPluginState(window.localStorage)[plugin.id] !== 'enabled')
+          throw Error(t('请先安装并启用此内容的插件。'));
+        const location = inlineLocation(origin, selected, inline.display);
+        if (!location) throw Error(t('未收到有效的实验位置，请更新本机程序后重新选取。'));
+        inline.onInsert(location);
+      } else {
+        const content = parsePluginContent(plugin, selected);
+        if (content.contentType !== type.id || localData(content).origin !== origin) throw Error(t('选区与请求的来源或类型不一致。'));
+        onSelect?.(content);
+      }
       try { localStorage.setItem(keyFor(plugin.id), origin); } catch { /* optional */ }
-      onSelect(content);
     } catch (e) {
       if (channel === peer.current) setError(e instanceof Error ? e.message : t('选取失败，请重试。'));
     } finally { if (channel === peer.current) setBusy(false); }
   }
-  return <DeviceInspectorModal open title={title} onClose={onClose} testId="local-reference" className="mw-local-modal">
+  return <DeviceInspectorModal open title={title} onClose={onClose} testId="local-reference"
+    className={inline ? 'mw-local-modal mw-local-inline' : 'mw-local-modal'}>
+    {inline?.select}
     {settings && <form className="mw-local-settings" onSubmit={event => { event.preventDefault(); reconnect(); }}>
       <label>{t('本机程序地址')}<input type="url" required value={input} onChange={e=>setInput(e.target.value)} /></label>
       <button type="submit" disabled={busy}><RefreshCw size={14}/>{t('连接并刷新')}</button>
@@ -148,6 +168,16 @@ export function LocalReferenceDialog(props: Props) {
         sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" />
       {!ready && !error && <p role="status">{t('正在连接本机程序…')}</p>}
     </div>
+    {inline && <label className="mw-local-display">{t('显示文字')}
+      <input type="text" aria-label={t('显示文字')} value={inline.display} disabled={busy}
+        placeholder={t('留空显示完整路径')} onChange={event => inline.setDisplay(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+            event.preventDefault();
+            void accept();
+          }
+        }} />
+    </label>}
     {error && <p role="alert">{error}</p>}
     <footer>
       <button type="button" aria-expanded={settings} onClick={()=> showSettings(!settings)} disabled={busy}>
@@ -155,7 +185,7 @@ export function LocalReferenceDialog(props: Props) {
       </button>
       <button type="button" onClick={onClose}>{picking ? t('取消') : t('关闭')}</button>
       {picking && <button type="button" className="mw-local-accept" disabled={!ready || !enabled || busy || settings} onClick={() => void accept()}>
-        <Check size={15}/>{busy ? t('正在核对…') : previous ? t('替换引用') : t('插入引用')}
+        <Check size={15}/>{busy ? t('正在核对…') : inline ? t('插入链接') : previous ? t('替换引用') : t('插入引用')}
       </button>}
     </footer>
   </DeviceInspectorModal>;

@@ -1,3 +1,4 @@
+import { useNoteBody, useNoteCollection } from "../state/useIndexedNotes.ts";
 import { useContext, useMemo, useRef, useState } from "react";
 import { BookOpen, Check, ExternalLink, Trash2, X } from "lucide-react";
 import { t, translate, localizeError } from "../i18n/locale.ts";
@@ -47,6 +48,9 @@ export default function ResearchReferencePopover({ reference, target, onApply, o
   const [page, setPage] = useState(originalPage);
   const [atomKey, setAtomKey] = useState(originalLink?.atom ? researchNoteAtomKey(originalLink.atom) : '');
   const term = context?.terms.find(item => item.id === selected), symbol = context?.symbols.find(item => item.id === selected), note = context?.notes.find(item => item.id === selected);
+  const readingNote = useNoteBody(kind === "note" ? note : undefined);
+  const readingFiles = useNoteCollection(kind === "file" ? context?.notes : undefined);
+  const loading = readingNote || readingFiles;
   const atoms = kind === 'note' && note ? listResearchNoteAtoms(note.blocks) : [];
   const atom = atoms.find(item => researchNoteAtomKey(item) === atomKey);
   const files = useMemo(() => {
@@ -78,7 +82,7 @@ export default function ResearchReferencePopover({ reference, target, onApply, o
   }
   const selectedHref = kind === "file" ? `webbench-asset:${selected}${page ? `#page=${page}` : ""}` : href;
   const validPage = !page || /^[1-9]\d*$/.test(page) && Number.isSafeInteger(Number(page));
-  const canApply = kind === "term" ? !!term : kind === "symbol" ? !!symbol && (!inline || inlineSource !== null) : kind === "note" ? !!note && (!atomKey || !!atom) : !!selected && validPage;
+  const canApply = !loading && (kind === "term" ? !!term : kind === "symbol" ? !!symbol && (!inline || inlineSource !== null) : kind === "note" ? !!note && (!atomKey || !!atom) : !!selected && validPage);
   const apply = () => {
     if (!canApply) return;
     if (kind === "term" && term) onApply(termReferenceMarkdown(term, { ...selectedForm, symbolId: termSymbolId }));
@@ -100,6 +104,7 @@ export default function ResearchReferencePopover({ reference, target, onApply, o
   } });
   return <div ref={ref} className="research-reference-popover" role="dialog" aria-label={t("编辑引用")} popover="manual"
     onPointerDown={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+    {loading && <p role="status">{t(loading)}</p>}
     <header><strong>{t("编辑引用")}</strong><button type="button" data-ui="icon-action" aria-label={t("关闭引用编辑")} onClick={() => onCancel(true)}><X size={15} /></button></header>
     <div className="research-reference-popover-body">
       <label className="research-reference-field"><span>{t("引用来源")}</span><ResearchSelectionField label={t("更换引用来源")} choices={choices} value={selected} storageKey={`mewiki:reference-${kind}-folds`} onChange={id => { if (id !== selected) { setBindings({}); setAtomKey(''); setTermSymbolId(undefined); } setSelected(id); }} /></label>
@@ -122,7 +127,7 @@ export default function ResearchReferencePopover({ reference, target, onApply, o
       {kind === 'note' && note && (atoms.length > 0 || atomKey) && <label className="research-reference-field"><span>{t('引用内容')}</span>
         <select value={atomKey} onChange={event => setAtomKey(event.target.value)}>
           <option value="">{t('引用整篇笔记')}</option>
-          {atomKey && !atom && <option value={atomKey} disabled>{t('引用内容已移除')}</option>}
+          {!loading && atomKey && !atom && <option value={atomKey} disabled>{t('引用内容已移除')}</option>}
           {atoms.map(item => <option key={researchNoteAtomKey(item)} value={researchNoteAtomKey(item)}>{[...item.parentTitles, item.title, t(researchNoteAtomLabels[item.kind])].join(' · ')}</option>)}
         </select>
       </label>}

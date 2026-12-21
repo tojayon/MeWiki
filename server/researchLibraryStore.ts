@@ -9,7 +9,7 @@ import {
   stat,
 } from "node:fs/promises";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { diskAiConversations } from "./aiConversationDisk.ts";
 import { S3ObjectStorage } from "./researchObjectStorage.ts";
 import type { AiSession } from "../src/ai/session.ts";
@@ -36,16 +36,16 @@ import {
   type ResearchLibrarySummary,
 } from "../src/state/researchLibraryFile.ts";
 
-export class ResearchLibraryError extends Error {
-  readonly status: number;
-  constructor(message: string, status = 400) {
-    super(message);
-    this.status = status;
-  }
-}
+import { ResearchLibraryError, staleRevision } from "./researchLibraryError.ts";
+import { createSqliteLibrary, sqliteExists, sqliteLibrary, type SqliteLibrary } from "./sqliteLibrary.ts";
+import { SQLITE_LIBRARY_FILENAME } from "../src/state/researchLibraryFile.ts";
+import type { LibraryFormat, LibraryQuery, LibraryDeltaWrite } from "../src/state/researchLibraryDelta.ts";
+export { ResearchLibraryError };
 export interface LibraryLocation {
   directory: string | null;
   file: ResearchLibraryFile | null;
+  storage?: LibraryFormat;
+  bytes?: number;
   error?: string;
 }
 export interface LibraryHistoryEntry extends ResearchLibrarySummary {
@@ -133,7 +133,7 @@ export class ResearchLibraryStore {
   private readonly objectStorageClient?: import("./researchObjectStorage.ts").ObjectStorageClient;
   constructor(options: { settingsFile: string; historyLimit?: number; objectStorageClient?: import("./researchObjectStorage.ts").ObjectStorageClient }) {
     this.settingsFile = path.resolve(options.settingsFile);
-    this.historyLimit = options.historyLimit ?? 30;
+    this.historyLimit = Math.max(0, Math.floor(options.historyLimit ?? 30));
     this.objectStorageClient = options.objectStorageClient;
   }
   private serial<T>(operation: () => Promise<T>): Promise<T> {
@@ -339,7 +339,10 @@ export class ResearchLibraryStore {
   archiveExternalAiReview(libraryId: string, directory: string, revision: string, session: AiSession) {
     return this.mutate(async () => {
       const bound = await this.binding(directory, libraryId);
-      if ((await this.file(bound)).revision !== revision)
+      const latest = await sqliteExists(bound)
+        ? sqliteLibrary(bound,false,db => db.head().revision)
+        : (await this.jsonFile(bound)).revision;
+      if (latest !== revision)
         throw new ResearchLibraryError("资料库已更新，请重新读取目标并提交建议。", 409);
       await diskAiConversations(this.aiConversationDirectory(libraryId, bound), libraryId, "archive", { session }, atomicWrite);
     });
@@ -384,6 +387,7 @@ export class ResearchLibraryStore {
     name: string;
     directory: string;
     mode: "create" | "open";
+    storage?: LibraryFormat;
     notebook: ResearchNotebookState;
   }): Promise<LibraryProfile> {
     return this.mutate(async () => {
@@ -402,10 +406,7 @@ export class ResearchLibraryStore {
       if (request.mode === "open" && !target.exists)
         throw new ResearchLibraryError("此目录没有资料库。", 409);
       if (request.mode === "create")
-        await atomicWrite(
-          path.join(directory, RESEARCH_LIBRARY_FILENAME),
-          serialize(await createResearchLibraryFile(request.notebook)),
-        );
+        await this.create(directory,request.notebook,request.storage);
       await this.file(directory);
       const profile = { id: crypto.randomUUID(), name, directory };
       settings.libraries.push(profile);
@@ -495,7 +496,20 @@ export class ResearchLibraryStore {
       );
     return profile.directory;
   }
+  private async create(directory: string, notebook: ResearchNotebookState, storage: LibraryFormat = "sqlite") {
+    const file = await createResearchLibraryFile(notebook);
+    if (storage === "sqlite") await createSqliteLibrary(directory, file);
+    else if (storage === "json") await atomicWrite(path.join(directory, RESEARCH_LIBRARY_FILENAME),serialize(file));
+    else throw new ResearchLibraryError("资料库存储格式无效。");
+  }
   private async file(directory: string) {
+    if (await sqliteExists(directory)) {
+      const snapshot = sqliteLibrary(directory,false,db => db.read());
+      return createResearchLibraryFile(snapshot.notebook,snapshot);
+    }
+    return this.jsonFile(directory);
+  }
+  private async jsonFile(directory: string) {
     try {
       return await parseResearchLibraryFile(
         await readFile(path.join(directory, RESEARCH_LIBRARY_FILENAME), "utf8"),
@@ -508,23 +522,107 @@ export class ResearchLibraryStore {
       throw error;
     }
   }
+  private async location(directory: string): Promise<LibraryLocation> {
+    const file = await this.file(directory);
+    const storage = await sqliteExists(directory) ? "sqlite" : "json";
+    const bytes = (await stat(path.join(directory, storage === "sqlite" ? SQLITE_LIBRARY_FILENAME : RESEARCH_LIBRARY_FILENAME))).size;
+    return { directory, file, storage, bytes };
+  }
   read(libraryId = "default"): Promise<LibraryLocation> {
     return this.serial(async () => {
       const directory = await this.configured(libraryId);
       if (!directory) return { directory: null, file: null };
       try {
-        return { directory, file: await this.file(directory) };
+        return await this.location(directory);
       } catch (error) {
         return { directory, file: null, error: message(error) };
       }
     });
   }
+  // An already open window can still finish an export if another window unregisters
+  // the library. A grant only covers this exact revision, for this service lifetime.
+  private readonly exportKey = randomBytes(32);
+  private exportGrant(id: string, directory: string, revision: string) {
+    return createHmac("sha256", this.exportKey)
+      .update(JSON.stringify([id, directory, revision])).digest("hex");
+  }
+  readRevision(request: LibraryQuery & { exportGrant?: string }, libraryId = "default") {
+    return this.serial(async () => {
+      const {directory,baseRevision,exportGrant} = request;
+      const granted = typeof exportGrant === "string" && /^[0-9a-f]{64}$/.test(exportGrant) &&
+        typeof directory === "string" && typeof baseRevision === "string" &&
+        timingSafeEqual(Buffer.from(exportGrant),Buffer.from(this.exportGrant(libraryId,directory,baseRevision)));
+      const snapshot = granted && await sqliteExists(directory)
+        ? sqliteLibrary(directory,false,db => db.read(baseRevision))
+        : await this.database(request,libraryId,false,db => db.read(baseRevision));
+      return { directory:request.directory,storage:"sqlite",file:await createResearchLibraryFile(snapshot.notebook,snapshot) };
+    });
+  }
+  workspace(libraryId: string, revision?: string) {
+    return this.serial(async () => {
+      const directory = await this.configured(libraryId);
+      if (!directory) return { directory: null, file: null };
+      try {
+        if (!await sqliteExists(directory)) return await this.location(directory);
+        const bytes = (await stat(path.join(directory, SQLITE_LIBRARY_FILENAME))).size;
+        return sqliteLibrary(directory,false,db => {
+          const head = db.head();
+          const exportGrant = this.exportGrant(libraryId, directory, head.revision);
+          if (revision && head.revision === revision)
+            return { directory, storage: "sqlite", unchanged: true, exportGrant, ...head };
+          return { directory, storage: "sqlite", bytes, exportGrant, outline: db.outline() };
+        });
+      } catch (error) {
+        return { directory, file: null, error: message(error) };
+      }
+    });
+  }
+  private async database<T>(request: LibraryQuery, libraryId: string, write: boolean, use: (db: SqliteLibrary) => T) {
+    const directory = await this.binding(request.directory, libraryId);
+    if (!request.baseRevision || typeof request.baseRevision !== "string" || !await sqliteExists(directory)) throw staleRevision();
+    return sqliteLibrary(directory, write, use);
+  }
+  notes(request: LibraryQuery & { ids: string[] }, libraryId = "default") {
+    return this.serial(() => this.database(request, libraryId, false, db => db.notes(request.baseRevision, request.ids)));
+  }
+  search(request: LibraryQuery & { text: string }, libraryId = "default") {
+    return this.serial(() => this.database(request, libraryId, false, db => db.search(request.baseRevision, request.text)));
+  }
+  backlinks(request: LibraryQuery & { target: string }, libraryId = "default") {
+    return this.serial(() => this.database(request, libraryId, false, db => db.backlinks(request.baseRevision, request.target)));
+  }
+  saveDelta(request: LibraryDeltaWrite, libraryId = "default") {
+    return this.mutate(async () => {
+      const start = performance.now();
+      const head = await this.database(request, libraryId, true, db => db.save(request.baseRevision,request.delta,this.historyLimit));
+      const bytes = (await stat(path.join(request.directory, SQLITE_LIBRARY_FILENAME))).size;
+      return { ...head, exportGrant: this.exportGrant(libraryId,request.directory,head.revision), directory: request.directory, bytes, elapsedMs: Math.round(performance.now()-start) };
+    });
+  }
+  upgrade(request: LibraryQuery, libraryId = "default", verifyAssets?: (directory: string, state: ResearchNotebookState) => Promise<void>) {
+    return this.mutate(async () => {
+      const directory = await this.binding(request.directory,libraryId);
+      if (await sqliteExists(directory)) throw new ResearchLibraryError("此目录已有 SQLite 资料库，请重新读取。",409);
+      const file = await this.jsonFile(directory);
+      if (!request.baseRevision || request.baseRevision !== file.revision) throw staleRevision();
+      await verifyAssets?.(directory,file.notebook);
+      // A JSON window opened before the upgrade must not be able to save
+      // a full payload using its former revision, even before the first edit.
+      const upgraded = await createResearchLibraryFile(file.notebook,{revision:crypto.randomUUID(),savedAt:file.savedAt});
+      await createSqliteLibrary(directory, upgraded, async () => {
+        if ((await this.jsonFile(directory)).checksum !== file.checksum) throw staleRevision();
+      });
+      return this.location(directory);
+    });
+  }
   async inspect(input: string) {
     const directory = this.directory(input);
+    if (await sqliteExists(directory)) return { directory, exists:true, storage:"sqlite",
+      summary: sqliteLibrary(directory,false,db => db.summary()) };
     try {
       await stat(path.join(directory, RESEARCH_LIBRARY_FILENAME));
       const file = await this.file(directory);
-      return { directory, exists: true, summary: researchLibrarySummary(file) };
+      return { directory, exists: true, storage:"json", summary: researchLibrarySummary(file) };
     } catch (error) {
       if (isMissing(error)) return { directory, exists: false, summary: null };
       throw error;
@@ -559,6 +657,7 @@ export class ResearchLibraryStore {
     request: {
       directory: string;
       mode: "create" | "open";
+      storage?: LibraryFormat;
       notebook: ResearchNotebookState;
       browserBackup?: unknown;
     },
@@ -588,19 +687,13 @@ export class ResearchLibraryStore {
         request.notebook,
         request.browserBackup,
       );
-      if (!target.exists) {
-        const file = await createResearchLibraryFile(request.notebook);
-        await atomicWrite(
-          path.join(directory, RESEARCH_LIBRARY_FILENAME),
-          serialize(file),
-        );
-      }
-      const file = await this.file(directory);
+      if (!target.exists) await this.create(directory,request.notebook,request.storage);
+      const location = await this.location(directory);
       // The binding changes only after both the browser backup and the main file can be read back.
       if (libraryId === "default") settings.directory = directory;
       else profile.directory = directory;
       await atomicWrite(this.settingsFile, serialize(settings));
-      return { directory, file };
+      return location;
     });
   }
   private async archive(directory: string, file: ResearchLibraryFile) {
@@ -611,13 +704,14 @@ export class ResearchLibraryStore {
     );
   }
   private async prune(directory: string) {
-    const history = (await this.listHistory(directory)).sort(
-      (a, b) =>
-        b.savedAt.localeCompare(a.savedAt) ||
-        b.filename.localeCompare(a.filename),
-    );
+    // Most saves do not need to read any historical body. Only delete a verified
+    // file after proving that enough valid newer snapshots are still available.
+    const folder = path.join(directory,"history");
+    const names = (await readdir(folder)).filter(name => name.endsWith(".webbench.json"));
+    if (names.length <= this.historyLimit) return;
+    const history = await this.listHistory(directory);
     for (const entry of history.slice(this.historyLimit))
-      await rm(path.join(directory, "history", entry.filename));
+      await rm(path.join(folder, entry.filename));
   }
   private async replace(
     request: SaveRequest,
@@ -625,6 +719,11 @@ export class ResearchLibraryStore {
     libraryId = "default",
   ): Promise<LibraryLocation> {
     const directory = await this.binding(request.directory, libraryId);
+    if (await sqliteExists(directory)) {
+      if (!request.baseRevision) throw new ResearchLibraryError("无法确认 SQLite 当前版本，请保留原目录，在新库中恢复备份。",409);
+      sqliteLibrary(directory,true,db => db.replace(request.baseRevision!,request.notebook,this.historyLimit));
+      return this.location(directory);
+    }
     let current: ResearchLibraryFile | null = null;
     try {
       current = await this.file(directory);
@@ -662,7 +761,7 @@ export class ResearchLibraryStore {
     if (verified.revision !== next.revision)
       throw new ResearchLibraryError("保存后回读校验失败，请检查目录。", 500);
     await this.prune(directory);
-    return { directory, file: verified };
+    return { directory, file: verified, storage:"json", bytes: (await stat(path.join(directory,RESEARCH_LIBRARY_FILENAME))).size };
   }
   save(request: SaveRequest, libraryId = "default"): Promise<LibraryLocation> {
     if (!request.baseRevision)
@@ -711,7 +810,10 @@ export class ResearchLibraryStore {
   history(libraryId = "default"): Promise<LibraryHistoryEntry[]> {
     return this.serial(async () => {
       const directory = await this.configured(libraryId);
-      return directory ? await this.listHistory(directory) : [];
+      if (!directory) return [];
+      const legacy = await this.listHistory(directory);
+      if (!await sqliteExists(directory)) return legacy;
+      return [...sqliteLibrary(directory,false,db => db.history()),...legacy];
     });
   }
   restore(
@@ -725,12 +827,11 @@ export class ResearchLibraryStore {
   ): Promise<LibraryLocation> {
     return this.mutate(async () => {
       const directory = await this.binding(request.directory, libraryId);
-      const file = await parseResearchLibraryFile(
-        await readFile(
-          path.join(directory, "history", this.historyName(request.filename)),
-          "utf8",
-        ),
-      );
+      const name = this.historyName(request.filename);
+      const revision = /^sqlite-([a-f0-9-]{36})\.webbench\.json$/.exec(name)?.[1];
+      const file = revision && await sqliteExists(directory)
+        ? sqliteLibrary(directory,false,db => db.read(revision))
+        : await parseResearchLibraryFile(await readFile(path.join(directory,"history",name),"utf8"));
       if (request.draft)
         await this.migrationBackup(
           directory,

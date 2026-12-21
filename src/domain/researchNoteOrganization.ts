@@ -1,3 +1,4 @@
+import { deferredDependencies } from "./researchNoteCatalog.ts";
 import type { ResearchNote, ResearchNotebookState } from "./researchNotebook.ts";
 import { isResearchRichBlock, researchRichText } from "./researchRichContent.ts";
 import { flattenResearchBlocks } from "./researchBlockTree.ts";
@@ -107,33 +108,36 @@ export function filterResearchNotes(
     )
       return false;
     if (!query) return true;
-    const text = [
-      note.title,
-      ...(note.tags ?? []),
-      note.frontmatter ? JSON.stringify(note.frontmatter) : "",
-      ...flattenResearchBlocks(note.blocks).map((block) =>
-        block.type === "paragraph" ||
-        block.type === "heading" ||
-        block.type === "markdown"
-          ? block.text
-          : block.type === "examples"
-            ? [block.title, ...block.tabs.map(tab => tab.title)].join(" ")
-          : block.type === "callout"
-            ? [block.title, block.subtitle?.text, block.text].join(" ")
-            : block.type === "list"
-              ? block.items.join(" ")
-              : block.type === "formula"
-                ? [block.caption, block.tex, ...(block.derivationReferences ?? []).map(reference => reference.title)].join(" ")
-                : block.type === "media" ? [block.alt, block.caption, block.legacySource, block.source?.type === "url" ? block.source.url : ""].filter(Boolean).join(" ")
-                : block.type === "bookmark" ? [block.title, block.description, block.siteName, block.url].filter(Boolean).join(" ")
-                : isResearchRichBlock(block) ? researchRichText(block)
-                : block.type === 'external' ? [block.title, block.summary, block.note].join(' ')
-                : block.type === 'noteEmbed' ? ['引用笔记内容', block.sourceTitle].join(' ')
-                : [block.runTitle, block.note].join(" "),
-      ),
-    ].join(" ");
-    return text.toLocaleLowerCase().includes(query);
+    return researchNoteSearchText(note).toLocaleLowerCase().includes(query);
   });
+}
+
+export function researchNoteSearchText(note: ResearchNote) {
+  return [
+    note.title,
+    ...(note.tags ?? []),
+    note.frontmatter ? JSON.stringify(note.frontmatter) : "",
+    ...flattenResearchBlocks(note.blocks).map((block) =>
+      block.type === "paragraph" ||
+      block.type === "heading" ||
+      block.type === "markdown"
+        ? block.text
+        : block.type === "examples"
+          ? [block.title, ...block.tabs.map(tab => tab.title)].join(" ")
+        : block.type === "callout"
+          ? [block.title, block.subtitle?.text, block.text].join(" ")
+          : block.type === "list"
+            ? block.items.join(" ")
+            : block.type === "formula"
+              ? [block.caption, block.tex, ...(block.derivationReferences ?? []).map(reference => reference.title)].join(" ")
+              : block.type === "media" ? [block.alt, block.caption, block.legacySource, block.source?.type === "url" ? block.source.url : ""].filter(Boolean).join(" ")
+              : block.type === "bookmark" ? [block.title, block.description, block.siteName, block.url].filter(Boolean).join(" ")
+              : isResearchRichBlock(block) ? researchRichText(block)
+              : block.type === 'external' ? [block.title, block.summary, block.note].join(' ')
+              : block.type === 'noteEmbed' ? ['引用笔记内容', block.sourceTitle].join(' ')
+              : [block.runTitle, block.note].join(" "),
+    ),
+  ].join(" ");
 }
 
 export function setNoteReviewStatus(
@@ -187,6 +191,8 @@ export function invalidateResearchReviews(
     for (const note of notes)
       if (
         note.basisNoteIds?.some((id) => affected.has(id)) ||
+        deferredDependencies(note)?.formulas.some(id => affected.has(id)) ||
+        deferredDependencies(note)?.embeds.some(id => affected.has(id)) ||
         flattenResearchBlocks(note.blocks).some(
           (block) =>
             blockContentReferences(block).some(reference => affected.has(reference.sourceNoteId)) ||

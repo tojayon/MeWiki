@@ -260,7 +260,7 @@ interface ExportPlan {
   files: { name: string; filename: string; size: number }[];
 }
 const MAX_ARCHIVE_BYTES = 100_000_000_000;
-const JSON_BYTES = 64 * 1024 * 1024;
+const JSON_BYTES = 256 * 1024 * 1024;
 const archivedHistoryName = (name: string) =>
   /^[\w.-]+\.webbench\.json$/.test(name) && !name.includes("..");
 function archiveEntryLimit(name: string) {
@@ -1103,6 +1103,13 @@ export class ResearchMediaStore {
       await atomicJson(path.join(targetBase, `${id}.json`), asset);
     }
   }
+  async verifyLibraryAssets(directory: string, notebook: ResearchNotebookState) {
+    for (const id of researchLibraryMediaAssetIds(notebook)) {
+      const original = await this.contentAt(directory, id, false);
+      if ((await fileHash(original.filename)) !== id)
+        fail("附件迁移校验失败，笔记保存位置尚未更改。", 409);
+    }
+  }
   async prepareConnect(
     request: {
       directory: string;
@@ -1131,11 +1138,7 @@ export class ResearchMediaStore {
     if (source) await this.copyAssets(source, target.directory);
     const storage = await this.objectStorage();
     if (storage) await this.syncObjectStorageAt(target.directory, storage);
-    for (const id of researchLibraryMediaAssetIds(request.notebook)) {
-      const original = await this.contentAt(target.directory, id, false);
-      if ((await fileHash(original.filename)) !== id)
-        fail("附件迁移校验失败，笔记保存位置尚未更改。", 409);
-    }
+    await this.verifyLibraryAssets(target.directory,request.notebook);
   }
   async finishConnect(request: { directory: string; mediaStagingId?: string }) {
     if (!request.mediaStagingId) return;
@@ -1178,7 +1181,7 @@ export class ResearchMediaStore {
     if (request.format === "library") {
       plan.buffers.push({
         name: RESEARCH_LIBRARY_FILENAME,
-        bytes: Buffer.from(json(file)),
+        bytes: Buffer.from(JSON.stringify(file)),
       });
       for (const id of researchLibraryMediaAssetIds(file.notebook)) ids.add(id);
       const assetBase = await safeDirectory(directory, "assets");
@@ -1384,7 +1387,7 @@ export class ResearchMediaStore {
           string,
           { asset: ResearchMediaAsset; filename: string }
         >();
-        const snapshots = [file];
+        const requiredAssets = new Set(researchLibraryMediaAssetIds(file.notebook));
         for (const [name, filename] of entries) {
           if (/^assets\/[a-f0-9]{64}\.json$/.test(name)) {
             const asset: unknown = JSON.parse(await readFile(filename, "utf8"));
@@ -1407,12 +1410,12 @@ export class ResearchMediaStore {
             name.startsWith("history/") ||
             name.startsWith("migration-backups/")
           )
-            snapshots.push(
-              await parseResearchLibraryFile(await readFile(filename, "utf8")),
-            );
+            {
+              const snapshot = await parseResearchLibraryFile(await readFile(filename, "utf8"));
+              for (const id of researchLibraryMediaAssetIds(snapshot.notebook)) requiredAssets.add(id);
+            }
         }
-        for (const snapshot of snapshots)
-          for (const id of researchLibraryMediaAssetIds(snapshot.notebook))
+        for (const id of requiredAssets)
             if (!assets.has(id)) fail("备份缺少笔记或图片库引用的附件，已停止导入。");
         await this.directory(expected);
         // Only validated originals are published. Failure before this point cannot alter visible notes or resources.
@@ -1449,7 +1452,7 @@ export class ResearchMediaStore {
               else throw error;
             }
           }
-        return { content: json(file) };
+        return { content: JSON.stringify(file) };
       } finally {
         if (
           path.dirname(temporary) === base &&

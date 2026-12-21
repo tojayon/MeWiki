@@ -69,6 +69,45 @@ test("creates the first term from the browsed sidebar while a note remains open"
   await expect(page.getByRole("region", { name: "术语词条详情", exact: true })).toContainText("原子概念");
 });
 
+test("shows symbols already linked to another term as unavailable in the association picker", async ({ page }) => {
+  const state = createResearchNotebook();
+  const occupied = createSymbolEntry({ name: "受控对象状态向量", notation: "\\boldsymbol{x}(t)", meaning: "受控对象在物理时刻的状态向量", slots: [] }, "term-symbol-occupied");
+  const available = createSymbolEntry({ name: "自由控制量", notation: "\\boldsymbol{u}(t)", meaning: "可关联到当前术语的符号", slots: [] }, "term-symbol-available");
+  state.symbols = [occupied, available];
+  state.terms = [
+    { id: "term-existing-owner", name: "状态变量", aliases: [], meaning: "表示系统状态的术语。", symbolId: occupied.id },
+    { id: "term-current-target", name: "状态描述", aliases: [], meaning: "描述系统状态的术语。" },
+  ];
+  state.activeTermId = "term-current-target";
+  state.activeSymbolId = "";
+  state.view = "dictionary";
+  await page.addInitScript(value => {
+    localStorage.setItem("mewiki:research-notebook", JSON.stringify(value));
+    localStorage.setItem("mewiki:research-notebook-mode", "read");
+    localStorage.setItem("mewiki:research-notebook-outline-collapsed", "true");
+  }, state);
+  await page.route(/\/api\/research-library\/catalog(?:\?|$)/, route => route.fulfill({ json: { libraries: [{ id: "default", name: "默认资料库", directory: null }], contextDefaults: {} } }));
+  await page.route(/\/api\/research-library(?:\?|$)/, route => route.fulfill({ json: { directory: null, file: null } }));
+  await page.goto("/");
+
+  const panel = page.getByTestId("research-notebook");
+  await panel.getByRole("button", { name: "编辑术语", exact: true }).click();
+  await panel.getByRole("button", { name: "关联符号", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "关联符号", exact: true });
+  await picker.getByRole("searchbox", { name: "搜索关联符号", exact: true }).fill("受控对象状态向量");
+  const occupiedOption = picker.getByRole("option", { name: /受控对象状态向量/ });
+  await expect(occupiedOption).toBeVisible();
+  await expect(occupiedOption).toBeDisabled();
+  await expect(occupiedOption).toContainText("已关联术语：状态变量");
+
+  await picker.getByRole("searchbox", { name: "搜索关联符号", exact: true }).fill("自由控制量");
+  const availableOption = picker.getByRole("option", { name: "自由控制量", exact: true });
+  await expect(availableOption).toBeEnabled();
+  await availableOption.click();
+  await expect(picker).toBeHidden();
+  await expect(panel.getByRole("button", { name: "关联符号", exact: true })).toHaveAttribute("title", /自由控制量/);
+});
+
 for (const kind of ["term", "symbol"] as const) test(`opens the referenced ${kind} after leaving an earlier dictionary draft`, async ({ page }) => {
   const state = createResearchNotebook();
   state.symbols = ["甲", "乙"].map((name, index) => createSymbolEntry({ name: `符号${name}`, notation: index ? "r" : "q", meaning: `符号${name}的说明`, slots: [] }, `navigate-symbol-${index}`));

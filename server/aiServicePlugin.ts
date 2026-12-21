@@ -6,6 +6,8 @@ import { AiProviderStore, AiServiceError } from './aiProviderStore.ts';
 import { checkedAiChatInput, completeAi, listAiModels, testAiConnection } from './aiTransport.ts';
 import { aiHttpFailure, type AiFailure } from '../src/ai/failures.ts';
 import { aiImageSize, AI_IMAGE_TOTAL_LIMIT } from '../src/ai/images.ts';
+import { isSimulationTool, requestSimulation } from '../src/ai/simulationTools.ts';
+import { localPluginManifest } from './pluginPackagePlugin.ts';
 
 const prefix = '/api/mewiki/ai';
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -44,7 +46,26 @@ function safeError(cause: unknown): { status: number; error: string; failure: Ai
   return cause instanceof AiServiceError ? { status: cause.status, error: cause.message, failure: cause.failure ?? (cause.status === 400 ? { kind: 'request', recovery: 'revise', status: 400 } : aiHttpFailure(cause.status)) } : { status: 500, error: 'AI 服务操作失败，请稍后重试。', failure: aiHttpFailure(500) };
 }
 
-export function createAiServiceMiddleware(store: AiProviderStore) {
+async function readSimulation(root: string, value: Record<string, unknown>, signal: AbortSignal) {
+  const { source, name, args } = value;
+  if (Object.keys(value).length !== 3 || typeof name !== 'string' || !isSimulationTool(name) ||
+    !args || typeof args !== 'object' || Array.isArray(args) || !source || typeof source !== 'object' || Array.isArray(source) ||
+    Object.keys(source).length !== 3 || !('pluginId' in source) || typeof source.pluginId !== 'string' ||
+    !('typeId' in source) || typeof source.typeId !== 'string' || !('version' in source) || typeof source.version !== 'string') {
+    throw new AiServiceError('仿真查询参数无效。');
+  }
+  const manifest = await localPluginManifest(root, source.pluginId);
+  const reference = manifest?.contentTypes.find(type => type.id === source.typeId)?.localReference;
+  if (!reference?.inline || manifest?.version !== source.version) throw new AiServiceError('仿真插件未安装、版本变化或未提供行内链接。', 403);
+  signal.throwIfAborted();
+  try {
+    return await requestSimulation(reference.origin, name, args as Record<string, unknown>, signal);
+  } catch (error) {
+    throw new AiServiceError(error instanceof Error && !(error instanceof SyntaxError) ? error.message.slice(0, 500) : '仿真查询响应无效。');
+  }
+}
+
+export function createAiServiceMiddleware(store: AiProviderStore, root = process.cwd()) {
   let active = 0;
   return async (request: IncomingMessage, response: ServerResponse, next: () => void) => {
     const route = request.url?.split('?')[0] ?? '';
@@ -61,16 +82,21 @@ export function createAiServiceMiddleware(store: AiProviderStore) {
         else throw new AiServiceError('AI 服务接口不支持此操作。', 405);
         return;
       }
-      if (![prefix + '/models', prefix + '/test', prefix + '/chat'].includes(route)) throw new AiServiceError('AI 服务接口不存在。', 404);
+      if (![prefix + '/models', prefix + '/test', prefix + '/chat', prefix + '/simulation'].includes(route)) throw new AiServiceError('AI 服务接口不存在。', 404);
       if (request.method !== 'POST') throw new AiServiceError('AI 服务接口不支持此操作。', 405);
       const { value, bytes } = await body(request, route.endsWith('/chat') ? MAX_BODY_BYTES + AI_IMAGE_TOTAL_LIMIT : MAX_BODY_BYTES);
-      if (typeof value.providerId !== 'string' || value.providerId.length > 128) throw new AiServiceError('请选择已保存的 AI 服务。');
       const chat = route.endsWith('/chat') ? checkedAiChatInput(value) : null;
       if (bytes > MAX_BODY_BYTES + (chat?.messages.reduce((sum, message) => sum + aiImageSize(message.images), 0) ?? 0)) throw tooLarge();
       if (active >= 4) throw new AiServiceError('AI 请求过多，请等待现有任务完成。', 429, { kind: 'rate-limit', recovery: 'retry', status: 429, retryAt: Date.now() + 1000 });
       allocated = true; active++;
       controller = new AbortController();
       request.on('aborted', abort); response.on('close', abort);
+      if (route.endsWith('/simulation')) {
+        const result = await readSimulation(root, value, controller.signal);
+        if (!controller.signal.aborted && !response.destroyed) response.end(JSON.stringify({ result }));
+        return;
+      }
+      if (typeof value.providerId !== 'string' || value.providerId.length > 128) throw new AiServiceError('请选择已保存的 AI 服务。');
       const provider = await store.resolve(value.providerId).catch(cause => {
         if (cause instanceof AiServiceError) throw new AiServiceError(cause.message, cause.status, { kind: 'configuration', recovery: 'settings', status: cause.status });
         throw cause;
@@ -111,7 +137,7 @@ export function aiServicePlugin(): Plugin {
   const attach = (server: { middlewares: { use: (handler: ReturnType<typeof createAiServiceMiddleware>) => unknown } }) => {
     const settings = process.env.MEWIKI_RESEARCH_SETTINGS;
     const filename = settings ? path.resolve(settings) + '.ai-services.json' : path.join(root, '.mewiki', 'ai-services.json');
-    server.middlewares.use(createAiServiceMiddleware(new AiProviderStore(filename)));
+    server.middlewares.use(createAiServiceMiddleware(new AiProviderStore(filename), root));
   };
   return { name: 'mewiki-ai-service', configResolved(config) { root = config.root; }, configureServer: attach, configurePreviewServer: attach };
 }

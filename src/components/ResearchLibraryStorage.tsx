@@ -13,6 +13,7 @@ import type { SettingsSection } from "../state/settingsNavigation.ts";
 import {
   parseResearchLibraryFile,
   RESEARCH_LIBRARY_FILENAME,
+  SQLITE_LIBRARY_FILENAME,
   researchLibrarySummary,
   type ResearchLibrarySummary,
 } from "../state/researchLibraryFile.ts";
@@ -72,6 +73,8 @@ export default function ResearchLibraryStorage({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [working, setWorking] = useState(false);
+  const [confirmUpgrade, setConfirmUpgrade] = useState(false);
+  const [upgrading, setUpgrading] = useState(false);
   const [backupProgress, setBackupProgress] = useState<{ loaded: number; total: number }>();
   const [objectStorage, setObjectStorage] = useState<ObjectStorageStatus>();
   const [objectStorageForm, setObjectStorageForm] = useState<ObjectStorageInput>({ endpoint: "", region: "us-east-1", bucket: "", prefix: "mewiki/attachments", forcePathStyle: false });
@@ -93,7 +96,7 @@ export default function ResearchLibraryStorage({
   }, []);
   useEffect(() => {
     let current = true;
-    if (library.directory)
+    if (library.directory && section === "history")
       void controller.client
         .history()
         .then((items) => {
@@ -108,7 +111,7 @@ export default function ResearchLibraryStorage({
     return () => {
       current = false;
     };
-  }, [controller, library.directory]);
+  }, [controller, library.directory, section, library.storage]);
   const run = async (operation: () => Promise<void>) => {
     setWorking(true);
     setError("");
@@ -175,12 +178,14 @@ export default function ResearchLibraryStorage({
   };
   const downloadWithMedia = async () => {
     setBackupProgress({ loaded: 0, total: 0 });
+    controller.commitSettingsDrafts();
     const current = controller.getSnapshot();
+    const notebook = await controller.completeNotebook();
     let archive: Blob | undefined;
     const url = current.directory
       ? await researchMediaClient.export(
           current.directory,
-          current.notebook,
+          notebook,
           "library",
         )
       : ((archive = await createBrowserMediaArchive(
@@ -248,7 +253,29 @@ export default function ResearchLibraryStorage({
           <div className="research-storage-location">
             <strong>{t("当前保存目录")}</strong>
             <code>{library.directory}</code>
-            <small>{RESEARCH_LIBRARY_FILENAME}</small>
+            <small>{library.storage === "sqlite" ? "SQLite · " + SQLITE_LIBRARY_FILENAME : library.storage === "json" ? "JSON · " + RESEARCH_LIBRARY_FILENAME : ""}
+              {library.bytes !== undefined && ` · ${(library.bytes / 1048576).toFixed(2)} MiB`}
+              {library.elapsedMs !== undefined && <> · {t("上次写入")} {library.elapsedMs} ms</>}
+            </small>
+            {library.storage === "json" && <div className="research-storage-upgrade">
+              {confirmUpgrade ? <>
+                <p>{t("请先关闭此库的其他窗口。校验笔记和附件后切换到 SQLite，原 JSON 文件保留为升级前的副本。")}</p>
+                <div className="research-storage-action-row">
+                  <button type="button" disabled={busy} onClick={() => setConfirmUpgrade(false)}>{t("取消")}</button>
+                  <button type="button" className="research-storage-primary" disabled={busy || library.status !== "saved" && library.status !== "pending"}
+                    onClick={() => void run(async () => {
+                      setUpgrading(true);
+                      try {
+                        const current = controller.getSnapshot();
+                        if (current.directory) await researchMediaClient.ensureManualAssets(current.directory,current.notebook);
+                        await controller.upgrade();
+                        setConfirmUpgrade(false);
+                        setNotice(t("已升级到 SQLite，原 JSON 文件已保留。"));
+                      } finally { setUpgrading(false); }
+                    })}>{upgrading ? t("正在校验并升级…") : t("确认升级")}</button>
+                </div>
+              </> : <button type="button" className="research-storage-primary" disabled={busy} onClick={() => setConfirmUpgrade(true)}>{t("升级到 SQLite")}</button>}
+            </div>}
           </div>
         )}
         <p className={`research-storage-current-status is-${library.status}`}>
@@ -301,7 +328,7 @@ export default function ResearchLibraryStorage({
         {inspection && (
           <div className="research-storage-path-preview">
             <strong>
-              {inspection.exists ? t("此目录已有资料库") : t("此目录将创建新资料库")}
+              {inspection.exists ? t("此目录已有资料库") : t("此目录将创建新资料库")} · {inspection.storage === "json" ? "JSON" : "SQLite"}
             </strong>
             <code>{inspection.directory}</code>
             {inspection.summary && (
@@ -375,7 +402,7 @@ export default function ResearchLibraryStorage({
           <h3>{t("完整备份与恢复")}</h3>
         </div>
         <p>
-          {t("迁移电脑请使用含附件备份，或复制整个资料库文件夹。原有 JSON 备份保存笔记与附件引用。")}</p>
+          {library.storage === "sqlite" ? t("JSON 和含附件 ZIP 保存当前内容。要保留 SQLite 历史和本地 AI 对话，请退出觅维后复制整个资料库目录。") : t("迁移电脑请使用含附件备份，或复制整个资料库文件夹。原有 JSON 备份保存笔记与附件引用。")}</p>
         <div className="research-storage-action-row">
           <button
             type="button"
@@ -431,9 +458,9 @@ export default function ResearchLibraryStorage({
                     )
                   ).content;
                 } else {
-                  if (file.size > 64 * 1024 * 1024)
+                  if (file.size > 256 * 1024 * 1024)
                     throw new Error(
-                      "JSON 备份超过 64 MiB，请使用含附件 ZIP 备份。",
+                      "JSON 备份超过 256 MiB，请保留完整资料库目录。",
                     );
                   content = await file.text();
                 }
@@ -464,7 +491,7 @@ export default function ResearchLibraryStorage({
           </button>
         </div>
         <p>
-          {t("保留最近 30 个已通过校验的历史版本。首次迁移与恢复前的独立备份位于 migration-backups，可通过“恢复完整备份”打开。")}</p>
+          {library.storage === "sqlite" ? t("SQLite 保留最近 30 个历史版本。升级前已有的历史文件也可在这里恢复。") : t("保留最近 30 个已通过校验的历史版本。首次迁移与恢复前的独立备份位于 migration-backups，可通过“恢复完整备份”打开。")}</p>
         {history.length ? (
           <ol className="research-storage-history">
             {history.map((entry) => (
@@ -510,7 +537,7 @@ export default function ResearchLibraryStorage({
             value={preview.kind === "import" ? preview.summary : preview.entry}
           />
           <p>
-            {t("将恢复整个资料库。当前文件保留为历史版本，当前页面内容另存为恢复前备份。")}</p>
+            {library.storage === "sqlite" ? t("将恢复整个资料库。当前版本保留在历史版本中。") : t("将恢复整个资料库。当前文件保留为历史版本，当前页面内容另存为恢复前备份。")}</p>
           <div className="research-storage-action-row">
             <button
               type="button"

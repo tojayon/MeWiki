@@ -1,3 +1,4 @@
+import { useIndexedNotes } from "../state/useIndexedNotes.ts";
 import { useLocale } from "../i18n/react.ts";
 import { t } from "../i18n/locale.ts";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
@@ -25,7 +26,12 @@ export default function ResearchOutline({ headings, contentRef, onNavigate, onCl
   tab?: 'outline' | 'backlinks';
 }) {
   useLocale();
-  const backlinks = useMemo(() => notes && noteId ? buildResearchNoteBacklinks(notes, noteId) : [], [notes, noteId]);
+  const target = tab === "backlinks" ? noteId : undefined;
+  const index = useIndexedNotes("backlinks",target ?? "",notes);
+  const backlinks = useMemo(() => target && notes ? notes.flatMap(note => {
+    const match = index.match(note);
+    return match === undefined ? buildResearchNoteBacklinks([note],target) : typeof match === "object" ? [match] : [];
+  }) : [],[notes,target,index]);
   const [activeId, setActiveId] = useState<string | undefined>(headings[0]?.id);
   const clickedId = useRef<string | undefined>(undefined);
   const selected = headings.some(heading => heading.id === activeId) ? activeId : headings[0]?.id;
@@ -78,7 +84,7 @@ export default function ResearchOutline({ headings, contentRef, onNavigate, onCl
           }}><span className="research-outline-number">{heading.number}</span>{" "}<span>{heading.text || t("未命名标题")}</span></button>
       </li>)}</ol> : <p className="research-outline-empty">{t("这篇文章还没有层级标题。")}<span>{t("使用 # 至 ###### 添加标题后，会在这里显示。")}</span></p>}
     </nav>
-    </> : <><nav aria-label={t("引用当前笔记的笔记")}>
+    </> : index.error ? <p role="alert">{index.error}</p> : index.pending ? <p role="status">{t("正在读取本地资料库…")}</p> : <><nav aria-label={t("引用当前笔记的笔记")}>
       {backlinks.length ? <ol className="research-note-backlinks">{backlinks.map(link => {
         const source = notes?.find(note => note.id === link.noteId);
         return <li key={link.noteId}><button type="button" onClick={() => onOpenNote?.(link.noteId, link.blockId)}>

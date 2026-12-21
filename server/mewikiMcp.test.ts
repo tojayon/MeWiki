@@ -37,6 +37,10 @@ it('submits proposals over MCP without changing the notebook or replacing active
       return JSON.parse((result.content as { text: string }[])[0].text);
     };
     const capabilities = await read('get_capabilities');
+    expect(capabilities.simulation).toMatchObject({
+      server: 'webbench-mcp', service: expect.stringMatching(/^(available|offline)$/), canInsertSnapshot: false,
+      tools: expect.arrayContaining(['read_experiment', 'read_results', 'make_experiment_link']),
+    });
     expect(capabilities.library).toEqual({ id: libraryId, name: 'MCP fixture' });
     expect(capabilities.contentTypes).toEqual(expect.arrayContaining([
       expect.objectContaining({ type: 'flow', actions: expect.arrayContaining(['flow-step-update']) }),

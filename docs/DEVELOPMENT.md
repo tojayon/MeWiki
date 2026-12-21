@@ -102,6 +102,14 @@ AI 原位置逐项审阅：`AiInlineSuggestion` 在块／标签／属性附近�
 
 `useCompositionEditor.ts` 保存共用场景和单图属性覆盖，拖动一次事务、最多 50 步；`useCompositionLibrary.ts` 首次显式保存原件后自动保存，不因图层显示而把未保存原图写入资料。作品/贴纸服务按稳定库与插件隔离，revision 冲突不能静默覆盖，删除不回收原件。`imageDesignPackage.ts` 作品 ZIP 只接受固定条目名、原件摘要和有界解压流；模板仅保存共用层，不得混入批次原图或逐图修改。独立图片入口使用空快照，不挂载原笔记控制器。详见[API v2](plugins/API_V2.md#宿主图片创作画布)及[使用手册](wiki/20-social-export.md#在画幅内添加文字和贴纸)。
 
+## 本地资料库
+
+使用支持 `node:sqlite` 和 FTS5 trigram 的 Node.js（桌面构建自带运行时）。`server/researchLibraryStore.ts` 负责库 ID、目录绑定、版本和 JSON 兼容，`server/sqliteLibrary.ts` 隔离每库的事务、条目历史和索引。新库默认 SQLite，旧库通过设置页显式升级，原 JSON 保留。交换格式仍是 `webbench-research-library` v1 和笔记 v8。不要让旧服务写入已升级目录。
+
+工作区目录请求使用 `X-MeWiki-Workspace: outline`。按笔记稳定 ID 加载正文，变更用 `researchLibraryDelta.ts` 生成。读取、写入和历史恢复必须校验资料库绑定及修订。全量操作使用 `controller.completeNotebook()`，不要序列化尚未读取正文的目录。完整备份和云同步继续使用可移植快照。SQLite 的版本区间保存在本地数据库中，复制整个资料库前需先停止服务。
+
+可运行 `node --experimental-strip-types --max-old-space-size=6144 scripts/benchmark-library.mjs` 检查超过 64 MiB 的模拟库。脚本使用隔离目录和临时端口，核对升级、首次读取、检索、单篇保存、JSON 和 ZIP 的往返内容。浏览器回归使用单独设置文件，运行 `e2e/sqlite-library.spec.ts`、`e2e/multiple-libraries.spec.ts` 和 `e2e/research-media.spec.ts`。
+
 ## 接续开发与文档入口
 
 笔记页的 `Ctrl+S`／`⌘+S` 通过正文编辑器的失焦流程提交输入，然后调用当前资料库控制器的 `flush()`。底部状态沿用控制器的保存、冲突及缓存结果。专项见 `e2e/multiple-libraries.spec.ts` 和 `e2e/rendered-reference-editing.spec.ts`。

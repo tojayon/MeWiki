@@ -70,7 +70,8 @@ export function parsePluginManifest(value: unknown): PluginManifest {
     if ((item.schema as PluginSchema).type !== 'object') fail();
     if (item.localReference !== undefined) {
       if (item.source || item.picker || !capabilities.includes('context.read') || !capabilities.includes('content.open')) fail();
-      const reference = obj(item.localReference, ['origin'], ['origin']);
+      const reference = obj(item.localReference, ['origin', 'inline'], ['origin']);
+      if (reference.inline !== undefined && typeof reference.inline !== 'boolean') fail();
       if (validatePluginOrigin(reference.origin, true) !== reference.origin) fail();
     }
     for (const raw of list(item.view, 32)) {

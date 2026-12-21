@@ -71,7 +71,7 @@ describe("local research library storage", () => {
     expect((await store.inspect(directory)).exists).toBe(false);
     const result = await store.connect({
       directory,
-      mode: "create",
+      mode: "create", storage: "json",
       notebook,
       browserBackup: {
         current: JSON.stringify(notebook),
@@ -107,9 +107,9 @@ describe("local research library storage", () => {
   it("does not overwrite an existing target and remembers the directory across service restarts", async () => {
     const { root, directory, store } = await fixture();
     const notebook = createResearchNotebook();
-    const saved = await store.connect({ directory, mode: "create", notebook });
+    const saved = await store.connect({ directory, mode: "create", storage: "json", notebook });
     await expect(
-      store.connect({ directory, mode: "create", notebook }),
+      store.connect({ directory, mode: "create", storage: "json", notebook }),
     ).rejects.toThrow("已有");
     const restarted = new ResearchLibraryStore({
       settingsFile: path.join(root, "settings.json"),
@@ -122,7 +122,7 @@ describe("local research library storage", () => {
     const { directory, store } = await fixture();
     const notebook = createResearchNotebook();
     const original = (
-      await store.connect({ directory, mode: "create", notebook })
+      await store.connect({ directory, mode: "create", storage: "json", notebook })
     ).file!;
     const edited = structuredClone(notebook);
     edited.notes[0].title = "成功的第一份修改";
@@ -156,10 +156,10 @@ describe("local research library storage", () => {
   it("rejects writes to a previous binding after another page switches directories", async () => {
     const { root, directory, store } = await fixture();
     const notebook = createResearchNotebook();
-    const first = (await store.connect({ directory, mode: "create", notebook }))
+    const first = (await store.connect({ directory, mode: "create", storage: "json", notebook }))
       .file!;
     const other = path.join(root, "另一目录");
-    await store.connect({ directory: other, mode: "create", notebook });
+    await store.connect({ directory: other, mode: "create", storage: "json", notebook });
     await expect(
       store.save({ directory, baseRevision: first.revision, notebook }),
     ).rejects.toThrow("目录已更改");
@@ -169,7 +169,7 @@ describe("local research library storage", () => {
   it("keeps bounded history and preserves current files when an import is invalid", async () => {
     const { directory, store } = await fixture(3);
     const notebook = createResearchNotebook();
-    let current = (await store.connect({ directory, mode: "create", notebook }))
+    let current = (await store.connect({ directory, mode: "create", storage: "json", notebook }))
       .file!;
     for (let i = 0; i < 5; i++) {
       const next = structuredClone(notebook);
@@ -203,7 +203,7 @@ describe("local research library storage", () => {
     const { directory, store } = await fixture();
     const notebook = createResearchNotebook();
     const original = (
-      await store.connect({ directory, mode: "create", notebook })
+      await store.connect({ directory, mode: "create", storage: "json", notebook })
     ).file!;
     const current = (
       await store.save({
@@ -244,7 +244,7 @@ describe("local research library storage", () => {
     const { directory, store } = await fixture();
     const notebook = createResearchNotebook();
     const original = (
-      await store.connect({ directory, mode: "create", notebook })
+      await store.connect({ directory, mode: "create", storage: "json", notebook })
     ).file!;
     await store.save({
       directory,

@@ -231,6 +231,39 @@ for (const width of [1440, 390]) test(`keeps a legacy TeX editor in its formula 
   expect(after[2]!.y).toBeCloseTo(before[2]!.y, 0);
 });
 
+test("centers brace labels in the visual editor and after reopening a converted formula", async ({ page }) => {
+  const panel = await openInputNote(page, {}, undefined, true);
+  const block = formula(panel, "legacy-tex");
+  await edit(block);
+  await block.getByRole("textbox", { name: "公式 LaTeX" }).fill(
+    String.raw`y=\underbrace{x_0}_{\text{初始值}}+\underbrace{\int_0^t u(s)\,ds}_{\text{输入响应}}+\overbrace{a+b}^{\text{修正项}}`,
+  );
+  await block.getByRole("button", { name: "转为可视化公式" }).click();
+  await block.getByRole("button", { name: "确认转换" }).click();
+
+  const checkLabels = async (expression: Locator, firstLabel: string) => {
+    const html = expression.locator(".katex-html");
+    await expect(html.locator(".brace-center")).toHaveCount(3);
+    await page.evaluate(() => document.fonts.ready);
+    for (const [i, label] of [firstLabel, "输入响应", "修正项"].entries()) {
+      const brace = (await html.locator(".brace-center").nth(i).boundingBox())!;
+      const text = (await html.getByText(label, { exact: true }).boundingBox())!;
+      expect(Math.abs(text.x + text.width / 2 - (brace.x + brace.width / 2))).toBeLessThan(2);
+      if (i === 2) expect(text.y + text.height / 2).toBeLessThan(brace.y);
+      else expect(text.y + text.height / 2).toBeGreaterThan(brace.y + brace.height);
+    }
+  };
+  await checkLabels(surface(block), "初始值");
+  await surface(block).locator(".katex-html").getByText("初始值", { exact: true }).dblclick();
+  const fragment = block.getByRole("textbox", { name: "LaTeX 数学符号" });
+  await expect(fragment).toHaveValue(String.raw`\text{初始值}`);
+  await fragment.fill(String.raw`\text{初始状态}`);
+  await fragment.press("Enter");
+  await checkLabels(surface(block), "初始状态");
+  await page.reload();
+  await checkLabels(block.locator(".research-formula-read-expression"), "初始状态");
+});
+
 for (const width of [1440, 390]) test('converts a TeX draft in place and edits its local fragment at ' + width + 'px', async ({ page }) => {
   await page.setViewportSize({ width, height: 860 });
   const panel = await openInputNote(page, {}, undefined, true);

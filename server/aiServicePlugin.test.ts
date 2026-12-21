@@ -1,17 +1,19 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createServer, type Server, type ServerResponse } from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { AiProviderStore } from './aiProviderStore.ts';
 import { createAiServiceMiddleware } from './aiServicePlugin.ts';
 import type { AiStreamEvent } from '../src/ai/types.ts';
+import { availablePlugins } from '../src/plugins/registry.ts';
 
 const resources: { root: string; server: Server; upstream: Server }[] = [];
 const marker = { 'Content-Type': 'application/json', 'X-MeWiki-Request': 'ai' };
-async function fixture(options: { keepStreamOpen?: boolean; onClose?: () => void; onChat?: (response: ServerResponse) => void; upstreamStatus?: number } = {}) {
+async function fixture(options: { keepStreamOpen?: boolean; onClose?: () => void; onChat?: (response: ServerResponse) => void; upstreamStatus?: number; onSimulation?: (url: URL, response: ServerResponse) => void } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), 'mewiki-ai-http-'));
   const upstream = createServer((request, response) => {
+    if (options.onSimulation) { options.onSimulation(new URL(request.url!, 'http://localhost'), response); return; }
     if (options.upstreamStatus) { response.writeHead(options.upstreamStatus, { 'Retry-After': '3' }); response.end('PRIVATE_UPSTREAM_BODY'); return; }
     if (request.url === '/v1/models') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({ data: [{ id: 'fake-model' }] })); return; }
     response.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -25,12 +27,12 @@ async function fixture(options: { keepStreamOpen?: boolean; onClose?: () => void
   });
   await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve));
   const store = new AiProviderStore(path.join(root, 'ai.json'), { protect: async v => Buffer.from(v).toString('base64'), unprotect: async v => Buffer.from(v, 'base64').toString() });
-  const middleware = createAiServiceMiddleware(store);
+  const middleware = createAiServiceMiddleware(store, root);
   const server = createServer((request, response) => void middleware(request, response, () => { response.statusCode = 404; response.end(); }));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)); resources.push({ root, server, upstream });
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const baseUrl = `http://127.0.0.1:${(upstream.address() as { port: number }).port}/v1`;
-  return { url: origin + '/api/mewiki/ai', baseUrl };
+  return { url: origin + '/api/mewiki/ai', baseUrl, root };
 }
 afterEach(async () => {
   for (const { root, server, upstream } of resources.splice(0)) {
@@ -40,6 +42,37 @@ afterEach(async () => {
   }
 });
 describe('local AI service API', () => {
+  it('resolves simulation queries from the declared local inline plugin only, without provider credentials or redirects', async () => {
+    const calls: URL[] = [];
+    const { url, baseUrl, root } = await fixture({ onSimulation(address, response) {
+      calls.push(address);
+      if (address.searchParams.get('tool') === 'list_runs') { response.writeHead(302, { Location: '/other' }); response.end(); return; }
+      response.setHeader('Content-Type', 'application/json');
+      response.end(JSON.stringify({ result: { experimentId: 'E001' } }));
+    } });
+    const manifest = structuredClone(availablePlugins.find(plugin => plugin.contentTypes.some(type => type.localReference?.inline))!);
+    const inline = manifest.contentTypes.find(type => type.localReference?.inline)!;
+    inline.localReference!.origin = new URL(baseUrl).origin;
+    const directory = path.join(root, 'plugins', 'fixture');
+    await mkdir(directory, { recursive: true });
+    await writeFile(path.join(directory, 'manifest.json'), JSON.stringify(manifest));
+    const source = { pluginId: manifest.id, version: manifest.version, typeId: inline.id };
+    const input = { source, name: 'search_experiments', args: { query: '示例' } };
+    const query = (extra: object, headers: HeadersInit = marker) => fetch(url + '/simulation', { method: 'POST', headers, body: JSON.stringify({ ...input, ...extra }) });
+    expect((await query({}, {})).status).toBe(403);
+    expect((await query({}, { ...marker, Origin: 'https://example.org' })).status).toBe(403);
+    expect((await query({ source: { ...source, version: '0.0.1' } })).status).toBe(403);
+    expect((await query({ source: { ...source, typeId: 'unknown' } })).status).toBe(403);
+    expect((await query({ origin: baseUrl })).status).toBe(400);
+    expect((await query({ args: { origin: baseUrl } })).status).toBe(400);
+    expect((await query({ name: 'start_run' })).status).toBe(400);
+    expect(calls).toHaveLength(0);
+    expect(await (await query({})).json()).toEqual({ result: { experimentId: 'E001' } });
+    expect(calls[0].pathname).toBe('/api/simulation-query');
+    expect(JSON.parse(calls[0].searchParams.get('args')!)).toEqual(input.args);
+    expect((await query({ name: 'list_runs' })).status).toBe(400);
+    expect(calls).toHaveLength(2);
+  });
   it('forwards typed rate-limit recovery over NDJSON and request validation over JSON', async () => {
     const { url, baseUrl } = await fixture({ upstreamStatus: 429 });
     const settings = await (await fetch(url + '/settings', { headers: marker })).json();

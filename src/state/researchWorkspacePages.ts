@@ -1,3 +1,4 @@
+import { isDeferredNote } from "../domain/researchNoteCatalog.ts";
 import { findResearchFormula, researchFormulaTitle } from '../domain/researchFormulaLinks.ts';
 import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { t } from '../i18n/locale.ts';
@@ -20,6 +21,8 @@ export function workspacePageTitle(state: ResearchNotebookState, page: ResearchW
       return page.kind === 'note-map' ? t`笔记地图 ${title}` : title;
     }
     case 'formula': {
+      const owner = state.notes.find(item => item.id === page.id);
+      if (owner && isDeferredNote(owner)) return owner.title || t("公式");
       const found = findResearchFormula(state, { noteId: page.id, formulaId: page.blockId });
       return found && researchFormulaTitle(found.formula, found.note, t('公式'));
     }

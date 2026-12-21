@@ -127,7 +127,7 @@ function SourceTextBlock({ value, label, readOnly = false, kind = "paragraph", p
     role={editing ? undefined : "textbox"} aria-label={editing ? undefined : label} aria-multiline={editing ? undefined : true} tabIndex={editing ? undefined : 0}
     onKeyDownCapture={event => {
       if (editing || event.key !== "F2" || event.nativeEvent.isComposing || !(event.target instanceof Element)) return;
-      const reference = event.target.closest<HTMLElement>(".research-dictionary-symbol-reference[data-reference-href], .research-literature-reference[data-reference-href]");
+      const reference = event.target.closest<HTMLElement>(".research-dictionary-symbol-reference[data-reference-href], .research-literature-reference[data-reference-href], a.research-location-link");
       if (!reference?.dataset.referenceHref || !event.currentTarget.contains(reference)) return;
       event.preventDefault(); event.stopPropagation();
       startInlineEdit(reference);
@@ -141,14 +141,17 @@ function SourceTextBlock({ value, label, readOnly = false, kind = "paragraph", p
     }}
     onClickCapture={event => {
       if (editing || kind === "code" || !(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return;
-      if (event.target.closest('[role="button"].research-dictionary-term-reference, button.research-dictionary-symbol-reference, .research-literature-reference')) return;
+      if (event.target.closest('[role="button"].research-dictionary-term-reference, button.research-dictionary-symbol-reference, .research-literature-reference, a.research-location-link')) return;
       const reference = event.target.closest<HTMLElement>("[data-reference-href]");
       if (!reference?.dataset.referenceHref) return;
       event.preventDefault(); event.stopPropagation();
       startInlineEdit(reference);
     }}
     onPointerDown={(event) => {
-      if (editing || !(event.target instanceof Element) || !event.currentTarget.contains(event.target) || event.target.closest("a, button, input, [role=button]")) return;
+      if (editing || !(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return;
+      if (event.target.closest("a.research-location-link")) {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey) return;
+      } else if (event.target.closest("a, button, input, [role=button]")) return;
       event.preventDefault();
       const formula = kind !== "code" && event.target.closest<HTMLElement>("[data-inline-math-tex]");
       if (formula && event.button === 0) {

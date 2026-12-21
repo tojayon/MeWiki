@@ -123,6 +123,11 @@ export class ResearchMediaClient {
   remote(directory: string, id: string) { return this.request<RemoteMediaJob>(`/remote/${encodeURIComponent(id)}?${new URLSearchParams({ directory })}`); }
   pauseRemote(directory: string, id: string) { return this.json<RemoteMediaJob>(`/remote/${encodeURIComponent(id)}/pause`, { directory }); }
   staging(directory: string) { return this.json<{ id: string }>("/staging", { directory }); }
+  async ensureManualAssets(directory:string,notebook:ResearchNotebookState) {
+    for (const id of researchLibraryMediaAssetIds(notebook)) {
+      if (meWikiManualAsset(id)) await this.metadata(directory,id);
+    }
+  }
   async export(directory: string, notebook: ResearchNotebookState, format: "library" | "markdown", noteId?: string) {
     const notes = format === "markdown" && noteId ? notebook.notes.filter(note => note.id === noteId) : notebook.notes;
     const ids = format === 'library' ? researchLibraryMediaAssetIds(notebook)

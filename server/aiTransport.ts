@@ -139,7 +139,7 @@ export function checkedAiChatInput(value: unknown): AiChatInput {
     result.model = body.model.trim();
   }
   if (body.tools !== undefined) {
-    if (!Array.isArray(body.tools) || body.tools.length > 20) throw new AiServiceError('AI 工具数量无效。');
+    if (!Array.isArray(body.tools) || body.tools.length > 25) throw new AiServiceError('AI 工具数量无效。');
     result.tools = body.tools.map((item): AiToolDefinition => {
       const tool = record(item);
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(str(tool.name)) || typeof tool.description !== 'string' || tool.description.length > 4096 || !tool.parameters || typeof tool.parameters !== 'object' || Array.isArray(tool.parameters) || JSON.stringify(tool.parameters).length > 65536) throw new AiServiceError('AI 工具定义无效。');

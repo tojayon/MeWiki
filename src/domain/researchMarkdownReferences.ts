@@ -9,6 +9,7 @@ import { resolveSymbolEntry } from "./researchDictionary.ts";
 import type { ResearchNotebookState } from "./researchNotebook.ts";
 
 export interface MarkdownNode {
+  title?: string | null;
   type: string; value?: string; url?: string; identifier?: string; alt?: string;
   position?: { start: { offset?: number }; end: { offset?: number } }; children?: MarkdownNode[];
 }

@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { Fragment, Slice, type Node as EditorNode } from "prosemirror-model";
 import { EditorState, NodeSelection, TextSelection, type Transaction } from "prosemirror-state";
-import { EditorView, type NodeView } from "prosemirror-view";
+import { Decoration, DecorationSet, EditorView, type NodeView } from "prosemirror-view";
 import { closeHistory, history, redo, undo } from "prosemirror-history";
 import { baseKeymap, toggleMark, setBlockType } from "prosemirror-commands";
 import { keymap } from "prosemirror-keymap";
@@ -33,7 +33,10 @@ import { paintReference, referencePresentation } from "./ResearchReferencePresen
 import { LibraryWorkspaceContext } from "../state/LibraryWorkspaceContext.ts";
 import { t } from "../i18n/locale.ts";
 import { useLocale } from "../i18n/react.ts";
-import { editorsByElement } from "./researchSelectionFormat.ts";
+import { editorsByElement, locationPickers } from "./researchSelectionFormat.ts";
+import { locationTrigger, locationMarkdown, type LocationLink } from "../domain/researchLocation.ts";
+import { InlineLocationPicker } from "../plugins/InlineLocationPicker.tsx";
+import { LocationPopover } from "./LocationPopover.tsx";
 import { literatureReferenceMarkdown, parseLiteratureReference } from "../domain/researchCitation.ts";
 import { ResearchLiteraturePicker } from "./ResearchLiterature.tsx";
 import "./ResearchReferenceEditor.css";
@@ -95,6 +98,30 @@ function markdownInputRules() {
   ] });
 }
 
+// A collapsed DOM range beside a non-editable inline node can have no
+// rectangle in Chromium. Paint that boundary without inserting text in the note.
+function locationCaret(state: EditorState) {
+  const { selection, doc } = state;
+  if (!(selection instanceof TextSelection) || !selection.empty) return null;
+  const { nodeBefore, nodeAfter } = selection.$from;
+  if (nodeBefore?.isText || nodeAfter?.isText) return null;
+  const after = nodeBefore?.attrs.kind === "location";
+  const node = after ? nodeBefore : nodeAfter;
+  if (node?.type.name !== "reference" || node.attrs.kind !== "location") return null;
+  const start = selection.from - (after ? node.nodeSize : 0);
+  return DecorationSet.create(doc, [Decoration.node(start, start + node.nodeSize, {
+    "data-location-caret": after ? "after" : "before",
+  })]);
+}
+
+function locationAtPoint(view: EditorView, x: number, y: number) {
+  const token = view.dom.ownerDocument.elementFromPoint(x, y)?.closest<HTMLElement>(".research-reference-atom.research-location-link");
+  if (!token?.parentNode || !view.dom.contains(token)) return;
+  const line = Array.from(token.getClientRects()).find(r => y >= r.top && y <= r.bottom) ?? token.getBoundingClientRect();
+  const index = Array.prototype.indexOf.call(token.parentNode.childNodes, token);
+  return view.posAtDOM(token.parentNode, index + (x >= line.left + line.width / 2 ? 1 : 0));
+}
+
 function syncDOMSelection(view: EditorView) {
   const selection = view.dom.ownerDocument.getSelection();
   if (!selection?.anchorNode || !selection.focusNode || !view.dom.contains(selection.anchorNode) || !view.dom.contains(selection.focusNode)) return;
@@ -124,16 +151,55 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
   const [search, setSearch] = useState(""), [active, setActive] = useState("");
   const [inspection, setInspection] = useState<Inspection | null>(null), inspectionRef = useRef<Inspection | null>(null);
   const [literatureInsert, setLiteratureInsert] = useState<{ start: number; end: number; source: string } | true | null>(null);
+  type LinkRange = { doc: EditorNode; from: number; to: number; initialText: string };
+  const [locationRange, setLocationRange] = useState<LinkRange | null>(null);
+  const picking = useRef(false);
+  const restoreLocation = useRef(false);
+  useLayoutEffect(() => {
+    if (locationRange || !restoreLocation.current) return;
+    restoreLocation.current = false;
+    picking.current = false;
+    const view = viewRef.current;
+    if (!view) return;
+    cancelAnimationFrame(blurFrame.current);
+    view.focus();
+    view.dispatch(closeHistory(view.state.tr).scrollIntoView());
+  }, [locationRange]);
   const list = useRef<ResearchChoiceListHandle>(null), searchComposing = useRef(false), id = useId();
   const views = useRef(new Set<{ refresh: () => void }>());
   const clearMention = () => { mentionRef.current = null; setMention(null); searchComposing.current = false; };
   const setInspect = (value: Inspection | null) => { inspectionRef.current = value; setInspection(value); };
+  const beginLocation = (doc: EditorNode, from: number, to: number, initialText: string) => {
+    if (picking.current) return;
+    picking.current = true;
+    cancelAnimationFrame(blurFrame.current);
+    clearMention();
+    setInspect(null);
+    setLocationRange({ doc, from, to, initialText });
+  };
+  const endLocation = (value?: LocationLink) => {
+    const view = viewRef.current;
+    const saved = locationRange;
+    if (!view || !saved || !picking.current) return;
+    if (value && view.state.doc === saved.doc) {
+      const node = createReferenceDocument(locationMarkdown(value)).firstChild?.firstChild;
+      if (node?.type.name === "reference" && node.attrs.kind === "location") {
+        const marks = saved.doc.resolve(saved.from).nodeAfter?.marks.filter(mark => mark.type.name !== "literal");
+        const tr = closeHistory(view.state.tr).replaceWith(saved.from, saved.to, node.mark(marks ?? []));
+        tr.setSelection(TextSelection.near(tr.doc.resolve(saved.from + 1)));
+        view.dispatch(tr);
+      }
+    }
+    dismissed.current = JSON.stringify([referenceDocumentSource(view.state.doc), referenceSourceOffset(view.state.doc, view.state.selection.from)]);
+    restoreLocation.current = true;
+    setLocationRange(null);
+  };
   const sessionContains = (target: EventTarget | null) => target instanceof Node && (
     root.current?.contains(target) || viewToggle.current?.contains(target) || popup.current?.contains(target) || panel.current?.contains(target) ||
     target instanceof Element && !!target.closest('.research-selection-popup, .research-media-preview-dialog, .mewiki-ai-selection-toolbar')
   );
   const finishBlur = (target: EventTarget | null) => {
-    if (sessionContains(target)) return;
+    if (picking.current || sessionContains(target)) return;
     clearMention(); setInspect(null); setLiteratureInsert(null); latest.current.props.onBlur?.(handle.current);
   };
   const detect = (value: string, caret: number): TextMention | null => {
@@ -152,16 +218,20 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
     };
     return result;
   };
-  const updateMention = (fromInput = false) => {
+  const updateMention = (fromInput = false, typedLocation = false) => {
     const view = viewRef.current;
-    if (!view || !view.hasFocus() || composing.current || inspectionRef.current || popup.current?.contains(document.activeElement)) return;
+    if (!view || !view.hasFocus() || composing.current || picking.current || inspectionRef.current || popup.current?.contains(document.activeElement)) return;
     const source = referenceDocumentSource(view.state.doc), caret = referenceSourceOffset(view.state.doc, view.state.selection.from);
     const stamp = JSON.stringify([source, caret]);
     const { selection } = view.state;
     const parent = selection.$from.parent;
-    if (fromInput && latest.current.context && selection.empty && dismissed.current !== stamp &&
+    if (fromInput && latest.current.context && selection.empty && (typedLocation || dismissed.current !== stamp) &&
       !parent.type.spec.code && !selection.$from.marks().some(mark => mark.type.name === "code")) {
       const visible = parent.textBetween(0, selection.$from.parentOffset, "\n", "\ufffc");
+      if (typedLocation && !selection.$from.marks().some(mark => mark.type.name === "link") && locationTrigger(visible)) {
+        beginLocation(view.state.doc, selection.from - 1, selection.from, "");
+        return;
+      }
       const trigger = /(?:……|\^)$/.exec(visible);
       if (trigger && findResearchSymbolMention(visible.slice(0, trigger.index) + "￥", trigger.index + 1)) {
         clearMention();
@@ -175,7 +245,10 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
       mentionRef.current = next; setMention(next); setSearch(next?.query ?? ""); setActive("");
     }
   };
-  const scheduleMention = () => { cancelAnimationFrame(frame.current); frame.current = requestAnimationFrame(() => updateMention(true)); };
+  const scheduleMention = (text?: string | null) => {
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => updateMention(true, text === "&" || text === "＆"));
+  };
   const cancelMention = () => {
     const view = viewRef.current;
     if (view) dismissed.current = JSON.stringify([referenceDocumentSource(view.state.doc), referenceSourceOffset(view.state.doc, view.state.selection.from)]);
@@ -207,8 +280,11 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
       view.dispatch(view.state.tr.setSelection(TextSelection.between(view.state.doc.resolve(referencePositionAt(view.state.doc, start, -1)), view.state.doc.resolve(referencePositionAt(view.state.doc, end, 1)))));
     },
     setSelectionAtPoint: (x, y, extend = false) => {
-      const view = viewRef.current, found = view?.posAtCoords({ left: x, top: y }); if (!view || !found) return;
-      const position = view.state.doc.resolve(found.pos);
+      const view = viewRef.current;
+      if (!view) return;
+      const found = locationAtPoint(view, x, y) ?? view.posAtCoords({ left: x, top: y })?.pos;
+      if (found === undefined) return;
+      const position = view.state.doc.resolve(found);
       view.dispatch(view.state.tr.setSelection(TextSelection.between(extend ? view.state.selection.$anchor : position, position)));
     },
     replaceRange: (text, start, end, caret = start + text.length) => {
@@ -246,6 +322,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
   useLayoutEffect(() => { keys.current = mentionKeys; });
   useLayoutEffect(() => {
     const view = new EditorView(mount.current!, {
+      decorations: locationCaret,
       state: replay.current?.state ?? EditorState.create({ doc: createReferenceDocument(latest.current.props.defaultValue), plugins: [history(), markdownInputRules(), keymap(baseKeymap)] }),
       attributes: { role: "textbox", "aria-multiline": "true", "aria-label": latest.current.props["aria-label"], class: "research-reference-content" },
       nodeViews: {
@@ -329,8 +406,17 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
             if (position !== undefined) { clearMention(); actions.current.setInspect({ node: current, position, target: dom, detail: detail && !referencePresentation(current, latest.current.context).missing && ["term", "symbol"].includes(current.attrs.kind) }); }
           };
           const doubleClick = (event: Event) => {
-            if (["term", "symbol", "citation"].includes(current.attrs.kind)) inspect(event);
+            if (["term", "symbol", "citation", "location"].includes(current.attrs.kind)) inspect(event);
           };
+          const click = (event: MouseEvent) => {
+            if (current.attrs.kind !== "location") return;
+            if (event.ctrlKey || event.metaKey) {
+              event.preventDefault(); event.stopPropagation();
+              window.open(current.attrs.href, "_blank", "noopener,noreferrer");
+            } else if (event.detail === 0) inspect(event);
+            else { event.preventDefault(); event.stopPropagation(); }
+          };
+          dom.addEventListener("click", click);
           const keydown = (event: KeyboardEvent) => {
             if (event.key === "F2") inspect(event, false);
             else if (["Enter", " "].includes(event.key)) inspect(event);
@@ -345,7 +431,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
                 return true;
               }
               return false;
-            }, destroy: () => { views.current.delete(instance); dom.removeEventListener("dblclick", doubleClick); dom.removeEventListener("keydown", keydown); },
+            }, destroy: () => { views.current.delete(instance); dom.removeEventListener("click", click); dom.removeEventListener("dblclick", doubleClick); dom.removeEventListener("keydown", keydown); },
           };
         },
       },
@@ -356,6 +442,17 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
       handleKeyDown: (current, event) => {
         if (composing.current || event.isComposing || event.keyCode === 229) { if (["Enter", "Escape"].includes(event.key)) event.stopPropagation(); return false; }
         syncDOMSelection(current);
+        if (!event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey &&
+          (event.key === "ArrowLeft" || event.key === "ArrowRight") && current.state.selection.empty) {
+          const { $from } = current.state.selection;
+          const left = event.key === "ArrowLeft";
+          const neighbor = left ? $from.nodeBefore : $from.nodeAfter;
+          if (neighbor?.type.name === "reference" && neighbor.attrs.kind === "location") {
+            const pos = $from.pos + (left ? -neighbor.nodeSize : neighbor.nodeSize);
+            current.dispatch(current.state.tr.setSelection(TextSelection.create(current.state.doc, pos)).scrollIntoView());
+            return true;
+          }
+        }
         if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "l" && latest.current.context && !current.state.selection.$from.parent.type.spec.code && !current.state.selection.$from.marks().some(mark => mark.type.name === "code")) {
           event.preventDefault(); event.stopPropagation();
           clearMention(); setLiteratureInsert(true); return true;
@@ -424,9 +521,18 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
         return false;
       },
       handleDOMEvents: {
+        mousedown: (current, event) => {
+          if (event.button !== 0 || !(event.target instanceof Element) || !event.target.closest(".research-location-link")) return false;
+          event.preventDefault();
+          if (!event.ctrlKey && !event.metaKey) {
+            current.focus();
+            handle.current.setSelectionAtPoint(event.clientX, event.clientY, event.shiftKey);
+          }
+          return true;
+        },
         compositionstart: () => { composing.current = true; clearMention(); cancelAnimationFrame(frame.current); return false; },
-        compositionend: () => { composing.current = false; scheduleMention(); return false; },
-        input: () => { scheduleMention(); return false; },
+        compositionend: (_, event) => { composing.current = false; scheduleMention(event.data); return false; },
+        input: (_, event) => { scheduleMention((event as InputEvent).data); return false; },
         focus: () => { cancelAnimationFrame(blurFrame.current); return false; },
         blur: (_view, event) => {
           if (sessionContains(event.relatedTarget) || inspectionRef.current) return false;
@@ -456,6 +562,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
     });
     viewRef.current = view;
     editorsByElement.set(view.dom, view);
+    locationPickers.set(view, (from, to) => beginLocation(view.state.doc, from, to, view.state.doc.textBetween(from, to)));
     if (replay.current?.focused) view.focus();
     // Mount replay can recreate node views after a parent has requested inspection.
     const pendingInspection = inspectionRef.current;
@@ -487,7 +594,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
       if (cut) current.dispatch(closeHistory(current.state.tr).deleteSelection());
       return true;
     }
-    return () => { replay.current = { state: view.state, focused: view.hasFocus() }; cancelAnimationFrame(frame.current); cancelAnimationFrame(blurFrame.current); editorsByElement.delete(view.dom); view.destroy(); viewRef.current = null; };
+    return () => { replay.current = { state: view.state, focused: view.hasFocus() }; cancelAnimationFrame(frame.current); cancelAnimationFrame(blurFrame.current); editorsByElement.delete(view.dom); locationPickers.delete(view); view.destroy(); viewRef.current = null; };
   }, []);
   useLayoutEffect(() => {
     const view = viewRef.current; if (!view) return;
@@ -564,6 +671,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
     {!toolsHost && sourceToggle}
     </div>
     {toolsHost && createPortal(sourceToggle, toolsHost)}
+    {locationRange && <InlineLocationPicker initialText={locationRange.initialText} onClose={() => endLocation()} onInsert={endLocation} />}
     {mention && <MentionPicker key={id + mention.kind} id={id} popupRef={popup} getAnchor={() => viewRef.current!.coordsAtPos(viewRef.current!.state.selection.from)} kind={mention.kind} choices={choices} total={choices.length} active={active} listRef={list} onActiveChange={setActive} query={search}
       onQuery={query => { setSearch(query); setActive(""); }} onPick={pick} onCancel={cancelMention}
       onKeyDown={event => { mentionKeys(event.nativeEvent); }} onComposition={value => { searchComposing.current = value; }}
@@ -592,7 +700,14 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
     {inspection && !citationInspection && createPortal(<div ref={panel} onBlur={event => {
       if (!event.relatedTarget) return;
       if (!sessionContains(event.relatedTarget)) finishBlur(event.relatedTarget);
-    }}>{inspection.inlineTex !== undefined
+    }}>{inspection.node.attrs.kind === "location" ?
+      <LocationPopover key={inspection.position} target={inspection.target} link={{ href: inspection.node.attrs.href, label: inspection.node.attrs.label, path: inspection.node.attrs.path || inspection.node.attrs.label }}
+        onApply={changeReference} onCancel={closeInspection} onPick={label => {
+          const view = viewRef.current;
+          if (view?.state.doc.nodeAt(inspection.position)?.eq(inspection.node))
+            beginLocation(view.state.doc, inspection.position, inspection.position + 1, label);
+        }} />
+    : inspection.inlineTex !== undefined
       ? <ResearchInlineMathPopover tex={inspection.inlineTex} target={inspection.target} converted={inspection.node.type.name === "reference"}
         onApply={changeReference} onCancel={closeInspection} />
       : inspection.detail ? <ReferenceDetails inspection={inspection} onEdit={() => setInspect({ ...inspection, detail: false })} onApplyDisplay={changeReference} onCancel={closeInspection} />

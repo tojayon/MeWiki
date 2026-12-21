@@ -52,7 +52,9 @@ export function createLibrarySession(libraryId: string) {
         typeof value.baseRevision !== "string"
       )
         return;
-      assertResearchLibraryNotebook(value.notebook);
+      if (value.delta && typeof value.delta === "object") {
+        if (!Array.isArray(value.delta.changes)) return;
+      } else assertResearchLibraryNotebook(value.notebook);
       return value;
     } catch {
       return;
@@ -86,7 +88,9 @@ export function createLibrarySession(libraryId: string) {
         );
       },
       pending(value) {
-        if (value) sessionStorage.setItem(recoveryKey, JSON.stringify(value));
+        if (value) sessionStorage.setItem(recoveryKey, JSON.stringify(value.delta
+          ? { directory:value.directory, baseRevision:value.baseRevision, delta:value.delta }
+          : value));
         else sessionStorage.removeItem(recoveryKey);
       },
     },

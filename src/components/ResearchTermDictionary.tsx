@@ -78,13 +78,22 @@ export default function ResearchTermDictionary({ active, showSidebar, showDetail
   const title = draft ? draft.name.trim() || t("新术语") : selected?.name || t("术语词典");
   const atoms = selected ? researchTermAtoms(selected) : [];
   const linkedSymbol = resolveTermReferenceSymbol({ form: "name", symbolId: selected?.symbolId }, state.symbols);
-  const draftId = draft?.id, draftSymbolId = draft?.symbolId;
-  const draftSymbol = state.symbols.find(symbol => symbol.id === draftSymbolId);
+  const draftId = draft?.id;
+  const draftSymbol = state.symbols.find(symbol => symbol.id === draft?.symbolId);
   const symbolChoices = useMemo(() => {
     if (!draftId) return [];
-    const occupied = new Set(terms.filter(term => term.id !== draftId).map(term => term.symbolId));
-    return state.symbols.filter(symbol => symbol.id === draftSymbolId || !occupied.has(symbol.id)).map(researchSymbolChoice);
-  }, [draftId, draftSymbolId, state.symbols, terms]);
+    const occupied = new Map(terms.filter(term => term.id !== draftId && term.symbolId).map(term => [term.symbolId!, term]));
+    return state.symbols.map(symbol => {
+      const choice = researchSymbolChoice(symbol);
+      const owner = occupied.get(symbol.id);
+      return owner ? {
+        ...choice,
+        detail: t`已关联术语：${owner.name}`,
+        searchText: `${choice.searchText} ${owner.name}`,
+        disabled: true,
+      } : choice;
+    });
+  }, [draftId, state.symbols, terms]);
 
   const beginCreate = () => { onOpen(); onChange({ ...state, view: "dictionary" }); setDraft(initialDraft()); setError(""); };
   const cancelDraft = () => { setDraft(null); setError(""); };

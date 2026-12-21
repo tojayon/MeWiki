@@ -4,7 +4,7 @@ import { createResearchNote } from "../src/domain/researchNotebook.ts";
 import { defaultCalloutAppearance } from "../src/domain/researchCallout.ts";
 import { expectEditorSource, pasteEditorMarkdown } from "./helpers/referenceEditor.ts";
 
-async function openNote(page: Page, tableSource = "| 名称 |\n| --- |\n| **表格重点** |") {
+async function openNote(page: Page, tableSource = "| 名称 |\n| --- |\n| **表格重点** |", reference = "[旧名](mewiki-term:rich-term)") {
   const state = createNotebookFixture();
   state.terms = [{ id: "rich-term", name: "示例术语", englishName: "Example term", aliases: [], meaning: "用于编辑回归的虚构词条。" }];
   state.notes = [{ ...createResearchNote("直接排版编辑"), id: "rich-note", blocks: [
@@ -13,7 +13,7 @@ async function openNote(page: Page, tableSource = "| 名称 |\n| --- |\n| **表�
     { id: "rich-list", type: "list", items: ["第一项 **重点**", "第二项内容"] },
     { id: "rich-quote", type: "markdown", kind: "quote", text: "> 引用 **重点**\n> 第二行" },
     { id: "rich-table", type: "markdown", kind: "table", text: tableSource },
-    { id: "rich-reference", type: "paragraph", text: "[旧名](mewiki-term:rich-term)" },
+    { id: "rich-reference", type: "paragraph", text: reference },
     { id: "rich-task", type: "markdown", kind: "taskList", text: "- [x] 完成事项" },
     { id: "rich-callout", type: "callout", title: "提示", text: "**提示重点**", appearance: { ...defaultCalloutAppearance } },
     { id: "rich-tabs", type: "examples", tabs: [{ id: "rich-tab", title: "场景", blocks: [{ id: "rich-tab-text", type: "paragraph", text: "**场景重点**" }] }] },
@@ -28,6 +28,39 @@ async function openNote(page: Page, tableSource = "| 名称 |\n| --- |\n| **表�
   await page.route(/\/api\/research-library(?:\?|$)/, route => route.fulfill({ json: { directory: null, file: null } }));
   await page.goto("/");
 }
+
+test("仿真链接独占段落或单元格时仍能点击两侧续写并越过链接", async ({ page }) => {
+  const path = "E001 / P001 / V001 / C012 / R001";
+  const href = "http://127.0.0.1:4183/?page=reference#" + encodeURIComponent(JSON.stringify({ v: 1, kind: "position", at: { caseId: "C012" } }));
+  const source = "[" + path + "](" + href + ' "' + path + '")';
+  await openNote(page, "| 名称 |\n| --- |\n| " + source + " |", source);
+  for (const id of ["rich-reference", "rich-table"]) {
+    const block = page.locator('[data-block-id="' + id + '"]');
+    const link = block.locator("a.research-location-link");
+    await link.scrollIntoViewIfNeeded();
+    const rect = (await link.boundingBox())!;
+    await link.click({ position: { x: rect.width - 4, y: rect.height / 2 } });
+    const editor = block.locator('[contenteditable="true"]');
+    await expect(editor).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.insertText("前");
+    await expect(editor).toHaveText("前" + path);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.insertText("后");
+    await expect(editor).toHaveText("前" + path + "后");
+    const atom = editor.locator(".research-location-link");
+    await atom.click({ position: { x: 4, y: rect.height / 2 } });
+    await page.keyboard.insertText("左");
+    await atom.click({ position: { x: rect.width - 4, y: rect.height / 2 } });
+    await page.keyboard.insertText("右");
+    await expect(editor).toHaveText("前左" + path + "右后");
+    await page.getByRole("textbox", { name: "笔记标题" }).click();
+    await expect(link).toHaveAttribute("href", href);
+  }
+  await page.reload();
+  await expect(page.locator('[data-block-id="rich-reference"] .research-editable-text')).toContainText("前左" + path + "右后");
+  await expect(page.locator('[data-block-id="rich-table"] td')).toContainText("前左" + path + "右后");
+});
 
 test("formats selected text and keeps the AI button at the end", async ({ page }) => {
   await openNote(page);

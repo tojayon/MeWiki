@@ -1,3 +1,4 @@
+import { deferredDependencies } from "./researchNoteCatalog.ts";
 import { isResearchRichBlock, researchRichText } from "./researchRichContent.ts";
 import { calloutTitleText } from "./researchCallout.ts";
 import type {
@@ -507,21 +508,13 @@ export function ensureTheoryMaps(
   return {
     ...rest,
     view: legacy.open && legacy.scope !== "local" ? "maps" : state.view,
-    notes: state.notes.map((note) =>
-      note.theory
-        ? note
-        : {
-            ...note,
-            theory: {
-              annotations: legacy.annotations.filter(
-                (item) => item.ref.noteId === note.id,
-              ),
-              relations: legacy.relations.filter(
-                (item) => item.target.noteId === note.id,
-              ),
-            },
-          },
-    ),
+    notes: state.notes.map((note) => {
+      if (note.theory) return note;
+      const annotations = legacy.annotations.filter(item => item.ref.noteId === note.id);
+      const relations = legacy.relations.filter(item => item.target.noteId === note.id);
+      // Empty legacy defaults carry no information and would mark every note as edited.
+      return annotations.length || relations.length ? { ...note, theory: { annotations, relations } } : note;
+    }),
     theoryMaps: {
       version: 1,
       activeMapId:
@@ -1013,6 +1006,7 @@ export function researchTheoryCatalogue(
   );
 }
 
+
 function allRelations(state: ResearchNotebookState): TheoryGraphEdge[] {
   const next = ensureTheoryMaps(state);
   const from = (
@@ -1042,7 +1036,7 @@ function allRelations(state: ResearchNotebookState): TheoryGraphEdge[] {
         from(relation, "note"),
       );
   for (const note of state.notes)
-    for (const source of note.basisNoteIds ?? [])
+    for (const source of [...note.basisNoteIds ?? [], ...deferredDependencies(note)?.formulas ?? []])
       if (source !== note.id)
         edges.push({
           id: "basis:" + JSON.stringify([source, note.id]),

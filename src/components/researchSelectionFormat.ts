@@ -5,6 +5,21 @@ import type { EditorView } from "prosemirror-view";
 
 export type ResearchSelectionFormat = "strong" | "em" | "strike" | "highlight" | "code";
 export const editorsByElement = new WeakMap<HTMLElement, EditorView>();
+export const locationPickers = new WeakMap<EditorView, (from: number, to: number) => void>();
+
+/** Never replace an embedded reference, formula, or mixed formatting with a single label. */
+export function researchLocationSelection(range: Range) {
+  const view = researchSelectionEditor(range);
+  if (!view || view.isDestroyed) return;
+  const from = view.posAtDOM(range.startContainer, range.startOffset);
+  const to = view.posAtDOM(range.endContainer, range.endOffset);
+  if (from >= to || !view.state.doc.resolve(from).sameParent(view.state.doc.resolve(to))) return;
+  const part = view.state.doc.slice(from, to).content;
+  if (part.childCount !== 1 || !part.firstChild?.isText || !part.firstChild.text?.trim() ||
+      view.state.doc.resolve(from).parent.type.spec.code || part.firstChild.marks.some(mark => ["link", "code"].includes(mark.type.name))) return;
+  const begin = locationPickers.get(view);
+  return begin && (() => begin(from, to));
+}
 
 export function researchSelectionEditor(range: Range) {
   const start = range.startContainer;

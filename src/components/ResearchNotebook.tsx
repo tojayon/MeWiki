@@ -173,6 +173,7 @@ import {
   type TheoryReference,
 } from "../domain/researchTheoryMap.ts";
 import "./ResearchNotebook.css";
+import { isDeferredNote } from "../domain/researchNoteCatalog.ts";
 import './ResearchSidebarRibbons.css';
 import {
   currentNoteLibrary,
@@ -680,6 +681,18 @@ export default function ResearchNotebook({
     ) ?? primaryPane;
   const outlinedNote =
     state.notes.find((note) => note.id === activeReadingPane?.noteId) ?? note;
+  const needsLibrary = aiPanelVisibility !== "unopened" || state.view === "maps" || state.view === "dictionary" ||
+    !!state.theoryMaps?.noteViewOpen || !!activeImagePageId || sidebarView === "images" || sidebarView === "terms" || sidebarView === "symbols";
+  const visibleIds = JSON.stringify([note.id,...synchronizedReading.panes.map(pane => pane.noteId),
+    ...openedWorkspacePages.filter(page => page.kind === "formula").map(page => page.id)]);
+  const requiredBodies = useMemo(() => {
+    const wanted = new Set<string>(JSON.parse(visibleIds));
+    return state.notes.filter(item => isDeferredNote(item) && (needsLibrary || wanted.has(item.id))).map(item => item.id);
+  }, [state.notes,visibleIds,needsLibrary]);
+  const requiredKey = JSON.stringify(requiredBodies);
+  useEffect(() => {
+    if (requiredKey !== "[]") void controller.loadNotes(JSON.parse(requiredKey)).catch(() => {});
+  }, [requiredKey,controller,library.revision]);
   const showingNotes = state.view === "notes" || state.view === "foundations";
   const canInsertLibraryImage = !!primaryPane && !!note.id && showingNotes && !readOnly &&
     !state.theoryMaps?.noteViewOpen && !workspace.switching && !library.busy;
@@ -868,6 +881,14 @@ export default function ResearchNotebook({
     atom?: ResearchNoteAtomAddress,
   ) => {
     const targetNote = latestState.current.notes.find(note => note.id === targetId);
+    if (targetNote && isDeferredNote(targetNote) && atom) {
+      void controller.loadNotes([targetId]).then(() => {
+        latestState.current = ensureTheoryMaps(controller.getSnapshot().notebook);
+        if (latestState.current.notes.some(item => item.id === targetId && !isDeferredNote(item)))
+          openLinkedNote(sourceId,targetId,blockId,sourceElement,atom);
+      }).catch(cause => setImportError(cause.message));
+      return;
+    }
     if (!targetNote || atom && !resolveResearchNoteAtom(targetNote.blocks, atom)) return;
     const sourceBlock = sourceElement?.closest<HTMLElement>("[data-block-id]");
     const linkIndex =
@@ -1108,7 +1129,15 @@ export default function ResearchNotebook({
   }, [note?.blocks, drawers.given, drawers.conclusion]);
 
   const openContent = (ref: TheoryReference & { linkedBlock?: boolean }, headingId?: string, keepFilters = false, atom?: ResearchNoteAtomAddress) => {
-    const targetNote = state.notes.find((note) => note.id === ref.noteId);
+    const targetNote = latestState.current.notes.find((note) => note.id === ref.noteId);
+    if (targetNote && isDeferredNote(targetNote) && ref.blockId) {
+      void controller.loadNotes([ref.noteId]).then(() => {
+        latestState.current = ensureTheoryMaps(controller.getSnapshot().notebook);
+        if (latestState.current.notes.some(item => item.id === ref.noteId && !isDeferredNote(item)))
+          openContent(ref,headingId,keepFilters,atom);
+      }).catch(cause => setImportError(cause.message));
+      return;
+    }
     const location =
       targetNote && ref.blockId
         ? findResearchBlock(targetNote.blocks, ref.blockId)
@@ -1856,7 +1885,7 @@ export default function ResearchNotebook({
   const exportNoteWithMedia = async () => {
     try {
       const current = library.controller.getSnapshot();
-      const snapshot = latestState.current;
+      const snapshot = await controller.completeNotebook();
       let archive: Blob | undefined;
       const url = current.directory
         ? await researchMediaClient.export(
@@ -2793,7 +2822,7 @@ export default function ResearchNotebook({
   };
   const rightHeaderTabs = <ResearchSidebarTabs className="research-outline-tabs" label={symbolBacklinksAvailable && !aiDockSelected ? t('符号右侧面板') : t('笔记右侧面板')}
     focusGroup="right" selected={selectedRightTab} tabs={rightSidebarTabs} onSelect={selectRightTab} />;
-  const aiPanel = aiPanelVisibility !== 'unopened' ? <AiFloatingPanel key={`ai-floating:${workspace.profile.id}`} libraryId={workspace.profile.id} activation={aiActivation}
+  const aiPanel = aiPanelVisibility !== 'unopened' && !requiredBodies.length ? <AiFloatingPanel key={`ai-floating:${workspace.profile.id}`} libraryId={workspace.profile.id} activation={aiActivation}
     onEscape={rightPeek ? () => closeEdgePanel(true) : undefined}
     docked={aiDocked} ribbonOnly={outlineCollapsed} tabs={aiDockSelected ? rightHeaderTabs : undefined} panelControls={!outlineCollapsed && aiDockSelected ? rightPanelControl : undefined} onDockToggle={toggleAiDock} suspended={!aiOpen || !!settingsSection || !!pendingDeleteNote || (aiDocked && (!outlineVisible || !aiDockSelected))}><AiWorkspace readOnly={readOnly} reviewHost={aiReviewHost}
     panelHidden={!aiOpen} settingsOpen={!!settingsSection} onTaskStatusChange={setAiTaskStatus}
@@ -2878,9 +2907,10 @@ export default function ResearchNotebook({
               }}
             />
           )}
-          {library.status === "loading" ? (
+          {library.status === "loading" || requiredBodies.length ? (
             <div className="research-library-loading" role="status">
-              {t("正在读取本地资料库…")}</div>
+              {library.loadError ? <><span role="alert">{localizeError(library.loadError)}</span>
+                <button type="button" onClick={() => void controller.synchronize().then(() => controller.loadNotes(requiredBodies)).catch(() => {})}>{t("重试")}</button></> : t("正在读取本地资料库…")}</div>
           ) : (
             <ResearchTagTreeToolbarContext.Provider value={{ target: categoryToolbar, setTarget: setCategoryToolbar }}>
               {workspaceTabs.length > 0 && <ResearchWorkspaceTabStrip

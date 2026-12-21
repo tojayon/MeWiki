@@ -1,3 +1,4 @@
+import { useFormulaDefinitions } from "../state/useIndexedNotes.ts";
 import { useLocale } from "../i18n/react.ts";
 import { t, localizeError } from "../i18n/locale.ts";
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
@@ -93,6 +94,8 @@ export function FormulaSourceSelector({ state, owner, part, onChange, onOpenForm
   onOpenFormula: (address: FormulaAddress) => void;
 }) {
   useLocale();
+  const loading = useFormulaDefinitions(state.notes);
+  if (loading) return <p role="status">{t(loading)}</p>;
   const candidates = listFormulaOutputs(state, part.entryId, owner);
   const selected = part.source ? formulaSourceKey(part.source) : "";
   const missing = selected && !candidates.some((candidate) => formulaSourceKey(candidate.reference) === selected);
@@ -126,6 +129,7 @@ export function FormulaSymbolPopover({ state, owner, part, target, instanceTex, 
   useLayoutEffect(() => { if (!owner) ref.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true }); }, [owner]);
   const entry = state.symbols.find((item) => item.id === part.entryId);
   const linkedTerm = termForSymbol(state.terms, part.entryId);
+  useFormulaDefinitions(state.notes);
   const definitions = owner ? [] : listFormulaOutputs(state, part.entryId);
   return <InlineSymbolDetailsContext.Provider value={false}><div ref={ref} className="research-formula-inline-editor research-formula-symbol-popover" popover="manual" role="dialog" tabIndex={-1} aria-label={t("符号含义与推导来源")}>
     <header className="research-reference-action-heading">

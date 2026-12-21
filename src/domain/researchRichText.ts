@@ -38,7 +38,7 @@ export const referenceEditorSchema = new Schema({
     inline_math: { inline: true, group: "inline", atom: true, attrs: { source: {}, tex: {} }, toDOM: node => ["span", { "data-math-source": node.attrs.source }, node.attrs.tex], leafText: node => node.attrs.tex },
     image: { inline: true, group: "inline", atom: true, attrs: { source: {}, src: {}, alt: { default: "" }, title: { default: null } },
       toDOM: node => ["img", { src: safeHref(node.attrs.src), alt: node.attrs.alt, title: node.attrs.title }], leafText: node => node.attrs.alt },
-    reference: { inline: true, group: "inline", atom: true, selectable: true, draggable: false, attrs: { source: {}, href: {}, kind: {}, label: {} },
+    reference: { inline: true, group: "inline", atom: true, selectable: true, draggable: false, attrs: { source: {}, href: {}, kind: {}, label: {}, path: { default: null } },
       toDOM: node => ["span", { "data-mewiki-reference": node.attrs.source, "data-reference-kind": node.attrs.kind, contenteditable: "false" }, node.attrs.label], leafText: node => node.attrs.label },
   },
   marks: {

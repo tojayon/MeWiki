@@ -16,6 +16,9 @@ import { openAiConversationStore, type AiConversationStore } from '../ai/convers
 import { openDiskAiConversationStore } from '../ai/diskConversationStore.ts';
 import { finishAiUsage } from '../ai/usage.ts';
 import { createAiToolContext } from '../ai/tools.ts';
+import { enabledSimulationSource } from '../ai/simulationAccess.ts';
+import { useIntegration } from '../integrations/IntegrationContext.ts';
+import { loadPluginState } from '../plugins/registry.ts';
 import { aiFailure, type AiFailure } from '../ai/failures.ts';
 import type { AiExecutionStep } from '../ai/execution.ts';
 import type { AiSettings } from '../ai/types.ts';
@@ -108,6 +111,8 @@ function toolLabel(tool: string): string {
     get_edit_schema: t('读取操作字段'), propose_edit: t('准备内容建议'),
     list_materials: t('浏览辅助材料'), search_materials: t('检索辅助材料'), read_material: t('阅读辅助材料'),
     read_note_sections: t('阅读章节'), update_edit_task: t('保存编辑进度'),
+    search_experiments: t('检索实验'), list_runs: t('查阅运行记录'), read_experiment: t('读取实验配置'),
+    read_results: t('读取仿真结果'), make_experiment_link: t('生成实验链接'),
   };
   const label = labels[name] ?? name;
   return separator < 0 ? label : `${label} · ${localizeError(tool.slice(separator + 1).trim())}`;
@@ -132,6 +137,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
 }) {
   useLocale();
   const workspace = useLibraryWorkspace();
+  const integration = useIntegration();
   const library = useResearchLibrary();
   const { controller } = library;
   const libraryId = workspace.profile.id;
@@ -728,9 +734,13 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
         publish(current => ({ ...current, lastRequest: task.session.lastRequest }));
       }
       const context = createAiToolContext(taskSnapshot.notebook, libraryId, task.noteIds, task.selection, task.materials, task.support);
+      const source = client === localAiClient && integration.catalogReady
+        ? enabledSimulationSource(integration.catalog, integration.plugins) : undefined;
+      const querySimulation = source && localAiClient.localSimulationQuery(source,
+        () => loadPluginState(window.localStorage)[source.pluginId] === 'enabled');
       const proposalStates = task.editTask && Object.fromEntries(previous.proposals.map(proposal => [proposal.id, isAiProposalApplied(previous, proposal.id) ? 'applied' : previous.rejectedIds?.includes(proposal.id) ? 'rejected' : 'pending'] as const));
       const existingProposals = task.editTask ? previous.proposals.filter(proposal => task.editTask!.proposalIds.includes(proposal.id)) : resuming ? previous.proposals : [];
-      const result = await runAiTask({ context, providerId: task.provider.id, model: task.model, prompt: task.prompt, images: task.images, signal: abort.signal, complete: client.completeAi, history: task.history, memoryInstructions: task.memoryInstructions, inlineReferences: task.inlineReferences, existingProposals, proposalStates, editTask: task.editTask, editTaskContinuing: continuing, checkpoint: task.checkpoint, requestId: task.session.lastRequest!.messageId, proposalLimit: AI_SESSION_PROPOSAL_LIMIT - previous.proposals.length, onProgress: progress,
+      const result = await runAiTask({ context, querySimulation, providerId: task.provider.id, model: task.model, prompt: task.prompt, images: task.images, signal: abort.signal, complete: client.completeAi, history: task.history, memoryInstructions: task.memoryInstructions, inlineReferences: task.inlineReferences, existingProposals, proposalStates, editTask: task.editTask, editTaskContinuing: continuing, checkpoint: task.checkpoint, requestId: task.session.lastRequest!.messageId, proposalLimit: AI_SESSION_PROPOSAL_LIMIT - previous.proposals.length, onProgress: progress,
         onDraft: value => {
           if (!accept()) return;
           draftRef.current = value; setLiveDraft(value);

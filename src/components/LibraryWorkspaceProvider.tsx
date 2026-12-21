@@ -111,7 +111,8 @@ export default function LibraryWorkspaceProvider({
             const snapshot = session.controller.getSnapshot();
             if (snapshot.status === "error" || snapshot.status === "conflict")
               throw new Error(snapshot.error || t("无法打开资料库。"));
-            checkNoteDestination(entryTarget, id, snapshot.notebook.notes);
+            await session.controller.loadNotes([entryTarget.noteId]);
+            checkNoteDestination(entryTarget, id, session.controller.getSnapshot().notebook.notes);
           } catch (cause) {
             session.stop();
             sessions.current.delete(id);

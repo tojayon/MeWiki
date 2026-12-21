@@ -54,6 +54,34 @@
   border: 1px solid var(--mewiki-ui-field-border);
 }
 .mw-local-settings input { flex: 1; }
+.mw-local-inline :is(.mw-local-display, footer) { flex: none; }
+.device-record-modal.mw-local-enable[open] {
+  width: min(430px, calc(100vw - 24px));
+  height: auto;
+}
+.mw-local-enable .device-record-modal-content { flex: 0 1 auto; }
+.mw-local-enable .mw-local-permission, .mw-local-enable p[role=status] { padding: 16px; font-size: 14px; }
+.mw-local-permission p { margin: 8px 0; }
+.mw-local-permission code { color: var(--mewiki-ui-secondary); overflow-wrap: anywhere; }
+.mw-local-display, .mw-local-sources {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  font-size: 13px;
+}
+.mw-local-display { border-top: 1px solid var(--mewiki-ui-border); }
+.mw-local-sources { border-bottom: 1px solid var(--mewiki-ui-border); }
+.mw-local-display input, .mw-local-sources select {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--mewiki-ui-field-border);
+  border-radius: 4px;
+  background: var(--mewiki-ui-surface);
+  color: inherit;
+  font: inherit;
+}
 .mw-local-modal footer button, .mw-local-settings button {
   display: inline-flex;
   align-items: center;

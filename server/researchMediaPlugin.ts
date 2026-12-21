@@ -34,7 +34,7 @@ async function body(request: IncomingMessage) {
   let bytes = 0;
   for await (const chunk of request) {
     bytes += chunk.length;
-    if (bytes > 64 * 1024 * 1024)
+    if (bytes > (request.url?.split("?")[0].endsWith("/exports") ? 256 : 64) * 1024 * 1024)
       throw new ResearchLibraryError("附件操作的笔记信息超过大小限制。", 413);
     chunks.push(Buffer.from(chunk));
   }

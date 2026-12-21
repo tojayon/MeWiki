@@ -39,6 +39,10 @@ research-library.webbench.json
 *.sqlite
 *.sqlite3
 *.db
+*.db-journal
+*.db-shm
+*.db-wal
+.mewiki-*.db.tmp*
 *.bak
 *.zip
 *.7z

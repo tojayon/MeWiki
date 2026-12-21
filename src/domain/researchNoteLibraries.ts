@@ -1,3 +1,4 @@
+import { deferredDependencies } from "./researchNoteCatalog.ts";
 import type {
   ResearchNote,
   ResearchNotebookBlock,
@@ -195,11 +196,13 @@ export function setNoteLibrary(
   );
 }
 
+
 /** Explicit note citations and real formula sources share the same bidirectional navigation. */
 export function noteBasisIds(note: ResearchNote): string[] {
   return [
     ...new Set([
       ...(note.basisNoteIds ?? []),
+      ...(deferredDependencies(note)?.formulas ?? []),
       ...flattenResearchBlocks(note.blocks).flatMap((block) =>
         block.type === "formula"
           ? (block.parts ?? []).flatMap((part) =>

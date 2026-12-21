@@ -36,14 +36,16 @@ function requireLocalRequest(request: IncomingMessage) {
     throw new ResearchLibraryError("资料库保存请求来源无效。", 403);
 }
 async function body(request: IncomingMessage) {
+  const bulk = ["/connect","/import","/restore"].some(route => request.url?.split("?")[0] === prefix + route);
+  const limit = (bulk ? 512 : 64) * 1024 * 1024;
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += buffer.length;
-    if (size > 64 * 1024 * 1024)
+    if (size > limit)
       throw new ResearchLibraryError(
-        "资料库超过单次保存的 64 MiB 大小限制。",
+        bulk ? "资料库迁移或恢复请求超过 512 MiB。" : "资料库超过单次保存的 64 MiB 大小限制。",
         413,
       );
     chunks.push(buffer);
@@ -109,7 +111,9 @@ export function createResearchLibraryMiddleware(store: ResearchLibraryStore) {
       } else if (request.method === "GET" && route === prefix + "/catalog")
         result = await store.catalog();
       else if (request.method === "GET" && route === prefix)
-        result = await store.read(libraryId);
+        result = request.headers["x-mewiki-workspace"] === "outline"
+          ? await store.workspace(libraryId,decodeURIComponent(String(request.headers["x-mewiki-revision"] ?? "")))
+          : await store.read(libraryId);
       else if (request.method === "GET" && route === prefix + "/history")
         result = await store.history(libraryId);
       else if (request.method === "GET" && route === researchMediaPrefix + "/assets") {
@@ -122,7 +126,20 @@ export function createResearchLibraryMiddleware(store: ResearchLibraryStore) {
         result = await store.testObjectStorage(await body(request) as Parameters<ResearchLibraryStore["testObjectStorage"]>[0]).then(() => ({ connected: true }));
       else {
         const value = await body(request);
-        if (request.method === "POST" && route === prefix + "/selection") {
+        if (request.method === "POST" && route === prefix + "/upgrade")
+          result = await store.upgrade(value as unknown as Parameters<ResearchLibraryStore["upgrade"]>[0],libraryId,
+            (directory,notebook) => media.verifyLibraryAssets(directory,notebook));
+        else if (request.method === "POST" && route === prefix + "/revision")
+          result = await store.readRevision(value as unknown as Parameters<ResearchLibraryStore["readRevision"]>[0],libraryId);
+        else if (request.method === "POST" && route === prefix + "/notes")
+          result = await store.notes(value as unknown as Parameters<ResearchLibraryStore["notes"]>[0],libraryId);
+        else if (request.method === "POST" && route === prefix + "/search")
+          result = await store.search(value as unknown as Parameters<ResearchLibraryStore["search"]>[0],libraryId);
+        else if (request.method === "POST" && route === prefix + "/backlinks")
+          result = await store.backlinks(value as unknown as Parameters<ResearchLibraryStore["backlinks"]>[0],libraryId);
+        else if (request.method === "PUT" && route === prefix && "delta" in value)
+          result = await store.saveDelta(value as unknown as Parameters<ResearchLibraryStore["saveDelta"]>[0],libraryId);
+        else if (request.method === "POST" && route === prefix + "/selection") {
           const address = selectionAddress(value);
           if (address.libraryId !== libraryId)
             throw new ResearchLibraryError("来源资料库不一致。", 400);

@@ -1,5 +1,9 @@
 # MeWiki Agent 维护约定
 
+## 本地资料库存储
+
+SQLite 工作区的笔记目录可能包含尚未载入正文的条目。打开 AI 工作区前由 `ResearchNotebook` 等待当前 controller 补齐正文，避免将占位条目传入快照、建议或撤回。读取完整状态不扩大对话授权。外部 MCP 经 `ResearchLibraryStore.read(libraryId)` 获取带修订号的已保存版本，不直接读取旧 JSON。审阅后仍由 controller 校验基线并保存，旧版来源不能静默覆盖新修订。回归覆盖见 `server/mewikiMcp.test.ts`、`server/sqliteLibrary.test.ts` 和 `e2e/sqlite-library.spec.ts`。
+
 ## 可视化公式
 
 Agent 和 MCP 共用原生公式字段与建议生成流程。新增公式或更新已有可视化公式时，只有 TeX 的请求在生成建议时经 convertFormulaTex 拆分。自动匹配只使用本轮完整读取的符号，存在歧义或未匹配时保留独立 latex 项。含结果来源的旧公式需要显式提交完整 parts。已有纯源码公式的文字更新沿用原模式。parts、layout 和派生 tex 一同参与冲突检查，审批和重放使用建议中固定的公式项。撤回仍按原实体快照恢复。见[公式编辑](../wiki/06-formulas.md)。

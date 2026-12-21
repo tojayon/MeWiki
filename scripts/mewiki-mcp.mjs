@@ -6,8 +6,10 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { ResearchLibraryStore } from '../server/researchLibraryStore.ts';
 import { createExternalAiReview, externalAiInstructions, externalAiTools } from '../src/ai/externalReview.ts';
+import { simulationOrigin, simulationStatus } from '../src/ai/simulationTools.ts';
 
-const { values } = parseArgs({ options: { library: { type: 'string' }, settings: { type: 'string' } } });
+const { values } = parseArgs({ options: { library: { type: 'string' }, settings: { type: 'string' }, workbench: { type: 'string' } } });
+const origin = simulationOrigin(values.workbench ?? process.env.WEBBENCH_URL ?? 'http://127.0.0.1:4183');
 const libraryId = values.library;
 if (!libraryId) throw new Error('请使用 --library 指定一个已经配置磁盘目录的资料库 ID。');
 const settingsFile = values.settings ?? process.env.MEWIKI_RESEARCH_SETTINGS ??
@@ -19,6 +21,7 @@ const directory = profile?.directory;
 if (!directory) throw new Error('指定资料库未登记，或尚未绑定目录。');
 
 const call = createExternalAiReview({
+  simulationStatus: () => simulationStatus(origin),
   libraryId,
   libraryName: profile.name,
   async read() {
@@ -30,7 +33,7 @@ const call = createExternalAiReview({
   archive: (revision, session) => store.archiveExternalAiReview(libraryId, directory, revision, session),
 });
 
-const server = new Server({ name: 'mewiki-mcp', version: '1.1.0' }, {
+const server = new Server({ name: 'mewiki-mcp', version: '1.2.0' }, {
   capabilities: { tools: {} },
   instructions: externalAiInstructions,
 });

@@ -39,7 +39,7 @@ export function ResearchSelectionPopup({ label, choices, selectedId, placeholder
         if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); list.current?.move(event.key); }
         if (event.key === 'Enter') { event.preventDefault(); list.current?.pick(); }
       }} /></label>
-    <ResearchClassifiedList choices={filtered} selectedId={selectedId} activeTags={choices.find(choice => choice.id === selectedId)?.tags} query={query} label={label} storageKey={storageKey} listId={`${id}-list`} listRef={list} onActiveChange={setActive} onSelect={choice => { onSelect(choice); onClose(); anchor.focus({ preventScroll: true }); }} />
+    <ResearchClassifiedList choices={filtered} selectedId={selectedId} activeTags={choices.find(choice => choice.id === selectedId)?.tags} query={query} label={label} storageKey={storageKey} listId={`${id}-list`} listRef={list} onActiveChange={setActive} disabled={choice => !!choice.disabled} onSelect={choice => { onSelect(choice); onClose(); anchor.focus({ preventScroll: true }); }} />
   </div>;
 }
 

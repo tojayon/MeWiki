@@ -441,13 +441,23 @@ test("pastes into an empty nested tab, accepts file drop, and renders the image 
   await expect(tabs.locator(".research-media-block img")).toHaveCount(2);
 });
 
+async function storedMediaIds(page:Page) {
+  await page.keyboard.press("Control+s");
+  await expect(page.getByTestId("research-library-save-status")).toHaveAttribute("data-save-status","saved");
+  const response=await page.request.get("/api/research-library");
+  expect(response.ok()).toBe(true);
+  const {file}=await response.json();
+  return file.notebook.notes.find((note:{id:string})=>note.id==="media-note").blocks
+    .map((block:{source?:{assetId?:string}})=>block.source?.assetId);
+}
+
 test("pauses a remote download, resumes it, and keeps the saved image available offline", async ({ page }) => {
   await connect(page);
   await closeSettingsPage(page);
   const local = await insertImage(page);
   await local.getByLabel("选择图片文件", { exact: true }).setInputFiles({ name: "offline.png", mimeType: "image/png", buffer: png });
   await expect(local.getByRole("img")).toBeVisible();
-  const assetId = await page.evaluate(() => JSON.parse(localStorage.getItem("mewiki:research-notebook")!).notes[0].blocks[0].source.assetId as string);
+  const [assetId] = await storedMediaIds(page);
   const directory = path.join(root, "资料库");
   const metadata = await page.request.get(`/api/research-library/media/assets/${assetId}?${new URLSearchParams({ directory })}`);
   const asset: unknown = await metadata.json();
@@ -485,7 +495,7 @@ test("reassociates a missing original and refreshes all blocks sharing it withou
     { name: "shared.png", mimeType: "image/png", buffer: png },
   ]);
   await expect(page.locator(".research-media-block img")).toHaveCount(2);
-  const id = await page.evaluate(() => JSON.parse(localStorage.getItem("mewiki:research-notebook")!).notes[0].blocks[0].source.assetId as string);
+  const [id] = await storedMediaIds(page);
   expect(id).toMatch(/^[a-f0-9]{64}$/);
   await rm(path.join(root, "资料库", "assets", id + ".png"));
   await rm(path.join(root, "资料库", "assets", id + ".preview.webp"), { force: true });
@@ -496,5 +506,5 @@ test("reassociates a missing original and refreshes all blocks sharing it withou
   await first.getByLabel("选择图片文件", { exact: true }).setInputFiles({ name: "recover.png", mimeType: "image/png", buffer: png });
   await expect(page.locator(".research-media-block img")).toHaveCount(2);
   await expect.poll(async () => page.locator(".research-media-block img").evaluateAll(images => images.every(image => (image as HTMLImageElement).naturalWidth > 0))).toBe(true);
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("mewiki:research-notebook")!).notes[0].blocks.map((block: { source: { assetId: string } }) => block.source.assetId))).toEqual([id, id]);
+  expect(await storedMediaIds(page)).toEqual([id, id]);
 });

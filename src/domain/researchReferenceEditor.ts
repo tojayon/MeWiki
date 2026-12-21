@@ -1,12 +1,14 @@
 import katex from "katex";
 import { dictionaryReferenceKind, dictionaryReferenceUrl } from "./researchTerms.ts";
 import { researchNoteLinkId } from "./researchNoteLinks.ts";
+import { isLocationHref } from "./researchLocation.ts";
 import { resolveSymbolEntry, type ResearchSymbolEntry } from "./researchDictionary.ts";
 import { createReferenceDocument } from "./researchRichText.ts";
 import { literalNodes, markdownLabel, parseMarkdownReferences, type MarkdownNode } from "./researchMarkdownReferences.ts";
 
-export type ResearchReferenceKind = "term" | "symbol" | "note" | "file" | "citation";
+export type ResearchReferenceKind = "term" | "symbol" | "note" | "file" | "citation" | "location";
 export interface ResearchReferenceToken {
+  path?: string;
   start: number; end: number; source: string; href: string; label: string; kind: ResearchReferenceKind;
 }
 export const referenceAssetPattern = /^webbench-asset:([a-f0-9]{64})(?:#page=([1-9]\d*))?$/;
@@ -45,6 +47,7 @@ export function editedResearchSymbolReference(entry: ResearchSymbolEntry, overri
 }
 
 export function researchReferenceKind(href: string): ResearchReferenceKind | null {
+  if (isLocationHref(href)) return "location";
   return dictionaryReferenceKind(href) ?? (parseLiteratureReference(href) ? "citation" : researchNoteLinkId(href) ? "note" : referenceAssetPattern.test(href) ? "file" : null);
 }
 
@@ -64,7 +67,9 @@ export function researchReferenceTokens(source: string): ResearchReferenceToken[
     const href = node.type === "link" ? node.url : node.type === "linkReference" ? definitions.get(node.identifier ?? "") : undefined;
     const kind = href && researchReferenceKind(href), start = node.position?.start.offset, end = node.position?.end.offset;
     if (href && kind && start !== undefined && end !== undefined) {
-      result.push({ start, end, source: source.slice(start, end), href, kind, label: markdownLabel(node) });
+      const label = markdownLabel(node);
+      result.push({ start, end, source: source.slice(start, end), href, kind, label,
+        ...(kind === "location" ? { path: node.title || label } : {}) });
       return;
     }
     node.children?.forEach(visit);

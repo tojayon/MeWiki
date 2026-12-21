@@ -111,8 +111,19 @@ export function buildFormulaEditModel(parts: FormulaPart[], symbols: ResearchSym
       return markPart(node.start, texAt(node.start));
     }
     if (node.kind === "scripted") {
-      const largeOperator = node.base!.kind === "atom" && formulaLargeOperators.has(operatorAt(node.start) ?? "");
-      const base = renderNode(node.base!, largeOperator);
+      const baseNode = node.base!;
+      const operator = operatorAt(node.start);
+      const largeOperator = baseNode.kind === "atom" && formulaLargeOperators.has(operator ?? "");
+      // KaTeX must see the brace itself as the script base to center its label.
+      // Keep the caret marker inside the brace argument for this pairing only.
+      const script = node.scripts!.length === 1 ? node.scripts![0] : undefined;
+      const braceLabel = baseNode.kind === "unary" && (
+        (operator === "underbraceAccent" && script?.region?.kind === "subscript") ||
+        (operator === "overbraceAccent" && (script?.region?.kind === "superscript" || script?.fixed))
+      );
+      const base = braceLabel
+        ? texAt(node.start) + wrap(baseNode.className, renderRegion(baseNode.regions[0])) + "}"
+        : renderNode(baseNode, largeOperator);
       if (largeOperator) targets.push({ index: node.start, selector: "." + node.className + " .op-symbol, ." + node.className + " > .mop" });
       const scripts = node.scripts!.map((script) => {
         if (script.fixed) return "^{" + markPart(script.index, script.fixed === "transpose" ? "\\mathsf T" : "-1") + "}";

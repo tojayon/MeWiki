@@ -1,3 +1,4 @@
+import { useNoteBody } from "../state/useIndexedNotes.ts";
 import { useLocale } from "../i18n/react.ts";
 import { t } from "../i18n/locale.ts";
 import { forwardRef, useContext, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject, type TextareaHTMLAttributes } from "react";
@@ -25,6 +26,7 @@ function NoteAtomOptions({ note, id, onBack, onPick }: { note: ResearchNote; id:
   const [query, setQuery] = useState(''), [active, setActive] = useState<number>();
   const search = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null);
   const tokens = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const loading = useNoteBody(note);
   const atoms = listResearchNoteAtoms(note.blocks).filter(atom => {
     const label = [atom.title, t(researchNoteAtomLabels[atom.kind]), ...atom.parentTitles].join(' ').toLocaleLowerCase();
     return tokens.every(token => label.includes(token));
@@ -52,7 +54,7 @@ function NoteAtomOptions({ note, id, onBack, onPick }: { note: ResearchNote; id:
         <ResearchNoteReferenceIcon kind={atom.kind} /><span><strong>{atom.title}</strong><small>{[...atom.parentTitles, t(researchNoteAtomLabels[atom.kind])].join(' · ')}</small></span>
       </button>)}
     </div>
-    {!atoms.length && <p role="status">{tokens.length ? t('没有匹配的笔记内容') : t('这篇笔记暂无可引用的内容')}</p>}
+    {loading ? <p role="status">{t(loading)}</p> : !atoms.length && <p role="status">{tokens.length ? t('没有匹配的笔记内容') : t('这篇笔记暂无可引用的内容')}</p>}
     <footer>{t('↑↓ 选择 · Enter 插入 · Esc 取消')}</footer>
   </>;
 }

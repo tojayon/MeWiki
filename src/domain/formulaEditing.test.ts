@@ -4,6 +4,7 @@ import katex from "katex";
 
 import { formulaPartsToTex, type FormulaPart } from "./researchDictionary.ts";
 import { buildFormulaEditModel, insertFormulaPart, removeFormulaPart, nearestFormulaCaret } from "./formulaEditing.ts";
+import { convertFormulaTex } from "./formulaTransfer.ts";
 
 const op = (operator: Extract<FormulaPart, { type: "operator" }>["operator"]): FormulaPart => ({ type: "operator", operator });
 const symbol = (entryId: string): FormulaPart => ({ type: "symbol", entryId, bindings: {} });
@@ -11,6 +12,31 @@ const render = (tex: string) => katex.renderToString(tex, { displayMode: true, t
 const state = createResearchNotebook();
 
 describe("formula caret editing", () => {
+  it.each([
+    [String.raw`\underbrace{x_0}_{\text{初始值}}`, "munder"],
+    [String.raw`\underbrace{a+b}_{小计}`, "munder"],
+    [String.raw`\overbrace{a+b}^{\text{总和}}`, "mover"],
+  ])("keeps the label attached to its brace after converting %s", (source, tag) => {
+    const converted = convertFormulaTex(source, []);
+    expect(converted.error).toBeUndefined();
+    const model = buildFormulaEditModel(converted.parts, [], converted.layout);
+    const html = render(model.tex);
+    // KaTeX stacks the label over/under a second box containing the brace and its body.
+    expect(html.match(new RegExp('class="minner ' + tag + '"', "g"))).toHaveLength(2);
+    const node = model.root.nodes[0];
+    expect(html).toContain(node.base!.className);
+    expect(html).toContain(node.scripts![0].region!.className);
+  });
+
+  it("keeps both script regions editable when a brace has two scripts", () => {
+    const converted = convertFormulaTex(String.raw`\underbrace{x}_{a}^{b}`, []);
+    const model = buildFormulaEditModel(converted.parts, [], converted.layout);
+    const html = render(model.tex);
+    const scripts = model.root.nodes[0].scripts!;
+    expect(scripts).toHaveLength(2);
+    for (const script of scripts) expect(html).toContain(script.region!.className);
+  });
+
   it("preserves fractions, limits and attached exponents in every seeded equation", () => {
     const formulas = state.notes.flatMap((note) => note.blocks.filter((block) => block.type === "formula" && block.parts));
     for (const formula of formulas) {

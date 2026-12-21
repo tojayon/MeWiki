@@ -295,7 +295,7 @@ export default function ResearchTableBlock({ value, model, label, headings, onCh
     onClickCapture={event => {
       if (swapping) return;
       if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target) || event.target.closest(".research-reference-editor")) return;
-      if (event.target.closest('[role="button"].research-dictionary-term-reference, button.research-dictionary-symbol-reference, .research-literature-reference')) return;
+      if (event.target.closest('[role="button"].research-dictionary-term-reference, button.research-dictionary-symbol-reference, .research-literature-reference, a.research-location-link')) return;
       const reference = event.target.closest<HTMLElement>("[data-reference-href]");
       if (!reference || !editRenderedReference(reference)) return;
       event.preventDefault(); event.stopPropagation();
@@ -311,7 +311,7 @@ export default function ResearchTableBlock({ value, model, label, headings, onCh
         event.preventDefault(); event.stopPropagation(); clearSwap(); return;
       }
       if (!swapping && event.key === "F2" && !event.nativeEvent.isComposing && event.keyCode !== 229 && event.target instanceof Element && event.currentTarget.contains(event.target)) {
-        const reference = event.target.closest<HTMLElement>("button.research-literature-reference[data-reference-href]");
+        const reference = event.target.closest<HTMLElement>("button.research-literature-reference[data-reference-href], a.research-location-link");
         if (reference && editRenderedReference(reference)) {
           event.preventDefault(); event.stopPropagation(); return;
         }

@@ -4,6 +4,8 @@ import path from 'node:path';
 import type { Plugin } from 'vite';
 import { PluginPackageStore } from './pluginPackageStore.ts';
 import { PLUGIN_PACKAGE_LIMIT } from './pluginPackageArchive.ts';
+import { parsePluginManifest } from '../src/plugins/sdk/manifest.ts';
+import type { PluginManifest } from '../src/plugins/sdk/types.ts';
 
 const prefix = '/api/mewiki/plugins';
 const loopback = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -83,25 +85,33 @@ export function createPluginPackageMiddleware(store: PluginPackageStore) {
   };
 }
 
-async function bundledIds(root: string) {
+async function bundledManifests(root: string): Promise<PluginManifest[]> {
   const directory = path.join(root, 'plugins');
   let entries;
   try { entries = await readdir(directory, { withFileTypes: true }); }
   catch (cause) { if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return []; throw cause; }
-  const ids = await Promise.all(entries.filter(entry => entry.isDirectory()).map(async entry => {
+  const manifests = await Promise.all(entries.filter(entry => entry.isDirectory()).map(async entry => {
     try {
       const manifest: unknown = JSON.parse(await readFile(path.join(directory, entry.name, 'manifest.json'), 'utf8'));
-      return manifest && typeof manifest === 'object' && 'id' in manifest && typeof manifest.id === 'string' ? manifest.id : null;
+      return parsePluginManifest(manifest);
     } catch { return null; }
   }));
-  return ids.filter((id): id is string => id !== null);
+  return manifests.filter((item): item is PluginManifest => item !== null);
+}
+function pluginDirectory(root: string) {
+  const settings = process.env.MEWIKI_RESEARCH_SETTINGS;
+  return process.env.MEWIKI_PLUGIN_DIRECTORY ?? (settings ? path.resolve(settings) + '.plugins' : path.join(root, '.mewiki', 'plugins'));
+}
+/** Resolve only locally registered definitions, never a client-provided origin. */
+export async function localPluginManifest(root: string, id: string) {
+  const bundled = (await bundledManifests(root)).find(plugin => plugin.id === id);
+  if (bundled) return bundled;
+  return (await new PluginPackageStore(pluginDirectory(root)).list()).find(item => item.manifest.id === id)?.manifest;
 }
 export function pluginPackagesPlugin(): Plugin {
   let root = process.cwd(); let middleware: ReturnType<typeof createPluginPackageMiddleware>;
   const handler = async () => {
-    const settings = process.env.MEWIKI_RESEARCH_SETTINGS;
-    const directory = process.env.MEWIKI_PLUGIN_DIRECTORY ?? (settings ? path.resolve(settings) + '.plugins' : path.join(root, '.mewiki', 'plugins'));
-    return middleware ??= createPluginPackageMiddleware(new PluginPackageStore(directory, await bundledIds(root)));
+    return middleware ??= createPluginPackageMiddleware(new PluginPackageStore(pluginDirectory(root), (await bundledManifests(root)).map(item => item.id)));
   };
   return {
     name: 'mewiki-plugin-packages',

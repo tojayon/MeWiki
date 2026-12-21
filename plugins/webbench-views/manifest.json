@@ -3,7 +3,7 @@
   "apiVersion": 1,
   "id": "org.mewiki.webbench.views",
   "name": "WebBench 仿真视图与参数",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "从本机 WebBench 选择结果视图或参数配置，保留选取时的图表、数据和来源。可在笔记里核对原始记录。",
   "capabilities": [
     "context.read",
@@ -65,7 +65,8 @@
       "schemaVersion": 1,
       "insertionLabel": "引用参数配置",
       "localReference": {
-        "origin": "http://127.0.0.1:4183"
+        "origin": "http://127.0.0.1:4183",
+        "inline": true
       },
       "schema": {
         "type": "object",
