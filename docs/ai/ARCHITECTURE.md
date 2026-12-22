@@ -1,5 +1,17 @@
 # MeWiki Agent 维护约定
 
+## 外部修改的历史审阅
+
+`createExternalAiReview` 在连接上下文单独使用 `AI_SESSION_PROPOSAL_LIMIT`（120），交互式 Agent 仍按每次生成 20 项限制。MCP 把提交时间、所读资料库修订号和原始建议 ID 存入 v1 的可选字段 `externalReview`。同一连接暂存时，完全相同的改写复用建议 ID 并返回 `duplicate`，同一字段的不同草稿通过 `overlapping` 列出。插入按独立内容行处理。后续聊天生成的建议不属于外部批次。旧版按原始 ISO 标题和受支持的原生操作识别，排除归属聊天答复的 ID。已审批过、已撤回、已合并和已拒绝的项目不自动重新选中。
+
+本地磁盘索引保存待审目标和建议 ID。首次列出旧记录时补齐索引，原会话修订号与活动槽保持不变。桌面与 MCP 同时保存时短暂等待资料库锁，只有拿锁前可重试。长笔记的多项撤回快照可能高度重复，浏览器对大于等于 512 Ki 字符的对话请求使用 gzip，服务按 64 MiB 接收和 512 MiB 解压上限处理，磁盘仍为 v1 JSON。`AiHistoryReviews` 按同库笔记 ID 汇总，选择粒度为提交与笔记的交集。仅支持批量读写的存储实现显示待审区。原对话仍可独立预览和撤回。单条、整页和历史多选走 `planExternalApprovals`。先检查活动对话、每个选中会话的修订号和建议归属，再按提交顺序预演。任何冲突都会中止本次写入，用户明确选择其余项后重新预演。移出与恢复只更新审阅状态。
+
+`reviewMerge.ts` 通过笔记、容器、行和步骤 ID 检查目标，在原文、当前值和建议之间合并互不重叠的文字。公式的表达式、片段和布局一并检查。相同结果记为已一致，不创建撤回记录。真正变更继续使用原生校验，`changes` 保存实际应用前后快照，撤回反向合并该项的差异。手动合并只允许用户核对过的文本字段，目标缺失时禁止重定位。操作时间、同次操作 ID、基线和前后字段记录在 `externalReview.events`。历史字段仅用于展示和填入编辑框，写入前重新校验。清空外部对话会保留外部审批记录。
+
+`ResearchLibraryController.commitReviewedChanges` 在当前修改保存后生成增量。磁盘适配器把会话和增量一起交给 `save-reviews`，由同一资料库锁保护。先暂存会话文件并登记新旧修订，再以预分配的资料库修订号写入 SQLite 事务或原子替换 JSON，最后发布索引。中断后按实际资料库版本选择保留的会话，丢失响应时通过 `review-receipt` 查询操作结果。确认成功后控制器才发布本地状态，保留期间其他目标的编辑。审批和回滚只在应用内由用户触发，MCP 无写入和审批工具。
+
+回归见 `src/ai/reviewVersions.test.ts`、`src/ai/externalReviewBatch.test.ts`、`server/aiConversationDisk.test.ts`、`server/researchLibraryStore.test.ts`、`src/state/researchLibraryController.test.ts`、`e2e/ai-review-versions.spec.ts` 和 `e2e/mewiki-mcp.spec.ts`。
+
 ## 本地资料库存储
 
 SQLite 工作区的笔记目录可能包含尚未载入正文的条目。打开 AI 工作区前由 `ResearchNotebook` 等待当前 controller 补齐正文，避免将占位条目传入快照、建议或撤回。读取完整状态不扩大对话授权。外部 MCP 经 `ResearchLibraryStore.read(libraryId)` 获取带修订号的已保存版本，不直接读取旧 JSON。审阅后仍由 controller 校验基线并保存，旧版来源不能静默覆盖新修订。回归覆盖见 `server/mewikiMcp.test.ts`、`server/sqliteLibrary.test.ts` 和 `e2e/sqlite-library.spec.ts`。

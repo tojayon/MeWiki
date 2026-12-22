@@ -131,7 +131,7 @@ export function guardRemovedContent(before: ResearchNotebookState, after: Resear
     }
   }
 }
-function checkedBlock(state: ResearchNotebookState, value: ResearchNotebookBlock, ownerNoteId?: string): ResearchNotebookBlock {
+export function checkedBlock(state: ResearchNotebookState, value: ResearchNotebookBlock, ownerNoteId?: string): ResearchNotebookBlock {
   if (value.type === 'external' || value.type === 'evidence') return value;
   let result: ResearchNotebookBlock = value;
   if (isResearchRichBlock(value)) result = normalizeResearchRichBlock(value);
@@ -490,9 +490,13 @@ export function nativeEditEffects(before: ResearchNotebookState, after: Research
   const effects: AiNativeEffect[] = [];
   for (const collection of ['notes', 'symbols', 'terms'] as const) {
     const left = before[collection] ?? [], right = after[collection] ?? [];
-    for (const id of new Set([...left, ...right].map(item => item.id))) {
-      const a = left.find(item => item.id === id) ?? null, b = right.find(item => item.id === id) ?? null;
-      if (nativeFingerprint(a) !== nativeFingerprint(b)) effects.push({ collection, id, before: clone(a), after: clone(b), index: Math.max(0, left.findIndex(item => item.id === id)) });
+    if (left === right) continue;
+    const previous = new Map(left.map((item, index) => [item.id, { item, index }]));
+    const current = new Map(right.map(item => [item.id, item]));
+    for (const id of new Set([...previous.keys(), ...current.keys()])) {
+      const row = previous.get(id), a = row?.item ?? null, b = current.get(id) ?? null;
+      if (a !== b && nativeFingerprint(a) !== nativeFingerprint(b))
+        effects.push({ collection, id, before: clone(a), after: clone(b), index: row?.index ?? 0 });
     }
   }
   const beforeMaps = before.theoryMaps ?? (after.theoryMaps ? ensureAiTheoryMaps(before).theoryMaps : undefined);

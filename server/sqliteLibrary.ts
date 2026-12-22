@@ -484,7 +484,7 @@ export class SqliteLibrary {
     if (!head) throw new ResearchLibraryError("历史版本已过期或不存在。", 404);
     return snapshot(this.db, checkedHead(head));
   }
-  save(baseRevision: string, delta: LibraryDelta, limit: number) {
+  save(baseRevision: string, delta: LibraryDelta, limit: number, revision: string = randomUUID()) {
     const head = current(this.db, baseRevision);
     const changes = materializeHeaders(delta, (id) =>
       readValue<ResearchNote>(this.db, "notes", id, head.seq),
@@ -493,7 +493,7 @@ export class SqliteLibrary {
       this.db,
       changes,
       head,
-      { revision: randomUUID(), savedAt: new Date().toISOString() },
+      { revision, savedAt: new Date().toISOString() },
       limit,
     );
   }

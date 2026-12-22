@@ -1,0 +1,190 @@
+import { expect, test } from '@playwright/test';
+import path from 'node:path';
+import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
+import { ResearchLibraryStore } from '../server/researchLibraryStore.ts';
+import { createExternalAiReview } from '../src/ai/externalReview.ts';
+import { openAiWorkspace } from './helpers/ai.ts';
+
+test('isolates one conflict in 32 changes, restores a suggestion and keeps a manual merge reversible after reload', async ({ page, request }, info) => {
+  const settings = process.env.MEWIKI_RESEARCH_SETTINGS;
+  test.skip(!settings || !!process.env.MEWIKI_BASE_URL, 'Requires an isolated local store');
+  const notebook = createNotebookFixture(), noteId = 'fixture-definition', blockId = noteId + ':text';
+  notebook.activeNoteId = noteId;
+  notebook.view = 'notes';
+  const directory = info.outputPath('library');
+  const created = await request.post('/api/research-library/catalog', { headers: { 'X-WebBench-Request': 'research-library' },
+    data: { name: '版本审阅', directory, mode: 'create', notebook } });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  const { id } = await created.json();
+  const store = new ResearchLibraryStore({ settingsFile: path.resolve(settings!) });
+  const { file } = await store.read(id);
+  const call = createExternalAiReview({ libraryId: id, read: async () => file!,
+    archive: (revision, session) => store.archiveExternalAiReview(id, directory, revision, session) });
+  const targets = [noteId, 'fixture-conditions', 'fixture-summary'];
+  for (const target of targets) await call('read_note', { noteId: target });
+  await call('read_block', { noteId, blockId });
+  await call('propose_edit', { action: 'block-update', noteId, blockId, fields: { text: '建议改成新定义。' } });
+  for (let i = 0; i < 31; i++) await call('propose_edit', { action: 'block-insert', noteId: targets[i % 3],
+    blockType: 'paragraph', fields: { text: '示例补充 ' + i } });
+  await call('submit_review');
+  const read = async () => (await store.read(id)).file!.notebook;
+  const first = async () => (await read()).notes.find(note => note.id === noteId)!.blocks[0];
+  const inserts = async () => (await read()).notes.flatMap(note => note.blocks).filter(block =>
+    'text' in block && typeof block.text === 'string' && block.text.startsWith('示例补充'));
+  const note = file!.notebook.notes.find(item => item.id === noteId)!;
+  note.blocks = [{ id: blockId, type: 'paragraph', text: '自己修改的定义。' }];
+  await store.save({ directory, baseRevision: file!.revision, notebook: file!.notebook }, id);
+  await page.addInitScript(() => {
+    localStorage.setItem('mewiki:locale', 'zh-CN');
+    localStorage.setItem('mewiki:research-notebook-mode', 'edit');
+  });
+  await page.goto('/?library=' + id);
+  const ai = await openAiWorkspace(page);
+  const history = ai.getByRole('dialog', { name: '对话历史' });
+  const trigger = ai.getByRole('button', { name: '对话历史', exact: true });
+  await trigger.click();
+  await history.getByLabel('全选待审修改').check();
+  await history.getByRole('button', { name: '同意 32 项' }).click();
+  await expect(history.getByRole('alert')).toContainText('1 项需要核对');
+  expect(await inserts()).toHaveLength(0);
+  await history.screenshot({ path: info.outputPath('conflict.png') });
+  await history.getByRole('button', { name: '先应用其余 31 项' }).click();
+  await expect(ai.getByText('已同意并保存 31 项修改。')).toBeVisible();
+  expect(await inserts()).toHaveLength(31);
+  expect(await first()).toMatchObject({ text: '自己修改的定义。' });
+  if (!await history.isVisible()) await trigger.click();
+  await history.getByLabel('全选待审修改').check();
+  await history.getByRole('button', { name: '移出待审 1 项' }).click();
+  await expect(ai.getByText(/已移出待审 1 项/)).toBeVisible();
+  await page.reload();
+  await openAiWorkspace(page);
+  await trigger.click();
+  await expect(history.getByLabel('全选待审修改')).toHaveCount(0);
+  const versions = page.getByTestId('mewiki-review-versions');
+  const open = async () => {
+    if (!await history.isVisible()) await trigger.click();
+    await history.getByText('外部修改记录（1）').click();
+    await history.getByRole('button', { name: /^查看版本记录/ }).click();
+    await expect(versions).toBeVisible();
+  };
+  await open();
+  const act = (name: string) => versions.getByRole('button', { name, exact: true }).click();
+  await act('恢复待审');
+  await expect(versions.getByRole('alert')).toContainText('同一处内容有不同改动');
+  await expect(versions).toContainText('自己修改的定义。');
+  await expect(versions).toContainText('建议改成新定义。');
+  await expect(versions).toContainText('通用内容。');
+  await act('手动合并');
+  await versions.getByRole('textbox', { name: /合并结果/ }).fill('保留自己的定义，补充新定义。');
+  await act('返回编辑');
+  await expect(versions.getByRole('button', { name: '放弃合并稿' })).toBeVisible();
+  await act('继续合并');
+  await expect(versions.getByRole('textbox', { name: /合并结果/ })).toHaveValue('保留自己的定义，补充新定义。');
+  await versions.screenshot({ path: info.outputPath('manual.png') });
+  await act('应用合并结果');
+  await expect.poll(first).toMatchObject({ text: '保留自己的定义，补充新定义。' });
+  await page.reload();
+  await openAiWorkspace(page);
+  await open();
+  await act('撤回此修改');
+  await expect.poll(first).toMatchObject({ text: '自己修改的定义。' });
+  await expect(versions.getByText('已解决冲突', { exact: true })).toBeVisible();
+  await versions.getByText('已解决冲突', { exact: true }).click();
+  await act('以此版本合并');
+  await expect(versions.getByRole('textbox', { name: /合并结果/ })).toHaveValue('保留自己的定义，补充新定义。');
+  await act('应用合并结果');
+  await expect.poll(first).toMatchObject({ text: '保留自己的定义，补充新定义。' });
+  await act('撤回此修改');
+  await expect.poll(first).toMatchObject({ text: '自己修改的定义。' });
+  await act('采用 AI 建议');
+  await act('确认采用 AI 建议');
+  await expect.poll(first).toMatchObject({ text: '建议改成新定义。' });
+  await versions.screenshot({ path: info.outputPath('versions.png') });
+  await act('撤回此修改');
+  await expect.poll(first).toMatchObject({ text: '自己修改的定义。' });
+  await act('恢复待审');
+  await expect(versions.getByRole('button', { name: '移出待审', exact: true })).toBeEnabled();
+  await page.setViewportSize({ width: 750, height: 720 });
+  await expect.poll(() => versions.evaluate(el => el.scrollWidth <= el.clientWidth + 1 &&
+    [...el.querySelectorAll('.mewiki-version-content, .mewiki-version-columns, .mewiki-ai-review-toolbar')].every(item =>
+      item.scrollWidth <= item.clientWidth + 1))).toBe(true);
+  await expect(page.locator('.research-note-outline').first()).toBeHidden();
+  await expect(page.getByTestId('mewiki-ai-launcher')).toBeHidden();
+  await expect(versions.getByRole('button', { name: '移出待审', exact: true })).toBeInViewport();
+  await versions.screenshot({ path: info.outputPath('narrow.png') });
+  await act('返回编辑');
+  await trigger.click();
+  await expect(history.getByText('1 批 · 1 项')).toBeVisible();
+  await history.getByLabel('全选待审修改').check();
+  await history.getByRole('button', { name: '同意 1 项' }).click();
+  await history.getByRole('button', { name: '处理冲突' }).click();
+  await act('移出待审');
+  await expect(versions.getByRole('button', { name: '恢复待审' })).toBeEnabled();
+  await act('下一项建议');
+  const columns = versions.locator('.mewiki-version-content > .mewiki-version-columns > section');
+  await expect(columns.nth(0).locator('pre')).toHaveText('示例补充 0');
+  await expect(columns.nth(1).locator('pre')).toHaveText('示例补充 0');
+  await expect(columns.nth(2)).toContainText('—');
+  await act('撤回本批同时应用的 31 项');
+  await expect.poll(inserts).toHaveLength(0);
+  expect(await first()).toMatchObject({ text: '自己修改的定义。' });
+  await act('再次应用');
+  await expect.poll(inserts).toHaveLength(1);
+});
+
+test('keeps a failed approval pending and checks the receipt after losing a successful response', async ({ page, request }, info) => {
+  const settings = process.env.MEWIKI_RESEARCH_SETTINGS;
+  test.skip(!settings || !!process.env.MEWIKI_BASE_URL, 'Requires an isolated local store');
+  const notebook = createNotebookFixture(), noteId = 'fixture-definition';
+  notebook.activeNoteId = noteId;
+  notebook.view = 'notes';
+  const directory = info.outputPath('library');
+  const created = await request.post('/api/research-library/catalog', { headers: { 'X-WebBench-Request': 'research-library' },
+    data: { name: '中断恢复', directory, mode: 'create', notebook } });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  const { id } = await created.json();
+  const store = new ResearchLibraryStore({ settingsFile: path.resolve(settings!) });
+  const { file } = await store.read(id);
+  const call = createExternalAiReview({ libraryId: id, read: async () => file!,
+    archive: (revision, session) => store.archiveExternalAiReview(id, directory, revision, session) });
+  await call('read_note', { noteId });
+  await call('propose_edit', { action: 'block-insert', blockType: 'paragraph', noteId, fields: { text: '只写一次' } });
+  await call('submit_review');
+  const inserted = async () => (await store.read(id)).file!.notebook.notes.find(item => item.id === noteId)!.blocks
+    .filter(block => 'text' in block && block.text === '只写一次').length;
+  await page.addInitScript(() => {
+    localStorage.setItem('mewiki:locale', 'zh-CN');
+    localStorage.setItem('mewiki:research-notebook-mode', 'edit');
+  });
+  await page.goto('/?library=' + id);
+  const ai = await openAiWorkspace(page);
+  const history = ai.getByRole('dialog', { name: '对话历史' });
+  const trigger = ai.getByRole('button', { name: '对话历史', exact: true });
+  await trigger.click();
+  await history.getByLabel('全选待审修改').check();
+  let attempts = 0;
+  await page.route('**/ai-conversations?*operation=save-reviews', async route => {
+    attempts++;
+    if (attempts === 1) return route.fulfill({ status: 503, json: { error: '暂时无法写入' } });
+    if (attempts === 2) { await route.fetch(); return route.abort('failed'); }
+    return route.continue();
+  });
+  const approve = history.getByRole('button', { name: '同意 1 项', exact: true });
+  await approve.click();
+  await expect(history.getByRole('alert')).toContainText('暂时无法写入');
+  await expect(approve).toBeEnabled();
+  expect(await inserted()).toBe(0);
+  await approve.click();
+  await expect(ai.getByText('已同意并保存 1 项修改。')).toBeVisible();
+  expect(attempts).toBe(2);
+  expect(await inserted()).toBe(1);
+  await page.reload();
+  await openAiWorkspace(page);
+  await trigger.click();
+  await expect(history.getByText('外部修改记录（1）')).toBeVisible();
+  await expect(history.getByLabel('全选待审修改')).toHaveCount(0);
+  await history.getByText('外部修改记录（1）').click();
+  await history.getByRole('button', { name: /^查看版本记录/ }).click();
+  await page.getByTestId('mewiki-review-versions').getByRole('button', { name: '撤回此修改', exact: true }).click();
+  await expect.poll(inserted).toBe(0);
+});

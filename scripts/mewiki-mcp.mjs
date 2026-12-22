@@ -33,7 +33,7 @@ const call = createExternalAiReview({
   archive: (revision, session) => store.archiveExternalAiReview(libraryId, directory, revision, session),
 });
 
-const server = new Server({ name: 'mewiki-mcp', version: '1.2.0' }, {
+const server = new Server({ name: 'mewiki-mcp', version: '1.3.0' }, {
   capabilities: { tools: {} },
   instructions: externalAiInstructions,
 });

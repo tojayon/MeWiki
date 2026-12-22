@@ -223,6 +223,7 @@ import {
   createReadingPanes,
   detachReadingPane,
   openReadingPane,
+  readingPaneOrder,
   selectReadingPrimary,
   splitReadingPane,
 } from "../state/researchReadingPanes.ts";
@@ -256,7 +257,7 @@ type RightSidebarView = 'outline' | 'backlinks' | 'recipe' | 'tabs' | 'ai';
 
 function revealPaneInRail(rail: HTMLDivElement | null, id: string) {
   if (!rail) return;
-  const pane = [...rail.querySelectorAll<HTMLElement>('[data-reading-pane-id]')].find(element => element.dataset.readingPaneId === id);
+  const pane = [...rail.querySelectorAll<HTMLElement>('.research-workspace-pane')].find(element => element.dataset.workspacePane === id);
   if (!pane) return;
   const bounds = rail.getBoundingClientRect(), rect = pane.getBoundingClientRect();
   if (rect.left < bounds.left) rail.scrollLeft += rect.left - bounds.left;
@@ -968,7 +969,7 @@ export default function ResearchNotebook({
     revealPaneInRail(readingRail.current, target);
   }, [
     synchronizedReading.activeId,
-    synchronizedReading.panes.length,
+    synchronizedReading.panes,
     readingScope,
     showingNotes,
   ]);
@@ -2679,6 +2680,7 @@ export default function ResearchNotebook({
     }
   };
   const canSplitWorkspaceTab = (id: string) => {
+    if (!showingNotes || !primaryPane || activeImagePage) return false;
     if (extraPanes.some(pane => pane.id === id)) return true;
     const page = [...openedWorkspacePages, ...(activeWorkspacePage ? [activeWorkspacePage] : [])]
       .find(item => workspacePageKey(item) === id);
@@ -2687,14 +2689,17 @@ export default function ResearchNotebook({
   const splitWorkspaceTab = (id: string, side: 'left' | 'right') => {
     const pane = extraPanes.find(item => item.id === id);
     if (pane) {
+      revealReadingPane.current = pane.id;
       setReading(current => splitReadingPane(current, pane, side));
       return;
     }
     const page = [...openedWorkspacePages, ...(activeWorkspacePage ? [activeWorkspacePage] : [])]
       .find(item => workspacePageKey(item) === id);
     if (page?.kind === 'note' || page?.kind === 'formula') {
+      const paneId = crypto.randomUUID();
+      revealReadingPane.current = paneId;
       setReading(current => splitReadingPane(current, {
-        id: crypto.randomUUID(), noteId: page.id, ...(page.kind === 'formula' ? { blockId: page.blockId } : {}),
+        id: paneId, noteId: page.id, ...(page.kind === 'formula' ? { blockId: page.blockId } : {}),
       }, side));
     }
   };
@@ -2707,10 +2712,45 @@ export default function ResearchNotebook({
     showingNotes ? synchronizedReading.panes : [],
     activeWorkspacePage,
   );
-  const workspaceTabs = workspaceTabState.tabs;
+  const splitTabs = new Map(workspaceTabState.tabs.filter(tab => extraPanes.some(pane => pane.id === tab.id)).map(tab => [tab.id, tab]));
+  const primaryTabs = workspaceTabState.tabs.filter(tab => !splitTabs.has(tab.id));
+  const readingPanes = primaryPane
+    ? [...synchronizedReading.panes].sort((a, b) => readingPaneOrder(synchronizedReading, a.id) - readingPaneOrder(synchronizedReading, b.id))
+    : [{ id: 'primary', noteId: note.id, parentId: null }];
+  const hasReadingTabStrips = showingNotes && !activeImagePage && !emptyLibrary;
+  const workspaceTabGroups = hasReadingTabStrips
+    ? readingPanes.map(pane => {
+      const tab = splitTabs.get(pane.id);
+      return { id: pane.id, tabs: pane.id === 'primary' ? primaryTabs : tab ? [tab] : [] };
+    })
+    : [{ id: 'primary', tabs: primaryTabs }];
+  const workspaceTabs = workspaceTabGroups.flatMap(group => group.tabs);
   if (workspaceTabState.next !== workspaceSession) setWorkspaceSession(() => workspaceTabState.next);
-  const activeWorkspaceTabId = activeImagePageKey ?? (showingNotes && activeReadingPane?.id !== 'primary' && activeReadingPane?.id
-    ? activeReadingPane.id : currentFormulaKey ?? currentPageKey);
+  const primaryWorkspaceTabId = activeImagePageKey ?? currentFormulaKey ?? currentPageKey;
+  const activeWorkspaceTabId = hasReadingTabStrips && activeReadingPane?.id !== 'primary' && activeReadingPane?.id
+    ? activeReadingPane.id : primaryWorkspaceTabId;
+  const workspaceTabStrip = (index: number) => {
+    const group = workspaceTabGroups[index];
+    if (!group?.tabs.length) return null;
+    return <ResearchWorkspaceTabStrip
+      tabs={group.tabs}
+      activeId={group.id === 'primary' ? primaryWorkspaceTabId : group.id}
+      paneNumber={workspaceTabGroups.length > 1 ? index + 1 : undefined}
+      paneActive={workspaceTabGroups.length === 1 || group.id === activeReadingPane?.id}
+      onSelect={selectWorkspaceTab}
+      onClose={closeWorkspaceTab}
+      onPin={id => setWorkspaceSession(current => toggleWorkspacePin(current, id))}
+      onMove={(id, target, after) => setWorkspaceSession(current => moveWorkspaceTab(current, id, target, after))}
+      onSplit={splitWorkspaceTab}
+      canSplit={canSplitWorkspaceTab}
+    />;
+  };
+  const wrapReadingPane = (id: string, index: number, content: ReactNode) => (
+    <div key={id} className="research-workspace-pane" data-workspace-pane={id}>
+      {hasReadingTabStrips && workspaceTabStrip(index)}
+      {content}
+    </div>
+  );
   useWorkspaceScroll({
     scope: library.status === 'loading' ? null : workspaceSessionScope,
     shell: notebookShell,
@@ -2913,18 +2953,8 @@ export default function ResearchNotebook({
                 <button type="button" onClick={() => void controller.synchronize().then(() => controller.loadNotes(requiredBodies)).catch(() => {})}>{t("重试")}</button></> : t("正在读取本地资料库…")}</div>
           ) : (
             <ResearchTagTreeToolbarContext.Provider value={{ target: categoryToolbar, setTarget: setCategoryToolbar }}>
-              {workspaceTabs.length > 0 && <ResearchWorkspaceTabStrip
-                tabs={workspaceTabs}
-                activeId={activeWorkspaceTabId}
-                onSelect={selectWorkspaceTab}
-                onClose={closeWorkspaceTab}
-                onPin={id => setWorkspaceSession(current => toggleWorkspacePin(current, id))}
-                onMove={(id, target, after) => setWorkspaceSession(current => moveWorkspaceTab(current, id, target, after))}
-                onSplit={splitWorkspaceTab}
-                canSplit={canSplitWorkspaceTab}
-              />}
               <div
-                className={`research-notebook-layout${sidebarCollapsed ? " is-sidebar-collapsed" : ""}${outlineCollapsed ? " has-right-ribbon" : " has-outline"}`}
+                className={`research-notebook-layout${sidebarCollapsed ? " is-sidebar-collapsed" : ""}${outlineCollapsed ? " has-right-ribbon" : " has-outline"}${!hasReadingTabStrips && primaryTabs.length ? " has-workspace-tab-row" : ""}`}
                 data-left-peek={leftPeek || undefined}
                 data-right-peek={rightPeek || undefined}
                 onClick={event => {
@@ -2932,6 +2962,7 @@ export default function ResearchNotebook({
                   if (event.target.closest('.research-notebook-sidebar [data-research-choice], .research-dictionary-sidebar [data-research-choice], .theory-document-list-item')) closeEdgePanel();
                 }}
               >
+                {!hasReadingTabStrips && workspaceTabStrip(0)}
                 <div className="research-sidebar-navigation">
                   <ResearchSidebarTabs className={`research-notebook-mode-tabs${sidebarCollapsed ? ' research-sidebar-ribbon' : ''}`}
                     label={t('科研笔记视图')} vertical={sidebarCollapsed} selected={sidebarView} expanded={leftPeek ? sidebarView : undefined}
@@ -3093,7 +3124,8 @@ export default function ResearchNotebook({
                       style={{ "--research-note-display-width": noteWidth === "full" ? "none" : `${noteWidth}mm` } as CSSProperties}
                       aria-label={t("笔记分屏阅读")}
                     >
-                      {primaryPane ? (
+                      {readingPanes.map((pane, index) => {
+                        if (pane.id === "primary") return wrapReadingPane(pane.id, index, primaryPane ? (
                         <ResearchNoteLinkContext.Provider
                           value={{
                             notes: state.notes,
@@ -3536,15 +3568,12 @@ export default function ResearchNotebook({
                             {t("重新打开当前笔记")}</button>
                           {windowActions}
                         </div>
-                      )}
-                      {extraPanes.map((pane) => {
+                      ));
                         const targetNote = state.notes.find(
                           (note) => note.id === pane.noteId,
                         );
-                        return (
-                          targetNote && (
+                        return targetNote && wrapReadingPane(pane.id, index, (
                             <ResearchReadingPane
-                              key={pane.id}
                               pane={pane}
                               note={targetNote}
                               state={state}
@@ -3589,8 +3618,7 @@ export default function ResearchNotebook({
                                 else readingContents.current.delete(pane.id);
                               }}
                             />
-                          )
-                        );
+                        ));
                       })}
                       <ResearchReadingConnections
                         railRef={readingRail}

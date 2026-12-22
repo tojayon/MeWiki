@@ -66,8 +66,10 @@ a.research-note-link[aria-disabled="true"] { cursor: default; }
 .research-reading-connections { position: absolute; top: 0; left: 0; z-index: 4; overflow: hidden; pointer-events: none; }
 .research-reading-connections path { fill: none; stroke: var(--mewiki-ui-info); stroke-width: 2px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .research-reading-source-highlight { fill: var(--mewiki-ui-hover); fill-opacity: .28; }
-.research-reading-rail > .research-notebook-editor { flex: 1 0 100%; width: 100%; }
-.research-reading-rail.has-splits > :is(.research-notebook-editor, .research-reading-pane) { flex: 1 0 min(420px, 100%); width: min(420px, 100%); min-width: 0; border-right: 1px solid var(--mewiki-ui-border); box-sizing: border-box; }
+.research-workspace-pane { display: flex; flex: 1 0 100%; flex-direction: column; min-width: 0; min-height: 0; }
+.research-reading-rail.has-splits > .research-workspace-pane { flex-basis: min(420px, 100%); box-sizing: border-box; }
+.research-workspace-pane + .research-workspace-pane { border-inline-start: 1px solid var(--mewiki-ui-border); }
+.research-workspace-pane > :is(.research-notebook-editor, .research-reading-pane) { flex: 1 1 auto; min-width: 0; }
 .research-reading-pane { display: flex; flex-direction: column; min-height: 0; color: var(--mewiki-ui-ink); background: var(--mewiki-ui-surface); }
 .research-reading-pane-header { display: flex; box-sizing: border-box; height: 42px; flex: 0 0 42px; align-items: center; gap: 6px; min-width: 0; border-bottom: 1px solid var(--mewiki-ui-border); padding: 5px 8px; background: var(--mewiki-ui-sidebar); color: var(--mewiki-ui-ink); }
 .research-reading-pane-header > svg { flex: 0 0 auto; color: var(--mewiki-ui-accent); }

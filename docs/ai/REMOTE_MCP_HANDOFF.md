@@ -16,6 +16,10 @@
 
 术语有可用关联符号时，`read_dictionary_entry` 还返回 `entry.linkedSymbol` 与 `entry.referenceWithSymbolMarkdown`。直接复制组合 Markdown 可在正文或公式解释说明同时显示术语和符号。符号读取中可用 `entry.linkedTerm` 查找术语定义。这些字段经同一个已授权资料库快照解析。
 
+## 对话历史中的批量审阅
+
+本地版按笔记聚合待审建议。MCP 每批最多 120 项，`get_capabilities.review` 和 `propose_edit` 回执提供数量。服务版整合时需核对单批字节限制，并为外部建议接入 `AiConversationStore.reviews`。列表只需返回本账户本资料库的待审摘要和修订号。批量读写须在同一事务核验全部归属、版本及授权。提交回执包含读取时的版本和提交时间。保存适配器需要把笔记增量与审批记录一起提交，按操作 ID 查询丢失的回执。保留 `externalReview.events` 和实际变更，支持单独移出、恢复、解决冲突和撤回。外部智能体只能提出建议。完成适配前，其他存储继续使用原有的单段对话审阅入口。
+
 ## 服务版实现
 
 1. 先检查现有线上认证、ACL、资料库版本和会话存储。提供标准的 MCP Streamable HTTP HTTPS 端点，按 MCP 客户端能力接入 OAuth 授权，使用短期、受众受限的访问凭据。账号只能明确授予一个库，分别控制读取和提交建议。退出授权或权限变化时立即终止访问。

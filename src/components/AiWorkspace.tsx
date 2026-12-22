@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, ArrowUpRight, Check, ChevronDown, Copy, Cpu, Eraser, Eye, FileText, GitCompareArrows, Info, LibraryBig, ListTree, MessageSquareText, Pencil, Play, RotateCcw, Settings2, Sparkles, Square, Undo2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpRight, Check, ChevronDown, Copy, Cpu, Eraser, Eye, FileText, GitCompareArrows, GitBranch, Info, LibraryBig, ListTree, MessageSquareText, Pencil, Play, RotateCcw, Settings2, Sparkles, Square, Undo2, X } from 'lucide-react';
 import AiMascot from './AiMascot.tsx';
 import * as localAiClient from '../ai/client.ts';
 import type { AiClient } from '../ai/client.ts';
@@ -14,6 +14,7 @@ import { aiTextSelectionError, type AiTextSelection } from '../ai/textSelection.
 import { aiConversationHasContent, aiConversationTitle, identifyAiConversation, listAiConversations, touchAiConversation, type AiConversationSummary } from '../ai/conversations.ts';
 import { openAiConversationStore, type AiConversationStore } from '../ai/conversationStore.ts';
 import { openDiskAiConversationStore } from '../ai/diskConversationStore.ts';
+import { externalSubmission, planExternalApprovals, recordExternalAdjustment, ReviewConflict, reviewMetadata, reviewSelection, submissionBatches, summarizeExternalReview, type ReviewBatch, type ReviewDecision } from '../ai/externalReviewBatch.ts';
 import { finishAiUsage } from '../ai/usage.ts';
 import { createAiToolContext } from '../ai/tools.ts';
 import { enabledSimulationSource } from '../ai/simulationAccess.ts';
@@ -34,6 +35,7 @@ import { useLibraryWorkspace } from '../state/LibraryWorkspaceContext.ts';
 import type { ResearchLibrarySnapshot } from '../state/researchLibraryController.ts';
 import { useResearchLibrary } from '../state/useResearchNotebook.ts';
 import AiProposalReview from './AiProposalReview.tsx';
+import AiReviewVersions from './AiReviewVersions.tsx';
 import AiUsagePanel from './AiUsagePanel.tsx';
 import AiMemoryPanel from './AiMemoryPanel.tsx';
 import AiReferencePicker from './AiReferencePicker.tsx';
@@ -151,7 +153,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
   const [session, setSession] = useState(() => identifyAiConversation(createAiSession(libraryId)));
   useEffect(() => { onTaskStatusChange?.(session.status); }, [onTaskStatusChange, session.status]);
   const sessionRef = useRef(session);
-  const [savedConversations, setSavedConversations] = useState<AiConversationSummary[]>([]);
+  const [savedConversations, setSavedConversations] = useState<AiConversationSummary[] | null>(null);
   const [activePanel, setActivePanel] = useState<'history' | 'usage' | 'model' | 'quick' | 'memory' | 'references' | 'skills' | 'help' | null>(null);
   const popoverRoot = useRef<HTMLElement>(null);
   const closePopover = () => {
@@ -188,6 +190,9 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
   const [storageAttempt, setStorageAttempt] = useState(0);
   const [legacyWarning, setLegacyWarning] = useState(false);
   const [conversationError, setConversationError] = useState('');
+  const [historyConflict, setHistoryConflict] = useState<ReviewConflict>();
+  const [applyingReviews, setApplyingReviews] = useState(false);
+  const [historyReviewsEnabled, setHistoryReviewsEnabled] = useState(false);
   const [actionError, setActionError] = useState('');
   const [imagePasteError, setImagePasteError] = useState('');
   const [imagePastePending, setImagePastePending] = useState(false);
@@ -200,7 +205,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
   const [adjustingIds, setAdjustingIds] = useState<string[]>([]);
   const adjustingChanged = useCallback((id: string, editing: boolean) => setAdjustingIds(ids => editing ? ids.includes(id) ? ids : [...ids, id] : ids.includes(id) ? ids.filter(item => item !== id) : ids), []);
   const [clearing, setClearing] = useState(false);
-  const [previewSelection, setPreviewSelection] = useState<{ id: string; location: string; focus?: number } | null>(null);
+  const [previewSelection, setPreviewSelection] = useState<{ id: string; location: string; focus?: number; versions?: boolean } | null>(null);
   const reviewFocus = useRef(0);
   const [liveDraft, setLiveDraft] = useState<AiProposal | null>(null);
   const [liveFollowing, setLiveFollowing] = useState(false);
@@ -292,7 +297,8 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     if (!open) { setActivePanel(panel => panel === 'history' ? null : panel); return; }
     const store = conversationStore.current;
     if (!store || mutatingRef.current) return;
-    setConversationError(''); setActionError('');
+    setConversationError(''); setActionError(''); setHistoryConflict(undefined);
+    setSavedConversations(null);
     setActivePanel('history');
     try {
       const sessions = await store.list();
@@ -312,6 +318,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
           : await openAiConversationStore(libraryId, localStorage, recovery);
         if (!active) return;
         conversationStore.current = store;
+        setHistoryReviewsEnabled(!!store.reviews);
         savedSnapshot.current = store.recovered ? null : store.session;
         publish(store.session, 'none');
         setLegacyWarning(!!store.legacyWarning);
@@ -631,7 +638,15 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     void activateConversation(identifyAiConversation(createAiSession(libraryId)));
   }
   function clearSession() {
-    void activateConversation(identifyAiConversation(createAiSession(libraryId), sessionRef.current.conversationId));
+    const current = sessionRef.current;
+    const blank = identifyAiConversation(createAiSession(libraryId), current.conversationId);
+    const submission = externalSubmission(current);
+    if (!submission) { void activateConversation(blank); return; }
+    const ids = new Set(submission.proposals.map(item => item.id));
+    void activateConversation({ ...blank, conversationTitle: current.conversationTitle, proposals: submission.proposals,
+      sourceIds: [...new Set(submission.proposals.map(item => item.targetId))], externalReview: reviewMetadata(current),
+      changes: current.changes.filter(item => ids.has(item.proposalId)), appliedIds: current.appliedIds.filter(id => ids.has(id)),
+      mergedIds: current.mergedIds?.filter(id => ids.has(id)), rejectedIds: current.rejectedIds?.filter(id => ids.has(id)) });
   }
   function selectConversation(target: AiConversationSummary) {
     if (mutatingRef.current) return;
@@ -769,6 +784,12 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     if (reason) { setActionError(reason); return; }
     const current = sessionRef.current;
     if (!current.proposals.includes(proposal) || isAiProposalApplied(current, proposal.id)) return;
+    if (submitted.has(proposal.id)) {
+      const ok = await approveReviewBatches(submissionBatches(current, [proposal.id]), { action: restore ? 'restore' : 'archive' });
+      if (ok && restore) selectReview(proposal.id);
+      else if (ok && previewSelection && !previewSelection.versions) continueReview(sessionRef.current, proposal);
+      return;
+    }
     const next: AiSession = { ...current, rejectedIds: restore ? (current.rejectedIds ?? []).filter(id => id !== proposal.id) : [...new Set([...(current.rejectedIds ?? []), proposal.id])] };
     if (!await saveBeforeChanging(next)) return;
     setActionError(''); setNotice('');
@@ -782,8 +803,15 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     if (reason) throw new Error(reason);
     const current = sessionRef.current;
     if (!current.proposals.includes(proposal) || isAiProposalApplied(current, proposal.id) || current.rejectedIds?.includes(proposal.id)) return false;
-    const adjusted = reviseAiProposal(snapshot.notebook, proposal, adjustment, libraryId, current.changes);
-    const next = { ...current, proposals: current.proposals.map(item => item.id === proposal.id ? adjusted : item) };
+    const external = submitted.has(proposal.id);
+    const source = external && proposal.before && 'blocks' in proposal.before
+      ? { ...snapshot.notebook, notes: snapshot.notebook.notes.map(note => note.id === proposal.targetId ? proposal.before as typeof note : note) }
+      : snapshot.notebook;
+    const adjusted = reviseAiProposal(source, proposal, adjustment, libraryId, current.changes);
+    const next: AiSession = { ...current, proposals: current.proposals.map(item => item.id === proposal.id ? adjusted : item) };
+    if (external && proposal.kind === 'native' && adjusted.kind === 'native') {
+      next.externalReview = recordExternalAdjustment(current, proposal, adjusted, snapshot.revision);
+    }
     if (!await saveBeforeChanging(next)) return false;
     setActionError(''); setNotice('');
     return true;
@@ -791,7 +819,18 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
   async function changeProposal(proposal: AiProposal, undo = false, group?: AiProposal[], keepReview = false) {
     if (mutatingRef.current || sessionRef.current.status === 'running') return;
     if (!undo && (group ?? [proposal]).some(item => adjustingIds.includes(item.id))) return;
-    if (!sessionRef.current.proposals.some(item => item.id === proposal.id)) return;
+    const original = sessionRef.current;
+    if (!original.proposals.includes(proposal)) return;
+    if (submitted.has(proposal.id)) {
+      const ids = (group ?? [proposal]).map(item => item.id);
+      if (!ids.every(id => submitted.has(id))) return;
+      const ok = await approveReviewBatches(submissionBatches(original, ids), { action: undo ? 'undo' : 'apply' });
+      if (ok && !previewSelection?.versions) {
+        if (keepReview || undo && previewSelection) continueReview(sessionRef.current, proposal);
+        else if (!undo) closeReview();
+      }
+      return;
+    }
     const { readOnly: currentReadOnly, switching } = access.current;
     const reason = unavailableReason(controller.getSnapshot(), currentReadOnly, switching);
     if (reason) { setActionError(reason); return; }
@@ -827,7 +866,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
         nextSession = { ...current, changes: [...current.changes, ...result.changes], appliedIds,
           mergedIds: [...(current.mergedIds ?? []), ...result.mergedIds] };
       }
-      const pending = nextSession.proposals.filter(item => !isAiProposalApplied(nextSession, item.id) && !nextSession.rejectedIds?.includes(item.id));
+      const pending = nextSession.proposals.filter(item => !submitted.has(item.id) && !isAiProposalApplied(nextSession, item.id) && !nextSession.rejectedIds?.includes(item.id));
       const rebased = new Map(rebaseAiReviewProposals(snapshot.notebook, nextState, pending, libraryId, current.changes).map(item => [item.id, item]));
       nextSession = { ...nextSession, proposals: nextSession.proposals.map(item => rebased.get(item.id) ?? item) };
       // Record approval before changing the notebook, including when its durable save later fails.
@@ -849,6 +888,104 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     } catch (cause) {
       if (mounted.current && generation.current === token) setActionError(errorMessage(cause));
     } finally { mutatingRef.current = false; if (mounted.current) setMutating(false); }
+  }
+  async function openReviewBatch(id: string, proposalId?: string) {
+    if (mutatingRef.current || adjustingIds.length || clearing) return;
+    if (id !== sessionRef.current.conversationId && !await activateConversation(id)) return;
+    setActivePanel(null); setActionError('');
+    if (proposalId && reviewHost && sessionRef.current.proposals.some(item => item.id === proposalId))
+      selectReview(proposalId);
+  }
+  function selectVersions(id: string) {
+    pauseLiveReview();
+    setActivePanel(null); setActionError(''); setConversationError(''); setNotice('');
+    setPreviewSelection({ id, location: reviewLocationRef.current, versions: true });
+  }
+  async function openVersions(id: string, proposalId?: string) {
+    if (!reviewHost || mutatingRef.current || adjustingIds.length || clearing) return;
+    if (id !== sessionRef.current.conversationId && !await activateConversation(id)) return;
+    const proposals = externalSubmission(sessionRef.current)?.proposals;
+    const item = proposals?.find(item => item.id === proposalId) ?? proposals?.[0];
+    if (item) selectVersions(item.id);
+  }
+  async function approveReviewBatches(batches: ReviewBatch[], decision: ReviewDecision = { action: 'apply' }) {
+    const store = conversationStore.current, current = sessionRef.current, token = generation.current;
+    if (!store?.reviews || mutatingRef.current || !batches.length || current.status === 'running' ||
+        adjustingIds.length || clearing || storageError || materialImporting || imagePastePending) return false;
+    const metadataOnly = decision.action === 'archive' || decision.action === 'restore';
+    const fromHistory = activePanel === 'history';
+    const expected = decision.action === 'resolve' || decision.resolveUndo ? library.notebook : undefined;
+    const checkAccess = () => {
+      const snapshot = controller.getSnapshot();
+      const reason = unavailableReason(snapshot, access.current.readOnly, access.current.switching);
+      if (reason) throw new Error(reason);
+      if (!mounted.current || token !== generation.current || store !== conversationStore.current || sessionRef.current !== current)
+        throw new Error('待审建议已变化，请重新打开对话历史后再试。');
+      return snapshot;
+    };
+    mutatingRef.current = true; setMutating(true); setApplyingReviews(true);
+    setConversationError(''); setHistoryConflict(undefined); setNotice(''); setActionError('');
+    if (writeTimer.current !== null) clearTimeout(writeTimer.current);
+    writeTimer.current = null;
+    try {
+      const selection = reviewSelection(batches);
+      checkAccess();
+      if (savedSnapshot.current !== current && !await persist(current)) return false;
+      if (!metadataOnly) {
+        await controller.flush();
+        await controller.loadNotes();
+      }
+      checkAccess();
+      const originals = await store.reviews.read(selection);
+      const snapshot = checkAccess();
+      if (expected && expected !== snapshot.notebook) throw new Error('笔记在保存建议时已变化，请重新核对后再试。');
+      const { notebook, updates, sameCount } = planExternalApprovals(snapshot.notebook, libraryId, selection, originals,
+        { ...decision, baseRevision: snapshot.revision });
+      const reviews = store.reviews;
+      const { revisions } = notebook === snapshot.notebook ? await reviews.save(updates)
+        : await controller.commitReviewedChanges(snapshot.notebook, notebook, write => reviews.save(updates, write));
+      const active = updates.find(item => item.session.conversationId === current.conversationId);
+      if (active) {
+        savedSnapshot.current = active.session;
+        publish(active.session, 'none');
+        if (fromHistory && !previewSelection?.versions) setPreviewSelection(null);
+        pauseLiveReview();
+      }
+      const summaries = new Map(updates.map(({ session }, i) => [session.conversationId, {
+        review: summarizeExternalReview(session), reviewRevision: revisions[i],
+      }]));
+      setSavedConversations(list => list?.map(item => ({ ...item, ...summaries.get(item.conversationId) })) ?? null);
+      if (notebook !== snapshot.notebook) {
+        const saved = controller.getSnapshot();
+        if (saved.cacheError) throw new Error(saved.cacheError);
+        if (saved.status === 'error' || saved.status === 'conflict') throw new Error(saved.error || '请先处理资料库的保存错误或冲突。');
+      }
+      if (mounted.current && generation.current === token) {
+        const count = batches.reduce((sum, item) => sum + item.ids.length, 0);
+        setNotice(decision.action === 'archive' ? t`已移出待审 ${count} 项，可从版本记录恢复。`
+          : decision.action === 'restore' ? t`已恢复待审 ${count} 项。`
+          : decision.action === 'undo' ? count === 1 ? t('此项修改已撤回并保存。') : t`已撤回并保存 ${count} 项修改。`
+          : sameCount ? t`已保存 ${count - sameCount} 项，另有 ${sameCount} 项与当前内容一致。`
+          : !fromHistory && count === 1 ? t('建议已应用并保存。') : t`已同意并保存 ${count} 项修改。`);
+      }
+      return true;
+    } catch (cause) {
+      if (mounted.current && generation.current === token) {
+        if (cause instanceof ReviewConflict) {
+          if (fromHistory) setHistoryConflict(cause);
+          else if (!previewSelection?.versions && reviewHost) selectVersions(cause.batch.proposalId);
+          else setActionError(cause.message);
+        } else {
+          const message = errorMessage(cause);
+          if (fromHistory) setConversationError(message);
+          setActionError(message);
+        }
+      }
+      return false;
+    } finally {
+      mutatingRef.current = false;
+      if (mounted.current) { setMutating(false); setApplyingReviews(false); }
+    }
   }
   function openSource(noteId: string) {
     const snapshot = controller.getSnapshot();
@@ -881,9 +1018,13 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     liveFollow.current = true; setLiveFollowing(true);
     if (running) setPreviewSelection({ id: draftRef.current?.id ?? lastGenerated.current?.id ?? 'live:waiting', location: reviewLocation });
   }
+  const submission = historyReviewsEnabled ? externalSubmission(session) : undefined;
+  const submitted = new Set(submission?.proposals.map(item => item.id));
   const pendingProposals = session.proposals.filter(proposal => !isAiProposalApplied(session, proposal.id) && !session.rejectedIds?.includes(proposal.id));
   const previewProposal = liveDraft?.id === previewId ? liveDraft : pendingProposals.find(proposal => proposal.id === previewId);
-  const showReview = !!previewSelection && (!!previewProposal || running && previewId === 'live:waiting');
+  const externalPreview = !!previewProposal && submitted.has(previewProposal.id);
+  const versions = previewSelection?.versions && submission?.proposals.find(item => item.id === previewId);
+  const showReview = !versions && !!previewSelection && (!!previewProposal || running && previewId === 'live:waiting');
   const lastMessage = session.history.at(-1);
   const showOutput = !!session.output && !(lastMessage?.role === 'assistant' && lastMessage.content === session.output) || lastMessage?.role !== 'assistant' && !!session.tools.length;
   const messages = showOutput ? [...session.history, { role: 'assistant' as const, content: session.output, providerName: session.providerName, model: session.model }] : session.history;
@@ -1085,15 +1226,19 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
         const rejected = session.rejectedIds?.includes(proposal.id);
         const decidingDisabled = running || mutating || !!blockedReason || !!storageError || adjustingIds.includes(proposal.id);
         const change = session.changes.find(item => item.proposalId === proposal.id);
-        const last = !!change && latestChange(session.changes, change);
+        const external = submitted.has(proposal.id);
+        const last = !!change && (external || latestChange(session.changes, change));
         const merged = session.mergedIds?.includes(proposal.id);
         const chapter = session.sectionReviewGroups?.[proposal.id] ? aiSectionReview(proposal) : undefined;
         return <article key={proposal.id} className="mewiki-ai-proposal" data-status={rejected ? 'rejected' : applied ? 'applied' : undone ? 'undone' : 'pending'}>
           <header><FileText size={13} aria-hidden="true" /><strong title={`${proposal.title} · ${proposalLabel(proposal)}`}>{proposal.title}</strong></header>
           {chapter && <span className="mewiki-ai-proposal-chapter" title={chapter.title || t('开头正文')}>{chapter.title || t('开头正文')}</span>}
-          <div className="mewiki-ai-proposal-actions">{rejected ? <><span>{t('已拒绝')}</span><button type="button" data-ui="icon-action" aria-label={t('恢复此建议')} title={t('恢复此建议')} disabled={decidingDisabled} onClick={() => rejectProposal(proposal, true)}><Undo2 size={14} /></button></> : !applied ? <>{undone && <span className="mewiki-ai-undone"><Undo2 size={13} />{t('已撤回')}</span>}<button type="button" data-ui="icon-action" aria-label={t('查看修改')} title={t('查看修改')} disabled={mutating || !reviewHost} aria-pressed={previewId === proposal.id} onClick={event => { previewTrigger.current = event.currentTarget; setActionError(''); selectReview(proposal.id); }}><GitCompareArrows size={14} /></button><button type="button" data-ui="icon-action" aria-label={undone ? t('再次应用') : t('应用建议')} title={undone ? t('再次应用') : t('应用建议')} disabled={decidingDisabled} onClick={() => void changeProposal(proposal)}>{undone ? <RotateCcw size={14} /> : <Check size={14} />}</button><button type="button" data-ui="icon-action" aria-label={t('拒绝此修改')} title={t('拒绝此修改')} disabled={decidingDisabled} onClick={() => rejectProposal(proposal)}><X size={14} /></button></>
+          <div className="mewiki-ai-proposal-actions">
+            {external && <button type="button" data-ui="icon-action" aria-label={t('版本记录')} title={t('版本记录')}
+              disabled={mutating || !reviewHost || !!adjustingIds.length} onClick={() => selectVersions(proposal.id)}><GitBranch size={14} /></button>}
+            {rejected ? <><span>{external ? t('已移出待审') : t('已拒绝')}</span><button type="button" data-ui="icon-action" aria-label={t('恢复此建议')} title={t('恢复此建议')} disabled={decidingDisabled} onClick={() => rejectProposal(proposal, true)}><Undo2 size={14} /></button></> : !applied ? <>{undone && <span className="mewiki-ai-undone"><Undo2 size={13} />{t('已撤回')}</span>}<button type="button" data-ui="icon-action" aria-label={t('查看修改')} title={t('查看修改')} disabled={mutating || !reviewHost} aria-pressed={previewId === proposal.id} onClick={event => { previewTrigger.current = event.currentTarget; setActionError(''); selectReview(proposal.id); }}><GitCompareArrows size={14} /></button><button type="button" data-ui="icon-action" aria-label={undone ? t('再次应用') : t('应用建议')} title={undone ? t('再次应用') : t('应用建议')} disabled={decidingDisabled} onClick={() => void changeProposal(proposal)}>{undone ? <RotateCcw size={14} /> : <Check size={14} />}</button><button type="button" data-ui="icon-action" aria-label={t('拒绝此修改')} title={t('拒绝此修改')} disabled={decidingDisabled} onClick={() => rejectProposal(proposal)}><X size={14} /></button></>
             : change ? <><span className="mewiki-ai-applied"><Check size={13} />{t('已应用')}</span><button type="button" data-ui="icon-action" aria-label={t('撤回此修改')} disabled={!last || running || mutating || !!blockedReason || !!storageError} title={!last ? t('请先撤回此目标的最后一项修改。') : t('撤回此修改')} onClick={() => void changeProposal(proposal, true)}><Undo2 size={14} /></button></>
-              : <span className={merged ? 'mewiki-ai-applied' : 'mewiki-ai-undone'}>{merged ? <Check size={13} /> : <Undo2 size={13} />}{merged ? t('已合并') : t('已撤回')}</span>}</div>
+              : <span className={merged ? 'mewiki-ai-applied' : 'mewiki-ai-undone'}>{merged ? <Check size={13} /> : <Undo2 size={13} />}{merged ? external ? t('已一致') : t('已合并') : t('已撤回')}</span>}</div>
         </article>;
       })}
       </details>
@@ -1123,7 +1268,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
       }}>
       <div ref={historyContentRef} className="mewiki-ai-history-content">
       <section className="mewiki-ai-conversation">
-        {!session.history.length && !session.output && <div className="mewiki-ai-welcome"><AiMascot size={80} /><h3>{t('开始一段笔记对话')}</h3></div>}
+        {!session.history.length && !session.output && !session.proposals.length && <div className="mewiki-ai-welcome"><AiMascot size={80} /><h3>{t('开始一段笔记对话')}</h3></div>}
         <div className="mewiki-ai-messages" key={session.conversationId}>
           {renderProposals(earlierProposals, true)}
           {historyStart > 0 && <button type="button" className="mewiki-ai-load-history" onClick={loadOlderMessages}>{t('加载更早的消息')}</button>}
@@ -1215,7 +1360,8 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
           const index = session.history.findIndex(message => message.id === session.lastRequest?.messageId && message.role === 'user');
           if (index >= 0) editMessage(index, event.currentTarget);
         }}>{t('修改要求后重新发送')}</button></p>}
-        {actionError && actionError !== storageError && <p className="mewiki-ai-error" role="alert">{localizeError(actionError)}</p>}
+        {actionError && actionError !== storageError && (activePanel !== 'history' || actionError !== conversationError) &&
+          <p className="mewiki-ai-error" role="alert">{localizeError(actionError)}</p>}
         {selectionError && <p className="mewiki-ai-error" role="alert">{localizeError(selectionError)}</p>}
         {materialError && <p className="mewiki-ai-error" role="alert">{localizeError(materialError)}</p>}
         {referenceError && <p className="mewiki-ai-error" role="alert">{localizeError(referenceError)}{session.inlineReferencesInvalid && <> <button type="button" className="mewiki-ai-text-button" onClick={() => publish(current => ({ ...current, inlineReferences: [], inlineReferencesInvalid: undefined, referenceMode: 'explicit' }), 'now')}>{t('清除失效引用')}</button></>}</p>}
@@ -1232,7 +1378,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     </div>
     <form className="mewiki-ai-task-form" data-footer-collapsed={footerCollapsed} onSubmit={event => void run(event)}>
       {clearing && <div className="mewiki-ai-clear-confirmation" role="group" aria-label={t('清空会话确认')}>
-        <p>{t('清空当前对话、建议和撤回记录，其他对话与已应用的内容保留。')}</p>
+        <p>{submission ? t('清空当前聊天，保留外部建议和版本记录。') : t('清空当前对话、建议和撤回记录，其他对话与已应用的内容保留。')}</p>
         <div><button type="button" disabled={mutating} onClick={clearSession}>{t('确认清空')}</button><button type="button" disabled={mutating} onClick={() => setClearing(false)}>{t('取消')}</button></div>
       </div>}
       <AiMaterials key={`${libraryId}:${session.conversationId}`} libraryId={libraryId} materials={session.materials ?? []} activeIds={session.activeMaterialIds ?? []}
@@ -1334,7 +1480,19 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
       <button type="button" className="mewiki-ai-footer-handle" aria-label={footerCollapsed ? t('展开底部导航栏') : t('收起底部导航栏')} title={footerCollapsed ? t('展开底部导航栏') : t('收起底部导航栏')} aria-expanded={!footerCollapsed} aria-controls="mewiki-ai-session-bar" onClick={toggleFooter}><span aria-hidden="true" /></button>
       <footer id="mewiki-ai-session-bar" className="mewiki-ai-session-bar" hidden={footerCollapsed}>
         <div id="mewiki-ai-session-navigation" className="mewiki-ai-session-navigation" hidden={footerCollapsed}>
-        <AiConversationPanel sessions={listAiConversations(savedConversations, session)} currentId={session.conversationId!} open={activePanel === 'history'} unavailable={!storageReady} disabled={mutating || clearing || !!adjustingIds.length} error={conversationError} onOpenChange={openHistory} onSelect={selectConversation} onCreate={newConversation} />
+        <AiConversationPanel
+          loading={savedConversations === null && !conversationError}
+          sessions={activePanel === 'history' && savedConversations ? listAiConversations<AiConversationSummary>(savedConversations, {
+            ...session, review: summarizeExternalReview(session),
+          }) : []}
+          reviews={activePanel === 'history' && historyReviewsEnabled ? {
+            notes: new Map(library.notebook.notes.map(note => [note.id, note])),
+            applying: applyingReviews, conflict: historyConflict, approve: approveReviewBatches, open: openReviewBatch,
+            versions: openVersions, clearConflict: () => { setHistoryConflict(undefined); setConversationError(''); setActionError(''); },
+            blocked: blockedReason || storageError || (running || materialImporting || imagePastePending ? t('请等待当前任务结束后应用建议。') : ''),
+          } : undefined}
+          currentId={session.conversationId!} open={activePanel === 'history'} unavailable={!storageReady}
+          disabled={mutating || clearing || !!adjustingIds.length} error={conversationError} onOpenChange={openHistory} onSelect={selectConversation} onCreate={newConversation} />
         <span className="mewiki-ai-session-title" title={conversationTitle}>{conversationTitle}</span>
         <div role="toolbar" aria-label={t('AI 会话操作')}>
           <button type="button" data-ui="icon-action" aria-label={t('复制对话')} title={t('复制对话')} disabled={running || !messages.some(message => !!message.content)} onClick={() => void copyText(copyAiConversationText(messages, t('你'), t('觅维')), 'conversation')}>{copied === 'conversation' ? <Check size={14} /> : <Copy size={14} />}</button>
@@ -1348,8 +1506,14 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
       </footer>
       </div>
     </form>
-    {reviewHost && showReview && createPortal(<AiProposalReview proposal={previewProposal ?? null} proposals={liveDraft && previewId === liveDraft.id ? [...pendingProposals, liveDraft] : pendingProposals} state={library.notebook} libraryId={libraryId} changes={session.changes} sectionReviewGroups={session.sectionReviewGroups}
-      disabledReason={blockedReason || storageError || actionError} mutating={mutating} running={running} streaming={previewId === liveDraft?.id} autoFollow={liveFollowing} onStop={stop}
+    {reviewHost && versions && submission && createPortal(<AiReviewVersions key={versions.id} state={library.notebook}
+      session={session} proposals={submission.proposals} selected={versions} onSelect={selectVersions} onClose={closeReview}
+      blocked={blockedReason || storageError || (running ? t('请等待当前任务结束后应用建议。') : '')} error={actionError}
+      onDecision={(items, decision) => approveReviewBatches(submissionBatches(session, items), decision)}
+      busy={mutating} pageControls={reviewControls} panelControls={reviewActions} />, reviewHost)}
+    {reviewHost && showReview && createPortal(<AiProposalReview proposal={previewProposal ?? null} proposals={(liveDraft && previewId === liveDraft.id ? [...pendingProposals, liveDraft] : pendingProposals)
+      .filter(item => submitted.has(item.id) === externalPreview)} onVersions={externalPreview ? selectVersions : undefined} state={library.notebook} libraryId={libraryId} changes={session.changes} sectionReviewGroups={session.sectionReviewGroups}
+      disabledReason={blockedReason || storageError} mutating={mutating} running={running} streaming={previewId === liveDraft?.id} autoFollow={liveFollowing} onStop={stop}
       onApply={group => { if (previewProposal && previewProposal !== liveDraft) void changeProposal(previewProposal, false, group); }} onClose={closeReview} onSelect={selectReview} focusKey={previewSelection?.focus} pageControls={reviewControls} panelControls={reviewActions}
       onApplyItem={proposal => void changeProposal(proposal, false, undefined, true)} onReject={proposal => rejectProposal(proposal)} onRevise={reviseProposal}
       onEditingChange={adjustingChanged}

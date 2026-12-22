@@ -76,7 +76,7 @@ export function useWorkspaceScroll({ scope, shell, pageKey, sidebarPageKey, pane
         track(sidebar, key, false);
       }
     }
-    for (const pane of root.querySelectorAll<HTMLElement>('.research-reading-rail > [data-reading-pane-id]')) {
+    for (const pane of root.querySelectorAll<HTMLElement>('.research-workspace-pane > [data-reading-pane-id]')) {
       const element = pane.querySelector<HTMLElement>('.research-note-scroll');
       if (!element) continue;
       const { readingPaneId, readingNoteId } = pane.dataset;

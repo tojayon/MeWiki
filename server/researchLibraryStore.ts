@@ -9,8 +9,9 @@ import {
   stat,
 } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as waitForLock } from "node:timers/promises";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { diskAiConversations } from "./aiConversationDisk.ts";
+import { diskAiConversations, type ReviewCommit } from "./aiConversationDisk.ts";
 import { S3ObjectStorage } from "./researchObjectStorage.ts";
 import type { AiSession } from "../src/ai/session.ts";
 import type { ResearchNotebookState } from "../src/domain/researchNotebook.ts";
@@ -39,7 +40,7 @@ import {
 import { ResearchLibraryError, staleRevision } from "./researchLibraryError.ts";
 import { createSqliteLibrary, sqliteExists, sqliteLibrary, type SqliteLibrary } from "./sqliteLibrary.ts";
 import { SQLITE_LIBRARY_FILENAME } from "../src/state/researchLibraryFile.ts";
-import type { LibraryFormat, LibraryQuery, LibraryDeltaWrite } from "../src/state/researchLibraryDelta.ts";
+import { applyLibraryDelta, type LibraryFormat, type LibraryQuery, type LibraryDeltaWrite, type LibraryStamp } from "../src/state/researchLibraryDelta.ts";
 export { ResearchLibraryError };
 export interface LibraryLocation {
   directory: string | null;
@@ -145,7 +146,9 @@ export class ResearchLibraryStore {
   private async exclusive<T>(operation: () => Promise<T>): Promise<T> {
     await mkdir(path.dirname(this.settingsFile), { recursive: true });
     const lockname = this.settingsFile + ".lock";
-    const acquire = async () => {
+    // Desktop draft saves and MCP submissions use separate processes. Wait only
+    // for the lock, never retry an operation that may already have written data.
+    const acquire = async (attempt = 0): Promise<import("node:fs/promises").FileHandle> => {
       try {
         return await open(lockname, "wx");
       } catch (error) {
@@ -168,6 +171,10 @@ export class ResearchLibraryStore {
         if (stale) {
           await rm(lockname, { force: true });
           return await open(lockname, "wx");
+        }
+        if (attempt < 15) {
+          await waitForLock(Math.min(20 * (attempt + 1), 150));
+          return acquire(attempt + 1);
         }
         throw new ResearchLibraryError(
           "另一个工作台服务正在保存资料库，请稍后重试。",
@@ -328,8 +335,40 @@ export class ResearchLibraryStore {
   aiConversations(libraryId: string, operation: string, input: Record<string, unknown>) {
     return this.mutate(async () => {
       const directory = await this.configured(libraryId);
-      return diskAiConversations(this.aiConversationDirectory(libraryId, directory), libraryId, operation, input, atomicWrite);
+      return diskAiConversations(this.aiConversationDirectory(libraryId, directory), libraryId, operation, input, atomicWrite,
+        directory ? this.reviewCommit(libraryId, directory, input.write as LibraryDeltaWrite | undefined) : undefined);
     });
+  }
+  private reviewCommit(libraryId: string, directory: string, write?: LibraryDeltaWrite): ReviewCommit {
+    const started = performance.now();
+    return {
+      contains: async revision => {
+        if (await sqliteExists(directory)) return sqliteLibrary(directory, false, db =>
+          db.head().revision === revision || db.history().some(item => item.filename === "sqlite-" + revision + ".webbench.json"));
+        return (await this.jsonFile(directory)).revision === revision ||
+          (await this.listHistory(directory)).some(item => item.filename.endsWith("-" + revision + ".webbench.json"));
+      },
+      save: async stamp => {
+        if (!write || write.directory !== directory || typeof write.baseRevision !== "string" || !write.baseRevision ||
+            !write.delta?.changes?.length) throw staleRevision();
+        if (await sqliteExists(directory)) {
+          sqliteLibrary(directory, true, db => db.save(write.baseRevision, write.delta, this.historyLimit, stamp.revision));
+        } else {
+          const previous = await this.jsonFile(directory);
+          if (previous.revision !== write.baseRevision) throw staleRevision();
+          const notebook = applyLibraryDelta(previous.notebook, write.delta);
+          await this.replace({ directory, baseRevision: write.baseRevision, notebook }, false, libraryId, stamp);
+        }
+      },
+      receipt: async stamp => {
+        const sqlite = await sqliteExists(directory);
+        const head = sqlite ? sqliteLibrary(directory, false, db => db.head()) : await this.jsonFile(directory);
+        if (head.revision !== stamp.revision) throw staleRevision();
+        const bytes = (await stat(path.join(directory, sqlite ? SQLITE_LIBRARY_FILENAME : RESEARCH_LIBRARY_FILENAME))).size;
+        return { revision: head.revision, savedAt: head.savedAt, directory, bytes, elapsedMs: Math.round(performance.now() - started),
+          ...(sqlite ? { exportGrant: this.exportGrant(libraryId, directory, head.revision) } : {}) };
+      },
+    };
   }
   private aiConversationDirectory(libraryId: string, directory: string | null) {
     const key = createHash("sha256").update(libraryId).digest("hex");
@@ -344,7 +383,7 @@ export class ResearchLibraryStore {
         : (await this.jsonFile(bound)).revision;
       if (latest !== revision)
         throw new ResearchLibraryError("资料库已更新，请重新读取目标并提交建议。", 409);
-      await diskAiConversations(this.aiConversationDirectory(libraryId, bound), libraryId, "archive", { session }, atomicWrite);
+      await diskAiConversations(this.aiConversationDirectory(libraryId, bound), libraryId, "archive", { session }, atomicWrite, this.reviewCommit(libraryId, bound));
     });
   }
   catalog(): Promise<LibraryCatalog> {
@@ -717,6 +756,7 @@ export class ResearchLibraryStore {
     request: SaveRequest,
     recovery = false,
     libraryId = "default",
+    stamp?: LibraryStamp,
   ): Promise<LibraryLocation> {
     const directory = await this.binding(request.directory, libraryId);
     if (await sqliteExists(directory)) {
@@ -751,7 +791,7 @@ export class ResearchLibraryStore {
         "本地资料库已有新版本，当前修改尚未写入。请先导出当前修改，再读取本地版本。",
         409,
       );
-    const next = await createResearchLibraryFile(request.notebook);
+    const next = await createResearchLibraryFile(request.notebook, stamp);
     if (current) await this.archive(directory, current);
     await atomicWrite(
       path.join(directory, RESEARCH_LIBRARY_FILENAME),

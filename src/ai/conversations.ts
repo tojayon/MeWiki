@@ -1,12 +1,16 @@
 import { restoreAiSession, writeAiSession, type AiSession } from './session.ts';
 import { t } from '../i18n/locale.ts';
+import type { ExternalReviewSummary } from './externalReviewBatch.ts';
 
 export const legacyAiConversationsKey = (libraryId: string) => `mewiki:library:${encodeURIComponent(libraryId)}:ai-conversations:v1`;
 const maxHistory = 50;
 const maxSize = 4 * 1024 * 1024;
 const historyError = '对话历史未能读取，请保持窗口打开。';
 
-export type AiConversationSummary = Pick<AiSession, 'libraryId' | 'conversationId' | 'conversationTitle' | 'updatedAt'>;
+export type AiConversationSummary = Pick<AiSession, 'libraryId' | 'conversationId' | 'conversationTitle' | 'updatedAt'> & {
+  review?: ExternalReviewSummary;
+  reviewRevision?: string;
+};
 
 export function aiConversationTitle(session: AiConversationSummary & Partial<Pick<AiSession, 'history'>>): string {
   const first = session.history?.find(message => message.role === 'user');

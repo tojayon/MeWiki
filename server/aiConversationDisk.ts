@@ -1,22 +1,32 @@
 import path from "node:path";
+import { isReviewSummary, legacyReviewDate, reviewChanged, summarizeExternalReview, type ReviewReceipt } from "../src/ai/externalReviewBatch.ts";
 import { readFile, rm } from "node:fs/promises";
 import { aiConversationHasContent, aiConversationTitle, identifyAiConversation, touchAiConversation, type AiConversationSummary } from "../src/ai/conversations.ts";
 import { createAiSession, restoreAiSessionSnapshot, type AiSession } from "../src/ai/session.ts";
 
 type Entry = AiConversationSummary & { revision: string; hasContent: boolean };
-type Index = { activeId: string; entries: Entry[] };
+type Receipt = { transaction: string; revisions: string[]; stamp?: { revision: string; savedAt: string } };
+type Index = { activeId: string; entries: Entry[]; receipt?: Receipt;
+  pending?: { receipt: Receipt; replacements: Entry[] } };
+export interface ReviewCommit {
+  contains(revision: string): Promise<boolean>;
+  save(stamp: NonNullable<Receipt["stamp"]>): Promise<void>;
+  receipt(stamp: NonNullable<Receipt["stamp"]>): Promise<ReviewReceipt["saved"]>;
+}
 const unreadable = "磁盘中的 AI 对话无法读取。";
 const conflict = "这段 AI 对话已在另一个窗口更新。请先复制当前内容，再重新打开对话。";
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export async function diskAiConversations(directory: string, libraryId: string, operation: string,
-  input: Record<string, unknown>, write: (filename: string, content: string) => Promise<void>) {
+  input: Record<string, unknown>, write: (filename: string, content: string) => Promise<void>, commit?: ReviewCommit) {
   const indexFile = path.join(directory, "index.json");
   const filename = (revision: string) => path.join(directory, revision + ".json");
   const validate = (value: unknown): AiSession => {
     const session = restoreAiSessionSnapshot(libraryId, value);
     if (!session?.conversationId || !uuid.test(session.conversationId)) throw new Error(unreadable);
-    return value as AiSession;
+    // Keep the raw session (including an in-progress status) and normalize the optional review metadata.
+    const raw = value as AiSession;
+    return raw.externalReview === undefined ? raw : { ...raw, externalReview: session.externalReview };
   };
   let index: Index | undefined;
   try {
@@ -26,6 +36,31 @@ export async function diskAiConversations(directory: string, libraryId: string, 
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(unreadable);
   }
+  // A staged index points to both versions. Only the library's durable revision can publish it.
+  const finish = async (previous: Index, committed: boolean) => {
+    const { pending, ...original } = previous;
+    const replacements = new Map(pending!.replacements.map(item => [item.conversationId, item]));
+    const entries = original.entries.map(item => replacements.get(item.conversationId) ?? item);
+    const resolved = committed ? { ...original, entries, receipt: pending!.receipt } : original;
+    await write(indexFile, JSON.stringify(resolved));
+    const unused = committed ? original.entries.filter(item => replacements.has(item.conversationId)) : pending!.replacements;
+    await Promise.all(unused.map(({ revision }) => rm(filename(revision), { force: true }).catch(() => {})));
+    return resolved;
+  };
+  if (index?.pending) {
+    const { receipt, replacements } = index.pending;
+    if (!commit || !receipt?.stamp || !uuid.test(receipt.stamp.revision) || !uuid.test(receipt.transaction) ||
+        !Array.isArray(replacements) || !replacements.length || replacements.some(entry => !entry || entry.libraryId !== libraryId ||
+          !uuid.test(entry.revision) || !index!.entries.some(current => current.conversationId === entry.conversationId) ||
+          index!.entries.some(current => current.revision === entry.revision))) throw new Error(unreadable);
+    index = await finish(index, await commit.contains(receipt.stamp.revision));
+  }
+  if (operation === "review-receipt") {
+    const receipt = index?.receipt;
+    if (!receipt || receipt.transaction !== input.transaction || !receipt.revisions.every(revision =>
+      index!.entries.some(item => item.revision === revision))) return null;
+    return { revisions: receipt.revisions, ...(receipt.stamp && commit ? { saved: await commit.receipt(receipt.stamp) } : {}) };
+  }
   const active = index?.entries.find(entry => entry.conversationId === index?.activeId);
   const load = async (entry: Entry) => {
     try {
@@ -34,8 +69,26 @@ export async function diskAiConversations(directory: string, libraryId: string, 
       return value;
     } catch { throw new Error(unreadable); }
   };
-  if (operation === "list") return (index?.entries ?? []).filter(entry => entry.hasContent)
-    .map(({ libraryId, conversationId, conversationTitle, updatedAt }) => ({ libraryId, conversationId, conversationTitle, updatedAt }));
+  if (operation === "list") {
+    const summaries: AiConversationSummary[] = [];
+    let indexed = false;
+    for (const entry of index?.entries ?? []) {
+      if (!entry.hasContent) continue;
+      const { libraryId, conversationId, conversationTitle, updatedAt } = entry;
+      // Only older MCP records lack a target index. Read each one once, without changing its revision.
+      if (entry.review ? !isReviewSummary(entry.review) : legacyReviewDate(conversationTitle)) {
+        delete entry.review;
+        try {
+          entry.review = summarizeExternalReview(await load(entry));
+          indexed = true;
+        } catch { /* Keep an unreadable conversation available for individual recovery. */ }
+      }
+      summaries.push({ libraryId, conversationId, conversationTitle, updatedAt,
+        ...(entry.review ? { review: entry.review, reviewRevision: entry.revision } : {}) });
+    }
+    if (indexed) await write(indexFile, JSON.stringify(index));
+    return summaries;
+  }
   if (operation === "open" && active) return { revision: active.revision, session: await load(active) };
   if (index && !active) throw new Error(unreadable);
 
@@ -47,9 +100,64 @@ export async function diskAiConversations(directory: string, libraryId: string, 
     if (previous) garbage.push(previous.revision);
     await write(filename(revision), JSON.stringify(session));
     entries.set(id, { libraryId, conversationId: id, revision, updatedAt: session.updatedAt,
-      conversationTitle: aiConversationTitle(session), hasContent: aiConversationHasContent(session) });
+      conversationTitle: aiConversationTitle(session), hasContent: aiConversationHasContent(session), review: summarizeExternalReview(session) });
     return { revision, session };
   };
+  if (operation === "read-reviews" || operation === "save-reviews") {
+    if (!active || input.activeId !== active.conversationId || input.revision !== active.revision ||
+        !Array.isArray(input.items) || !input.items.length) throw new Error(reviewChanged);
+    const seen = new Set<string>();
+    const selected = input.items.map(item => {
+      const entry = entries.get(item?.conversationId);
+      if (!entry || seen.has(entry.conversationId!) || entry.revision !== item.revision ||
+          !(isReviewSummary(entry.review) || legacyReviewDate(entry.conversationTitle))) throw new Error(reviewChanged);
+      seen.add(entry.conversationId!);
+      return entry;
+    });
+    if (operation === "read-reviews") {
+      const result = [];
+      for (const entry of selected) result.push({ revision: entry.revision, session: await load(entry) });
+      return result;
+    }
+    const sessions = input.items.map((item, i) => {
+      const session = validate(item.session);
+      if (session.conversationId !== selected[i].conversationId || !summarizeExternalReview(session)) throw new Error(reviewChanged);
+      return session;
+    });
+    const transaction = input.transaction;
+    if (transaction !== undefined && (typeof transaction !== "string" || !uuid.test(transaction))) throw new Error(reviewChanged);
+    if (input.write !== undefined && (!transaction || !commit)) throw new Error(reviewChanged);
+    const revisions: string[] = [];
+    const stamp = input.write !== undefined ? { revision: crypto.randomUUID(), savedAt: new Date().toISOString() } : undefined;
+    const receipt = { transaction: transaction as string, revisions, stamp };
+    let staged: Index | undefined;
+    try {
+      for (const session of sessions) revisions.push((await store(session)).revision);
+      if (stamp) {
+        staged = { ...index!, pending: { receipt, replacements: selected.map(item => entries.get(item.conversationId)!) } };
+        await write(indexFile, JSON.stringify(staged));
+      } else {
+        await write(indexFile, JSON.stringify({ activeId: active.conversationId, entries: [...entries.values()],
+          ...(transaction ? { receipt } : {}) }));
+      }
+    } catch (error) {
+      await Promise.all(revisions.map(revision => rm(filename(revision), { force: true }).catch(() => {})));
+      throw error;
+    }
+    if (stamp && staged && commit) {
+      try { await commit.save(stamp); }
+      catch (error) {
+        if (!await commit.contains(stamp.revision)) {
+          await finish(staged, false);
+          throw error;
+        }
+      }
+      await finish(staged, true);
+      return { revisions, saved: await commit.receipt(stamp) };
+    }
+    await Promise.all(garbage.map(revision => rm(filename(revision), { force: true }).catch(() => {})));
+    return transaction ? { revisions } : revisions;
+  }
   let value: AiSession;
   if (operation === "archive") {
     value = validate(input.session);

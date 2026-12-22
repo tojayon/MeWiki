@@ -325,7 +325,7 @@ function separateFlowSteps(ctx: AiToolContext, proposal: AiNativeProposal): AiNa
   if (nativeFingerprint(original) !== nativeFingerprint({ ...next, steps: original.steps })) {
     requests.push({ action: 'block-update', noteId: edit.noteId, blockId: original.id, fields });
   }
-  if (ctx.proposals.length + requests.length > 20) fail('本次建议数量已达到上限。');
+  if (ctx.proposals.length + requests.length > (ctx.nativeProposalLimit ?? 20)) fail('本次建议数量已达到上限。');
   return requests.map(input => createNativeProposal(ctx.state, ctx.libraryId, input));
 }
 
@@ -471,7 +471,7 @@ export const nativeAiTools: AiExecutableTool[] = [
     const result = budgetAiRead(ctx, scoped(doc)); if (result.scopeComplete) ctx.readMapIds.add(doc.id); return result;
   } },
   { name: 'propose_edit', description: '提出待用户审阅的原生操作，不保存。支持笔记属性/删除，所有原生块的字段修改/插入/删除/移动，标签页增删改排序，完整符号/术语增删改，理论地图和关系。先 get_edit_schema 了解 fields；已有目标必须先读取。通过 flow-step-update 逐张修改已有流程卡，布局及连线通过 block-update 修改。examples 内文字可通过具体子块 ID 编辑。外部来源仅能改备注或移动/删除，不改插件私有数据。', parameters: aiNativeEditSchema, execute: (ctx, args) => {
-    if (ctx.proposals.length >= 20) fail('本次建议数量已达到上限。');
+    if (ctx.proposals.length >= (ctx.nativeProposalLimit ?? 20)) fail('本次建议数量已达到上限。');
     const action = id(args.action);
     assertNativeEditAccess(ctx, args);
     const proposals = separateFlowSteps(ctx, createNativeProposal(ctx.state, ctx.libraryId, args, ctx.readDictionaryIds));

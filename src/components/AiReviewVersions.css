@@ -1,0 +1,50 @@
+.mewiki-review-versions { container-type: inline-size; }
+.research-notebook-shell:has(.mewiki-review-versions) + .mewiki-ai-launcher { visibility: hidden; }
+.research-notebook-layout:has(.mewiki-review-versions) > .mewiki-ai-floating-panel[data-placement=floating] { visibility: hidden; }
+@container research-notebook (max-width: 999px) {
+  .research-notebook-layout:has(.mewiki-review-versions) > :is(.mewiki-ai-floating-panel[data-placement=right], .research-note-outline) { visibility: hidden; }
+  .research-notebook-layout .mewiki-review-versions { grid-column: 1 / -1; z-index: 18; }
+  .mewiki-review-versions .mewiki-ai-review-leading > strong { display: block; }
+}
+.mewiki-version-content { max-width: 1100px; margin: 0 auto; padding: 24px clamp(12px, 3cqi, 36px) 56px; font-size: calc(var(--mewiki-interface-unit, 1px) * 13); line-height: 1.65; overflow-wrap: anywhere; }
+.mewiki-version-content select, .mewiki-version-edit textarea { display: block; box-sizing: border-box; width: 100%; min-width: 0; padding: 7px 9px; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; font: inherit; color: inherit; background: var(--mewiki-ui-surface); }
+.mewiki-version-content select { text-overflow: ellipsis; }
+.mewiki-version-title, .mewiki-version-log h3, .mewiki-review-decisions, .mewiki-review-decisions button { display: flex; align-items: center; gap: 8px; }
+.mewiki-version-title { margin: 18px 0 12px; justify-content: space-between; }
+.mewiki-version-title h2 { margin: 0; font-size: 1.35em; font-weight: 600; }
+.mewiki-version-title > span { flex: none; color: var(--mewiki-ui-muted); }
+.mewiki-version-title > [data-status=pending] { color: var(--mewiki-ui-accent); }
+.mewiki-version-title > [data-status=applied], .mewiki-version-title > [data-status=same] { color: var(--mewiki-ui-success); }
+.mewiki-version-problem { margin: 0 0 12px; padding: 8px 10px; background: var(--mewiki-ui-danger-soft); color: var(--mewiki-ui-danger); border-radius: 4px; }
+.mewiki-version-fields, .mewiki-version-columns { min-width: 0; }
+.mewiki-version-columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
+.mewiki-version-fields { padding: 12px 14px; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; }
+.mewiki-version-content > .mewiki-version-columns > :first-child { background: var(--mewiki-ui-surface-muted); }
+.mewiki-version-content > .mewiki-version-fields { background: var(--mewiki-ui-success-soft); margin-top: 10px; }
+.mewiki-version-content h3 { margin: 0 0 8px; font-size: 1em; font-weight: 600; }
+.mewiki-version-fields strong { font-size: .92em; font-weight: 500; color: var(--mewiki-ui-secondary); }
+.mewiki-version-fields pre { margin: 0; max-height: 42vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-family: var(--mewiki-document-font-family, inherit); font-size: var(--mewiki-document-font-size, 15px); line-height: 1.8; }
+.mewiki-version-fields > div + div { margin-top: 8px; }
+.mewiki-version-edit label { display: block; padding-top: 12px; }
+.mewiki-version-edit textarea { margin-top: 5px; resize: vertical; font-size: var(--mewiki-document-font-size, 15px); }
+.mewiki-review-decisions { flex-wrap: wrap; margin-top: 14px; color: var(--mewiki-ui-ink); }
+.mewiki-review-decisions button { padding: 6px 12px; background: var(--mewiki-ui-surface-muted); color: inherit; font: inherit; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; cursor: pointer; }
+.mewiki-review-decisions button:hover:not(:disabled) { background: var(--mewiki-ui-hover); }
+.mewiki-review-decisions button.is-primary, .mewiki-review-decisions button.is-primary:hover:not(:disabled) { color: var(--mewiki-ui-on-accent); background: var(--mewiki-ui-accent); border-color: transparent; }
+.mewiki-review-decisions button:disabled { opacity: .55; cursor: default; }
+.mewiki-version-log { margin-top: 28px; }
+.mewiki-version-log details { border-top: 1px solid var(--mewiki-ui-border); }
+.mewiki-version-log details[open] { padding-bottom: 10px; }
+.mewiki-version-log summary { padding: 9px 0; cursor: pointer; }
+.mewiki-version-log time { float: right; font-variant-numeric: tabular-nums; }
+.mewiki-version-log time, .mewiki-version-log small { color: var(--mewiki-ui-muted); }
+.mewiki-version-log small { display: block; margin-top: 6px; }
+@container (max-width: 720px) {
+  .mewiki-version-columns { grid-auto-flow: row; }
+  .mewiki-version-content { padding-top: 14px; }
+  .mewiki-version-fields { padding: 10px; }
+}
+@container (max-width: 440px) {
+  .mewiki-review-versions .mewiki-ai-review-status { display: none; }
+  .mewiki-version-log time { float: none; display: block; padding-left: 14px; }
+}

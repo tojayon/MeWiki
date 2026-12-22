@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import { promisify } from "node:util";
+import { gunzip } from "node:zlib";
 import type { Plugin } from "vite";
 import {
   ResearchLibraryError,
@@ -14,6 +16,7 @@ import {
 } from "./researchMediaPlugin.ts";
 
 const prefix = "/api/research-library";
+const unpackConversation = promisify(gunzip);
 const loopback = new Set(["127.0.0.1", "localhost", "[::1]"]);
 function requireLocalRequest(request: IncomingMessage) {
   const host = new URL(`http://${request.headers.host ?? "invalid"}`);
@@ -36,7 +39,9 @@ function requireLocalRequest(request: IncomingMessage) {
     throw new ResearchLibraryError("资料库保存请求来源无效。", 403);
 }
 async function body(request: IncomingMessage) {
-  const bulk = ["/connect","/import","/restore"].some(route => request.url?.split("?")[0] === prefix + route);
+  const route = request.url?.split("?")[0];
+  const conversation = route === prefix + "/ai-conversations";
+  const bulk = ["/connect","/import","/restore"].some(suffix => route === prefix + suffix);
   const limit = (bulk ? 512 : 64) * 1024 * 1024;
   const chunks: Buffer[] = [];
   let size = 0;
@@ -45,17 +50,23 @@ async function body(request: IncomingMessage) {
     size += buffer.length;
     if (size > limit)
       throw new ResearchLibraryError(
-        bulk ? "资料库迁移或恢复请求超过 512 MiB。" : "资料库超过单次保存的 64 MiB 大小限制。",
+        conversation ? "所选修改过大，请减少本次勾选的批次后重试。" :
+          bulk ? "资料库迁移或恢复请求超过 512 MiB。" : "资料库超过单次保存的 64 MiB 大小限制。",
         413,
       );
     chunks.push(buffer);
   }
   try {
-    const value: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const compressed = conversation && request.headers["content-encoding"] === "gzip";
+    const bytes = Buffer.concat(chunks);
+    const raw = compressed ? await unpackConversation(bytes, { maxOutputLength: 512 * 1024 * 1024 }) : bytes;
+    const value: unknown = JSON.parse(raw.toString("utf8"));
     if (!value || typeof value !== "object" || Array.isArray(value))
       throw new Error();
     return value as Record<string, unknown>;
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE")
+      throw new ResearchLibraryError("所选修改过大，请减少本次勾选的批次后重试。", 413);
     throw new ResearchLibraryError("保存请求不是有效的 JSON。");
   }
 }
@@ -105,7 +116,7 @@ export function createResearchLibraryMiddleware(store: ResearchLibraryStore) {
         const operation = url.searchParams.get("operation") ?? "";
         if (request.method === "GET" && operation === "list")
           result = await store.aiConversations(libraryId, operation, {});
-        else if (request.method === "POST" && ["open", "save", "activate"].includes(operation))
+        else if (request.method === "POST" && ["open", "save", "activate", "read-reviews", "save-reviews", "review-receipt"].includes(operation))
           result = await store.aiConversations(libraryId, operation, await body(request));
         else throw new ResearchLibraryError("AI 对话接口不存在。", 404);
       } else if (request.method === "GET" && route === prefix + "/catalog")

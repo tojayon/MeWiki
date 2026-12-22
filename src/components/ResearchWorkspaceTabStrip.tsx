@@ -37,17 +37,15 @@ function dropAt(strip: HTMLElement, tab: Tab, x: number, y: number, canSplit: bo
     return { target: target.dataset.tabId!, after: x > center };
   }
   if (!canSplit) return null;
-  const layout = strip.closest('.research-notebook-layout')
-    ?? strip.closest('.research-notebook-shell')?.querySelector('.research-notebook-layout');
-  const workspace = layout?.getBoundingClientRect();
-  if (!workspace || y < bar.bottom || y > workspace.bottom) return null;
-  const rail = layout?.querySelector('.research-reading-rail')?.getBoundingClientRect();
-  const { left, top, width, height } = rail ?? { ...bar.toJSON(), top: bar.bottom, height: workspace.bottom - bar.bottom };
+  const rail = strip.closest('.research-reading-rail')?.getBoundingClientRect();
+  if (!rail || y < bar.bottom || y > rail.bottom) return null;
+  const { left, width, bottom } = rail;
+  const top = bar.bottom;
   const margin = Math.min(96, width / 4);
-  const side = Math.abs(x - left) <= margin || Math.abs(x - workspace.left) <= 48 ? 'left'
-    : Math.abs(x - left - width) <= margin || Math.abs(x - workspace.right) <= 48 ? 'right' : null;
+  const side = Math.abs(x - left) <= margin ? 'left'
+    : Math.abs(x - rail.right) <= margin ? 'right' : null;
   if (!side) return null;
-  return { side, left: side === 'left' ? left : left + width / 2, top, width: width / 2, height };
+  return { side, left: side === 'left' ? left : left + width / 2, top, width: width / 2, height: bottom - top };
 }
 
 function TabMenu({ trigger, tab, previous, next, onDismiss, onMove, onSplit, onPin, onClose, canSplit }: Omit<StripProps, 'tabs' | 'activeId' | 'onSelect'> & {
@@ -91,8 +89,12 @@ function TabMenu({ trigger, tab, previous, next, onDismiss, onMove, onSplit, onP
   </div>;
 }
 
-export default function ResearchWorkspaceTabStrip({ tabs, activeId, onSelect, onClose, onPin, onMove, onSplit, canSplit }: StripProps) {
+export default function ResearchWorkspaceTabStrip({ tabs, activeId, paneNumber, paneActive = true, onSelect, onClose, onPin, onMove, onSplit, canSplit }: StripProps & {
+  paneNumber?: number;
+  paneActive?: boolean;
+}) {
   useLocale();
+  const paneLabel = paneNumber === undefined ? undefined : t`第 ${paneNumber} 屏`;
   const strip = useRef<HTMLDivElement>(null);
   const drag = useRef<{ button: HTMLButtonElement; pointerId: number; x: number; y: number } | null>(null);
   const dragged = useRef(false);
@@ -146,9 +148,14 @@ export default function ResearchWorkspaceTabStrip({ tabs, activeId, onSelect, on
     return () => observer.disconnect();
   }, [activeId, activeIndex, tabs.length]);
   const close = (id: string) => {
+    const layout = strip.current?.closest('.research-notebook-layout');
     onClose(id);
     requestAnimationFrame(() => {
-      if (document.activeElement === document.body) strip.current?.querySelector<HTMLButtonElement>('[role=tab][tabindex="0"]')?.focus();
+      if (document.activeElement !== document.body) return;
+      const selector = '[role=tab][tabindex="0"]';
+      const next = strip.current?.querySelector<HTMLButtonElement>(selector)
+        ?? layout?.querySelector<HTMLButtonElement>('.research-workspace-tab-header[data-active] ' + selector);
+      next?.focus();
     });
   };
   const updateDrag = (event: PointerEvent, tab: Tab, end = false) => {
@@ -174,7 +181,9 @@ export default function ResearchWorkspaceTabStrip({ tabs, activeId, onSelect, on
   };
 
   return <>
-    <div ref={strip} className="research-workspace-tab-strip" role="tablist" aria-label={t('已打开的标签页')}>
+    <div className="research-workspace-tab-header" data-active={paneActive || undefined}>
+      {paneLabel && <span className="research-workspace-tab-screen" aria-hidden="true">{paneLabel}</span>}
+      <div ref={strip} className="research-workspace-tab-strip" role="tablist" aria-label={paneLabel ?? t('已打开的标签页')}>
       {tabs.map((tab, index) => {
         const selected = index === activeIndex;
         const tabIndex = index === Math.max(activeIndex, 0) ? 0 : -1;
@@ -233,6 +242,7 @@ export default function ResearchWorkspaceTabStrip({ tabs, activeId, onSelect, on
           </button>
         </div>;
       })}
+      </div>
     </div>
     {menu && menuIndex >= 0 && <TabMenu key={menu.id} trigger={menu.trigger} tab={tabs[menuIndex]}
       previous={tabs[menuIndex - 1]} next={tabs[menuIndex + 1]} onDismiss={() => setMenu(null)}

@@ -1,3 +1,4 @@
+import { restoreExternalReview, type ExternalReview } from './reviewEvents.ts';
 import { AI_MAX_CONTENT, type AiChange, type AiProposal } from './proposals.ts';
 import type { AiMessage, AiProvider } from './types.ts';
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -32,6 +33,7 @@ export interface AiSession extends AiRunProgress {
   contextKey?: string;
   conversationId?: string;
   conversationTitle?: string;
+  externalReview?: ExternalReview;
   updatedAt?: string;
   draft?: string;
   draftImages?: AiImage[];
@@ -371,11 +373,13 @@ export function restoreAiSessionSnapshot(libraryId: string, value: unknown): AiS
         || edit.inlineReferences === undefined && (history[edit.index].inlineReferencesInvalid || session.history[edit.index].inlineReferences !== undefined && !history[edit.index].inlineReferences) ? { inlineReferencesInvalid: true } : {}) } : undefined;
     const draftInline = restoreAiInlineReferences(session.inlineReferences, session.draft ?? '');
     const mergedIds = strings(session.mergedIds, AI_SESSION_PROPOSAL_LIMIT) ? [...new Set(session.mergedIds)].filter(id => available.has(id) && session.appliedIds.includes(id) && !session.changes.some(change => change.proposalId === id)) : [];
+    const externalReview = restoreExternalReview(session.externalReview, available);
     const approvals = { appliedIds: session.appliedIds, changes: session.changes, mergedIds };
     return { version: 1, libraryId, status: session.status === 'running' ? 'interrupted' : session.status,
       ...(session.contextKey ? { contextKey: session.contextKey } : {}),
       ...(text(session.conversationId, 100) && /^[\w-]+$/.test(session.conversationId) ? { conversationId: session.conversationId } : {}),
       ...(text(session.conversationTitle, 300) ? { conversationTitle: session.conversationTitle } : {}),
+      ...(externalReview ? { externalReview } : {}),
       ...(text(session.updatedAt, 40) && Number.isFinite(Date.parse(session.updatedAt)) ? { updatedAt: session.updatedAt } : {}),
       ...(text(session.draft, 12000) ? { draft: session.draft } : {}),
       ...(draftImages.length ? { draftImages } : {}),

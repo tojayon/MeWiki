@@ -1,20 +1,51 @@
-.research-workspace-tab-strip {
+.research-workspace-tab-header {
   display: flex;
   flex: 0 0 44px;
   box-sizing: border-box;
   height: 44px;
   min-width: 0;
-  gap: 2px;
   border-bottom: 1px solid var(--mewiki-ui-border);
+  color: var(--mewiki-ui-secondary);
+  background: var(--mewiki-ui-surface);
+  user-select: none;
+}
+.research-workspace-tab-screen {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding-inline: 9px;
+  border-inline-end: 1px solid var(--mewiki-ui-border);
+  color: var(--mewiki-ui-ink);
+  background: var(--mewiki-ui-sidebar);
+  font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
+  white-space: nowrap;
+}
+.research-workspace-tab-header[data-active] > .research-workspace-tab-screen {
+  color: var(--mewiki-ui-accent);
+  background: var(--mewiki-ui-selected);
+  font-weight: 600;
+}
+.research-workspace-tab-strip {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 2px;
   padding: 0 4px;
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--mewiki-ui-field-border) transparent;
-  color: var(--mewiki-ui-secondary);
-  background: var(--mewiki-ui-surface);
-  user-select: none;
+}
+.research-notebook-layout > .research-workspace-tab-header {
+  grid-column: 2;
+  grid-row: 1;
+}
+.research-notebook-layout.has-workspace-tab-row > :is(.research-dictionary, .research-notebook-view) > :is(.research-symbol-pane, .research-notebook-editor) {
+  grid-row: 2 / -1;
+}
+.research-notebook-layout:has(> .mewiki-ai-review-host > .mewiki-ai-review) > .research-workspace-tab-header {
+  visibility: hidden;
 }
 .research-strip-item {
   position: relative;

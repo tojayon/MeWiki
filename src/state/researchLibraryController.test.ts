@@ -249,6 +249,23 @@ describe("notebook autosave preferences", () => {
 });
 
 describe("research library autosave coordination", () => {
+  it("leaves a failed review untouched and keeps edits made during a successful retry", async () => {
+    const { controller } = await fixture();
+    await controller.initialize();
+    const { notebook: before, revision } = controller.getSnapshot();
+    const next = { ...before, notes: before.notes.map((note, i) => i ? note : { ...note, title: "审批后" }) };
+    await expect(controller.commitReviewedChanges(before, next, async () => { throw new Error("写入失败"); })).rejects.toThrow("写入失败");
+    expect(controller.getSnapshot()).toMatchObject({ notebook: before, revision, busy: false, status: "saved" });
+    const receipt = deferred<{ saved: { directory: string; revision: string; savedAt: string; bytes: number; elapsedMs: number } }>();
+    const pending = controller.commitReviewedChanges(before, next, () => receipt.promise);
+    expect(controller.getSnapshot().notebook).toBe(before);
+    controller.setState({ ...before, notes: before.notes.map((note, i) => i !== 1 ? note : { ...note, title: "保留后来的修改" }) });
+    receipt.resolve({ saved: { directory: "D:/library", revision: "review", savedAt: new Date().toISOString(), bytes: 100, elapsedMs: 2 } });
+    await pending;
+    expect(controller.getSnapshot()).toMatchObject({ revision: "review", status: "pending", busy: false });
+    expect(controller.getSnapshot().notebook.notes.slice(0, 2).map(note => note.title)).toEqual(["审批后", "保留后来的修改"]);
+    controller.setAutosave({ enabled: false, delayMs: 1000 });
+  });
   it("includes pending settings once in explicit saves, scoped to their own library", async () => {
     const f = await fixture(), other = await fixture();
     await Promise.all([f.controller.initialize(), other.controller.initialize()]);

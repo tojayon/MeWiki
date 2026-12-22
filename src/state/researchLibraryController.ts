@@ -12,8 +12,11 @@ import {
 } from "./notebookAutosave.ts";
 import {
   libraryDelta,
+  entityId,
   applyLibraryDelta,
   type LibraryDelta,
+  type LibraryDeltaWrite,
+  type LibraryWriteReceipt,
   type LibraryFormat,
   type LibraryQuery,
 } from "./researchLibraryDelta.ts";
@@ -608,6 +611,63 @@ export class ResearchLibraryController {
     });
     this.cache(notebook);
     this.rememberPending();
+  }
+  /** External approval commits both stores under the same library lock. Publish only the confirmed version. */
+  async commitReviewedChanges<T extends { saved?: LibraryWriteReceipt & { exportGrant?: string } }>(
+    expected: ResearchNotebookState, next: ResearchNotebookState, write: (change: LibraryDeltaWrite) => Promise<T>,
+  ): Promise<T> {
+    const { directory } = this.value;
+    const baseRevision = this.revision;
+    if (!directory || !baseRevision || this.inFlight || this.blocked || this.dirty || this.value.busy ||
+        expected !== this.value.notebook || !this.initialized || this.settingsDrafts.size)
+      throw new Error("笔记在保存建议时已变化，请重新核对后再试。");
+    const delta = libraryDelta(expected, next);
+    if (!delta) throw new Error("此操作没有产生内容变化。");
+    this.cancelTimer();
+    this.patch({ busy: true, status: "saving" });
+    const pending = Promise.resolve().then(() => write({ directory, baseRevision, delta }));
+    const saving = pending.then(() => {});
+    this.inFlight = saving;
+    try {
+      await saving;
+      const result = await pending;
+      const receipt = result.saved;
+      if (!receipt || receipt.directory !== directory || !receipt.revision || !receipt.savedAt)
+        throw new Error("保存后未能回读资料库。");
+      this.client.rememberGrant?.(receipt.revision, receipt.exportGrant);
+      this.generation++;
+      this.revision = receipt.revision;
+      this.saved = next;
+      const local = this.value.notebook;
+      const concurrent = local !== expected && libraryDelta(expected, local);
+      // Keep navigation and unrelated edits that arrived while a large review was being written.
+      const touched = new Set(delta.changes.flatMap(change => change.kind === "notes" ? change.put.map(item => entityId(change.kind, item)) : []));
+      const colliding = concurrent && (concurrent.changes.some(change => change.kind === "notes" &&
+        [...change.put.map(item => entityId(change.kind, item)), ...change.remove].some(id => touched.has(id))) ||
+        concurrent.noteHeaders?.some(item => touched.has(item.id)));
+      let notebook = next;
+      if (concurrent) {
+        if (colliding) {
+          notebook = local;
+          this.blocked = true;
+        } else {
+          try { notebook = applyLibraryDelta(next, concurrent); }
+          catch { notebook = local; this.blocked = true; }
+        }
+      }
+      this.dirty = differs(notebook, next);
+      this.patch({ notebook, revision: receipt.revision, savedAt: receipt.savedAt, bytes: receipt.bytes, elapsedMs: receipt.elapsedMs,
+        status: this.blocked ? "conflict" : this.dirty ? "pending" : "saved",
+        error: this.blocked ? "其他页面已保存新版本，当前页面的修改已保留。请先导出当前修改，再读取本地版本。" : "" });
+      this.cache(notebook);
+      this.rememberPending();
+      this.options.notify?.({ directory, storage: this.value.storage, file: { revision: receipt.revision, savedAt: receipt.savedAt, notebook: next } });
+      return result;
+    } finally {
+      if (this.inFlight === saving) this.inFlight = null;
+      this.patch({ busy: false, ...(this.value.status === "saving" ? { status: this.dirty ? "pending" as const : "saved" as const } : {}) });
+      this.schedule();
+    }
   }
   async flush(mode: SaveMode = "manual"): Promise<void> {
     this.commitSettingsDrafts();

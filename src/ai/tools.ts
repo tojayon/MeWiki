@@ -33,6 +33,8 @@ export interface AiToolContext {
   sectionAnchors: Map<string, Set<string | null>>;
   sectionReads: Set<string | null>;
   pendingEditProposals: AiProposal[];
+  /** External review batches can span more calls than an interactive turn. */
+  nativeProposalLimit?: number;
   simulationEnabled?: boolean;
 }
 export function createAiToolContext(state: ResearchNotebookState, libraryId: string, noteIds: string[], selection?: AiTextSelection, materials: AiMaterial[] = [], support?: AiTaskSupport): AiToolContext {

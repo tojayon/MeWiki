@@ -62,6 +62,7 @@ export interface ResearchLibraryTransport {
   ): Promise<ResearchNoteBacklink[]>;
   upgrade?(request: LibraryQuery): Promise<LibraryLocation>;
   saveDelta?(request: LibraryDeltaWrite): Promise<LibraryWriteReceipt>;
+  rememberGrant?(revision?: string, grant?: string): void;
   inspect(directory: string): Promise<LibraryInspection>;
   connect(request: {
     directory: string;
@@ -104,7 +105,7 @@ export class ResearchLibraryClient implements ResearchLibraryTransport {
   }
   // Keep grants only in the live window. They never enter backups or browser storage.
   private readonly grants = new Map<string, string>();
-  private rememberGrant(revision?: string, grant?: string) {
+  rememberGrant(revision?: string, grant?: string) {
     if (!revision || !grant) return;
     this.grants.set(revision, grant);
     if (this.grants.size > 32)

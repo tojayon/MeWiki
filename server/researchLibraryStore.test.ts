@@ -7,6 +7,10 @@ import {
   parseResearchLibraryFile,
   RESEARCH_LIBRARY_FILENAME,
 } from "../src/state/researchLibraryFile.ts";
+import { createExternalAiReview } from '../src/ai/externalReview.ts';
+import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
+import { planExternalApprovals, type ReviewSnapshot } from '../src/ai/externalReviewBatch.ts';
+import { libraryDelta } from '../src/state/researchLibraryDelta.ts';
 import { ResearchLibraryStore } from "./researchLibraryStore.ts";
 
 const roots: string[] = [];
@@ -34,6 +38,50 @@ afterEach(async () => {
 });
 
 describe("local research library storage", () => {
+  it.each(['json', 'sqlite'] as const)('commits the review and notebook together in %s, including a lost receipt', async storage => {
+    const { directory, store } = await fixture();
+    const notebook = createNotebookFixture(), noteId = 'fixture-definition';
+    const lib = await store.registerLibrary({ name: '审阅', mode: 'create', directory, storage, notebook });
+    const { file } = await store.read(lib.id);
+    const call = createExternalAiReview({ libraryId: lib.id, read: async () => file!,
+      archive: (revision, session) => store.archiveExternalAiReview(lib.id, directory, revision, session) });
+    await call('read_note', { noteId });
+    await call('propose_edit', { action: 'block-insert', blockType: 'paragraph', noteId, fields: { text: '仅插入一次' } });
+    await call('submit_review');
+    const active = await store.aiConversations(lib.id, 'open', {}) as ReviewSnapshot;
+    const conversationId = active.session.conversationId!, id = active.session.proposals[0].id;
+    const selection = [{ conversationId, ids: [id], revision: active.revision }];
+    const { updates, notebook: next } = planExternalApprovals(file!.notebook, lib.id, selection, [active], { action: 'apply', baseRevision: file!.revision });
+    const transaction = crypto.randomUUID(), request = { activeId: conversationId, revision: active.revision, transaction,
+      items: updates.map(item => ({ ...item, conversationId })),
+      write: { directory, baseRevision: file!.revision, delta: libraryDelta(file!.notebook, next)! } };
+    const read = () => store.aiConversations(lib.id, 'open', {});
+    await expect(store.aiConversations(lib.id, 'save-reviews', { ...request, write: { ...request.write, baseRevision: 'stale' } })).rejects.toThrow();
+    expect(await read()).toEqual(active);
+    await expect(store.aiConversations(lib.id, 'save-reviews', { ...request, write: { ...request.write, delta: { changes: [{ kind: 'notes', put: [{}], remove: [] }] } } })).rejects.toThrow();
+    expect(await read()).toEqual(active);
+    expect((await store.read(lib.id)).file?.revision).toBe(file!.revision);
+    const receipt = await store.aiConversations(lib.id, 'save-reviews', request) as { revisions: string[]; saved: { revision: string } };
+    expect((await store.read(lib.id)).file?.revision).toBe(receipt.saved.revision);
+    expect(await read()).toMatchObject({ revision: receipt.revisions[0], session: { appliedIds: [id] } });
+    expect(await store.aiConversations(lib.id, 'review-receipt', { transaction })).toMatchObject({
+      revisions: receipt.revisions, saved: { revision: receipt.saved.revision },
+    });
+    await expect(store.aiConversations(lib.id, 'save-reviews', request)).rejects.toThrow();
+    expect((await store.read(lib.id)).file!.notebook.notes.find(item => item.id === noteId)!.blocks.filter(block =>
+      'text' in block && block.text === '仅插入一次')).toHaveLength(1);
+  });
+
+  it("waits for a transient MCP lock without overwriting a pending desktop draft", async () => {
+    const { root, store } = await fixture();
+    const opened = await store.aiConversations('default', 'open', {}) as { revision: string; session: object };
+    const lock = path.join(root, 'settings.json.lock');
+    await writeFile(lock, JSON.stringify({ pid: process.pid }));
+    const pending = store.aiConversations('default', 'save', { revision: opened.revision, current: { ...opened.session, draft: '保留我的草稿' } });
+    const release = new Promise<void>((resolve, reject) => setTimeout(() => { void rm(lock).then(resolve, reject); }, 80));
+    await Promise.all([release, pending]);
+    expect(await store.aiConversations('default', 'open', {})).toMatchObject({ session: { draft: '保留我的草稿' } });
+  });
   it("persists custom object storage credentials privately and returns only a redacted status", async () => {
     const { root, store } = await fixture();
     const config = {

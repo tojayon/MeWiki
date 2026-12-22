@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Code2, Eye, GitCompareArrows, RotateCcw, Rows2, Columns2, Square } from 'lucide-react';
+import { ArrowLeft, Check, GitBranch, ChevronLeft, ChevronRight, Code2, Eye, GitCompareArrows, RotateCcw, Rows2, Columns2, Square } from 'lucide-react';
 import { diffAiText, type AiDiffLine } from '../ai/diff.ts';
 import { previewAiProposal, type AiChange, type AiProposal, type AiProposalPreview } from '../ai/proposals.ts';
 import { findResearchBlock, flattenResearchBlocks, researchContainerId } from '../domain/researchBlockTree.ts';
@@ -21,11 +21,20 @@ import { AiReviewPair, TextDiff, RenderedTextDiff, type AiReviewPresentation } f
 import { textOf, isTextBlock } from '../ai/reviewContent.ts';
 import { aiEditReviewKey } from '../ai/editTask.ts';
 import { aiSectionReview } from '../ai/noteSections.ts';
+import { useAiReviewSurface } from './useAiReviewSurface.ts';
+import { applyExternalEdit } from '../ai/reviewMerge.ts';
 import './AiProposalReview.css';
 
 /** A stale suggestion can still be inspected against its captured original; it cannot be applied. */
-function reviewModel(state: ResearchNotebookState, proposal: AiProposal, libraryId: string, changes: AiChange[]): { preview: AiProposalPreview | null; error: string } {
-  try { return { preview: previewAiProposal(state, proposal, libraryId, changes), error: '' }; }
+function reviewModel(state: ResearchNotebookState, proposal: AiProposal, libraryId: string, changes: AiChange[], external = false): { preview: AiProposalPreview | null; error: string } {
+  try {
+    if (external && proposal.kind === 'native') {
+      const result = applyExternalEdit(state, proposal, libraryId);
+      return { preview: { target: 'native', before: state.notes.find(note => note.id === proposal.targetId) ?? null,
+        after: result.state.notes.find(note => note.id === proposal.targetId) ?? null, state: result.state }, error: '' };
+    }
+    return { preview: previewAiProposal(state, proposal, libraryId, changes), error: '' };
+  }
   catch (cause) {
     const error = cause instanceof Error ? cause.message : 'AI 修改预览不可用。';
     const restore = <T extends { id: string }>(items: T[], before: T | null) => [...items.filter(item => item.id !== proposal.targetId), ...(before ? [before] : [])];
@@ -45,7 +54,8 @@ function reviewModel(state: ResearchNotebookState, proposal: AiProposal, library
   }
 }
 
-export default function AiProposalReview({ proposal, proposals, state, libraryId, changes, sectionReviewGroups, disabledReason, mutating, running = false, streaming = false, autoFollow = false, focusKey = 0, onStop, onApply, onApplyItem, onReject, onRevise, onEditingChange, onClose, onSelect, onOpenNote, pageControls, panelControls }: {
+export default function AiProposalReview({ proposal, proposals, state, libraryId, changes, sectionReviewGroups, disabledReason, mutating, running = false, streaming = false, autoFollow = false, focusKey = 0, onStop, onApply, onApplyItem, onReject, onRevise, onEditingChange, onClose, onSelect, onOpenNote, pageControls, panelControls, onVersions }: {
+  onVersions?: (id: string) => void;
   proposal: AiProposal | null; proposals: AiProposal[]; state: ResearchNotebookState; libraryId: string; changes: AiChange[];
   sectionReviewGroups?: Record<string, string>;
   disabledReason: string; mutating: boolean; onApply: (proposals: AiProposal[]) => void; onClose: () => void; onSelect: (id: string) => void;
@@ -56,16 +66,22 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
   onOpenNote: (id: string, blockId?: string) => void; pageControls?: ReactNode; panelControls?: ReactNode;
 }) {
   useLocale();
-  const { preview, error } = useMemo(() => proposal ? reviewModel(state, proposal, libraryId, changes) : { preview: null, error: '' }, [state, proposal, libraryId, changes]);
+  const external = !!onVersions;
+  const { preview, error } = useMemo(() => proposal ? reviewModel(state, proposal, libraryId, changes, external) : { preview: null, error: '' }, [state, proposal, libraryId, changes, external]);
   const targetKey = useCallback((item: AiProposal) => aiEditReviewKey(sectionReviewGroups, item) ?? (aiProposalTarget(item) === 'note' ? aiProposalTargetKey(item) : item.id), [sectionReviewGroups]);
   const group = useMemo(() => proposal ? proposals.filter(item => targetKey(item) === targetKey(proposal)) : [], [proposal, proposals, targetKey]);
-  const conflicts = useMemo(() => group.map(item => ({ item, ...reviewModel(state, item, libraryId, changes) })).filter(item => item.error), [state, group, libraryId, changes]);
+  const conflicts = useMemo(() => group.map(item => ({ item, ...reviewModel(state, item, libraryId, changes, external) })).filter(item => item.error), [state, group, libraryId, changes, external]);
   const section = proposal && sectionReviewGroups?.[proposal.id] ? aiSectionReview(proposal) : undefined;
   const targets = [...new Map(proposals.map(item => [targetKey(item), item])).values()];
   const noteReview = useMemo(() => {
     if (!proposal || aiProposalTarget(proposal) !== 'note') return null;
     const compose = (base: ResearchNotebookState, items = group) => {
-      const result = applyAiProposalGroup(base, items, libraryId, changes);
+      const result = external ? items.reduce((preview, item) => {
+        if (item.kind !== 'native') throw new Error('AI 建议目标无效。');
+        const applied = applyExternalEdit(preview.state, item, libraryId);
+        if (applied.change) preview.changes.push(applied.change);
+        return { state: applied.state, changes: preview.changes };
+      }, { state: base, changes: [] as AiChange[] }) : applyAiProposalGroup(base, items, libraryId, changes);
       return { before: base.notes.find(note => note.id === proposal.targetId) ?? null,
         after: result.state.notes.find(note => note.id === proposal.targetId) ?? null, state: result.state, changes: result.changes, available: true };
     };
@@ -73,8 +89,7 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
     catch (cause) {
       const error = cause instanceof Error ? cause.message : 'AI 修改预览不可用。';
       const valid = group.filter(item => {
-        try { previewAiProposal(state, item, libraryId, changes); return true; }
-        catch { return false; }
+        return !reviewModel(state, item, libraryId, changes, external).error;
       });
       if (valid.length && valid.length < group.length) {
         try { return { ...compose(state, valid), error }; }
@@ -88,7 +103,7 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
         return { before: original, after: original, state, changes: [] as AiChange[], available: false, error };
       }
     }
-  }, [proposal, group, libraryId, changes, state]);
+  }, [proposal, group, libraryId, changes, state, external]);
   const [mode, setMode] = useState<'rendered' | 'source'>('rendered');
   const layoutKey = `mewiki:library:${encodeURIComponent(libraryId)}:ai-review-layout:v1`;
   const [layout, setLayout] = useState<'stacked' | 'split'>(() => {
@@ -117,7 +132,7 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
   const targetPath = pathId ? [noteReview?.after, noteReview?.before].flatMap(note => note ? [findResearchBlock(note.blocks, pathId)] : []).find(Boolean)?.path ?? [] : [];
   const selectedTabs = { ...Object.fromEntries(targetPath.flatMap(container => 'exampleBlockId' in container ? [[container.exampleBlockId, container.tabId]] : [])),
     ...(focusTabId && focusContainerId ? { [focusContainerId]: focusTabId } : {}), ...(tabSelection.key === reviewKey ? tabSelection.tabs : {}) };
-  const rootRef = useRef<HTMLElement>(null);
+  const rootRef = useAiReviewSurface();
   const scrollRef = useRef<HTMLDivElement>(null);
   const followScrollRef = useRef<number | null>(null);
   const returnRef = useRef<HTMLButtonElement>(null);
@@ -173,29 +188,6 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
     observer.observe(scroll, { childList: true, subtree: true });
     return () => observer.disconnect();
   }, [proposal?.id, autoFollow, running, focusKey, focusBlockId, focusTabId, focusEdit, reviewKey]);
-  useLayoutEffect(() => {
-    const layout = rootRef.current?.closest<HTMLElement>('.research-notebook-layout');
-    if (!layout) return;
-    const covered = new Map<HTMLElement, boolean>();
-    const restore = () => {
-      for (const [element, inert] of covered) { element.inert = inert; element.removeAttribute('data-ai-review-covered'); }
-      covered.clear();
-    };
-    const update = () => {
-      restore();
-      const selectors = '.research-reading-rail, .research-symbol-pane, .research-notebook-editor';
-      for (const element of layout.querySelectorAll<HTMLElement>(selectors)) {
-        covered.set(element, element.inert); element.inert = true; element.setAttribute('data-ai-review-covered', '');
-      }
-    };
-    update();
-    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update); resize?.observe(layout);
-    const chat = layout.querySelector('.mewiki-ai-floating-panel');
-    const placement = new MutationObserver(update);
-    if (chat) placement.observe(chat, { attributes: true, attributeFilter: ['data-placement'] });
-    return () => { resize?.disconnect(); placement.disconnect(); restore(); };
-  }, []);
-
   function renderNote(before: ResearchNote | null, after: ResearchNote | null, viewState: ResearchNotebookState) {
     const note = after ?? before;
     if (!note) return null;
@@ -250,7 +242,7 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
     if (!entries.length || !onApplyItem || !onReject || !onRevise) return presentation ? presentation.render(undefined, content => content) : <AiReviewPair before={before} after={after} />;
     return <AiInlineSuggestion key={entries.map(entry => entry.item.id).join(':')} proposals={entries.map(entry => entry.item)} before={before} after={after} presentation={presentation}
       state={state} disabled={running || streaming || mutating || !!disabledReason} directEdit={mode === 'rendered'}
-      errors={Object.fromEntries(entries.map(({ item }) => [item.id, reviewModel(state, item, libraryId, changes).error || (noteReview && !noteReview.available ? noteReview.error : '') || '']))}
+      errors={Object.fromEntries(entries.map(({ item }) => [item.id, reviewModel(state, item, libraryId, changes, external).error || (noteReview && !noteReview.available ? noteReview.error : '') || '']))}
       onApprove={onApplyItem} onReject={onReject} onRevise={onRevise} onEditingChange={editingChanged} />;
   }
 
@@ -274,6 +266,8 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
       </div>
       {proposal && (noteReview || proposal.kind !== 'native') && <div className="mewiki-ai-review-counts" aria-label={t`新增 ${counts.added} 行，删除 ${counts.removed} 行`}><span>+{counts.added}</span><span>−{counts.removed}</span></div>}
       <div className="mewiki-ai-review-actions">
+        {onVersions && proposal && <button type="button" data-ui="icon-action" aria-label={t('版本记录')} title={t('版本记录')}
+          disabled={mutating || !!editingIds.length} onClick={() => onVersions(proposal.id)}><GitBranch size={16} /></button>}
         {canReplay && <button type="button" data-ui="icon-action" aria-label={replaying ? t('停止回放') : t('回放大炮动效')} title={replaying ? t('停止回放') : t('回放大炮动效')} aria-pressed={replaying} onClick={() => setReplayProposal(replaying ? null : proposal)}>{replaying ? <Square size={15} fill="currentColor" /> : <RotateCcw size={16} />}</button>}
         <button type="button" data-ui="icon-action" aria-label={layout === 'stacked' ? t('左右对比') : t('上下对比')} title={layout === 'stacked' ? t('左右对比') : t('上下对比')} aria-pressed={layout === 'split'} onClick={() => {
           stopReplay(); const next = layout === 'stacked' ? 'split' : 'stacked'; setLayout(next);
@@ -291,7 +285,12 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
         {panelControls}
       </div>
     </header>
-    {reviewError && <p className="mewiki-ai-review-error" role="alert">{localizeError(reviewError)}</p>}
+    {reviewError && <div className="mewiki-ai-review-error" role="alert">{localizeError(reviewError)}
+      {onVersions && proposal && !disabledReason && <span className="mewiki-review-decisions">
+        <button type="button" disabled={mutating || !!editingIds.length} onClick={() => onVersions((conflicts[0]?.item ?? proposal).id)}>{t('处理冲突')}</button>
+        <button type="button" disabled={running || mutating || !!editingIds.length} onClick={() => onReject?.(conflicts[0]?.item ?? proposal)}>{t('移出待审')}</button>
+      </span>}
+    </div>}
     <div className="mewiki-ai-review-stage" data-cannon-active={cannonActive || undefined}>
     <div ref={scrollRef} className="mewiki-ai-review-scroll" tabIndex={0} role="region" aria-label={t('笔记修改差异')}>
       <article className="mewiki-ai-review-page">

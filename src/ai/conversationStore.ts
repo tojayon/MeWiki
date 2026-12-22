@@ -1,5 +1,6 @@
 import { aiConversationHasContent, aiConversationTitle, identifyAiConversation, legacyAiConversationsKey, touchAiConversation, type AiConversationSummary } from './conversations.ts';
 import { aiImageSize } from './images.ts';
+import type { ReviewStorage } from './externalReviewBatch.ts';
 import { createAiSession, legacyAiSessionKey, restoreAiSessionSnapshot, type AiSession } from './session.ts';
 
 const databaseName = 'mewiki:ai-conversations';
@@ -141,6 +142,7 @@ export interface AiConversationStore {
   legacyWarning?: boolean;
   recovered: boolean;
   list(): Promise<AiConversationSummary[]>;
+  reviews?: ReviewStorage;
   stage(value: AiSession, includeTask?: boolean): void;
   save(value: AiSession): Promise<void>;
   activate(current: AiSession, target: AiSession | string): Promise<AiSession>;
