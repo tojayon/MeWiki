@@ -28,7 +28,13 @@ it('submits proposals over MCP without changing the notebook or replacing active
     expect(client.getInstructions()).toContain('可视化 parts');
     expect(client.getInstructions()).toContain('fields.derivationReferences');
     expect(client.getInstructions()).toContain('entry.referenceWithSymbolMarkdown');
-    expect((await client.listTools()).tools.map(tool => tool.name)).toContain('submit_review');
+    expect(client.getInstructions()).toContain('tab-update');
+    const tools = (await client.listTools()).tools;
+    expect(tools.map(tool => tool.name)).toContain('submit_review');
+    for (const name of ['propose_edit', 'get_edit_schema']) {
+      const tool = tools.find(item => item.name === name)!;
+      expect(tool.inputSchema.properties?.action).toMatchObject({ enum: expect.arrayContaining(['tab-update', 'tab-insert']) });
+    }
     const noteId = 'fixture-definition', blockId = noteId + ':text';
     const call = (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args });
     const read = async (name: string, args?: Record<string, unknown>) => {
@@ -37,6 +43,8 @@ it('submits proposals over MCP without changing the notebook or replacing active
       return JSON.parse((result.content as { text: string }[])[0].text);
     };
     const capabilities = await read('get_capabilities');
+    expect(capabilities.mcpVersion).toBe(client.getServerVersion()?.version);
+    expect(capabilities.mcpVersion).toBe('1.4.0');
     expect(capabilities.simulation).toMatchObject({
       server: 'webbench-mcp', service: expect.stringMatching(/^(available|offline)$/), canInsertSnapshot: false,
       tools: expect.arrayContaining(['read_experiment', 'read_results', 'make_experiment_link']),
@@ -44,6 +52,7 @@ it('submits proposals over MCP without changing the notebook or replacing active
     expect(capabilities.library).toEqual({ id: libraryId, name: 'MCP fixture' });
     expect(capabilities.contentTypes).toEqual(expect.arrayContaining([
       expect.objectContaining({ type: 'flow', actions: expect.arrayContaining(['flow-step-update']) }),
+      expect.objectContaining({ type: 'examples', actions: expect.arrayContaining(['tab-insert', 'tab-update']) }),
       expect.objectContaining({ type: 'markdown', kinds: expect.arrayContaining([expect.objectContaining({ kind: 'table' })]) }),
       expect.objectContaining({ type: 'external', actions: ['block-update'] }),
       expect.objectContaining({ type: 'formula', description: expect.stringContaining('与笔记正文相同的 Markdown') }),
@@ -105,6 +114,12 @@ it('submits proposals over MCP without changing the notebook or replacing active
     expect((await call('read_block', { noteId, blockId })).isError).toBeFalsy();
     expect((await call('propose_edit', edit)).isError).toBeFalsy();
     await read('propose_edit', { action: 'block-insert', noteId, blockType: 'formula', fields: { tex: '\\boldsymbol{K}+\\mathcal{G}' } });
+    const group = await read('propose_edit', { action: 'block-insert', noteId, blockType: 'examples', fields: { title: '比较' } });
+    await read('propose_edit', { action: 'tab-update', noteId, blockId: group.blockId, tabId: group.tabs[1].id, title: '第二方案' });
+    const added = await read('propose_edit', { action: 'tab-insert', noteId, blockId: group.blockId, title: '第三方案' });
+    expect(await read('propose_edit', { action: 'block-insert', noteId, blockType: 'noteEmbed', container: added.container,
+      fields: { sourceNoteId: 'fixture-conditions', blockIds: ['fixture-conditions:text'] } }))
+      .toMatchObject({ combined: true, proposalId: group.proposalId, staged: 4 });
     expect((await call('submit_review')).isError).toBeFalsy();
     expect((await call('submit_review')).isError).toBe(true);
     const history = await store.aiConversations(libraryId, 'list', {}) as { conversationId: string }[];
@@ -121,8 +136,11 @@ it('submits proposals over MCP without changing the notebook or replacing active
       .toMatchObject({ type: 'formula', parts: [{ type: 'symbol', entryId: symbolId }, { type: 'operator', operator: 'plus' }, { type: 'latex', tex: '\\mathcal{G}' }] });
     expect(applyAiProposal(saved, queued.session.proposals[1], libraryId).state.notes.find(note => note.id === noteId)!.blocks)
       .toContainEqual(expect.objectContaining({ text: '待审文字' }));
+    expect(applyAiProposal(saved, queued.session.proposals[3], libraryId).state.notes.find(note => note.id === noteId)!.blocks.at(-1))
+      .toMatchObject({ id: group.blockId, type: 'examples', tabs: [{ title: '标签 1' }, { title: '第二方案' },
+        { id: added.tabId, title: '第三方案', blocks: [{ type: 'noteEmbed', blockIds: ['fixture-conditions:text'] }] }] });
   } finally {
     await client.close();
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 30000);

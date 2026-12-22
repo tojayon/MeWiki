@@ -150,7 +150,9 @@ export function createReferenceDocument(source: string): EditorNode {
   const points: Point[] = []; let position = 0;
   children.forEach(child => { points.push(...child.points.map(point => ({ ...point, position: point.position + position }))); position += child.node.nodeSize; });
   const content = Fragment.from(children.map(child => child.node));
-  return referenceEditorSchema.nodes.doc.create({ original: content.toJSON(), source, points }, content);
+  const doc = referenceEditorSchema.nodes.doc.create({ original: content.toJSON(), source, points }, content);
+  projections.set(doc, { source, points });
+  return doc;
 }
 
 const projections = new WeakMap<EditorNode, Projection>();
@@ -277,10 +279,16 @@ export function referenceSourceOffset(doc: EditorNode, position: number): number
 export function referencePositionAt(doc: EditorNode, offset: number, bias = 1): number {
   const points = projection(doc).points;
   if (!points.length) return 0;
-  const sorted = [...points].sort((a, b) => a.offset - b.offset);
-  const exact = sorted.filter(point => point.offset === offset);
-  if (exact.length) return (bias > 0 ? exact.at(-1) : exact[0])!.position;
-  const before = sorted.filter(point => point.offset < offset).at(-1), after = sorted.find(point => point.offset > offset);
+  // Points from edited runs need not be ordered. Preserve first/last ties without sorting.
+  let exact: Point | undefined, before: Point | undefined, after: Point | undefined;
+  for (const point of points) {
+    if (point.offset === offset) {
+      if (bias <= 0) return point.position;
+      exact = point;
+    } else if (point.offset < offset && (!before || point.offset >= before.offset)) before = point;
+    else if (point.offset > offset && (!after || point.offset < after.offset)) after = point;
+  }
+  if (exact) return exact.position;
   return (bias > 0 ? after ?? before : before ?? after)!.position;
 }
 

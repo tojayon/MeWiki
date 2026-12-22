@@ -1,4 +1,10 @@
 import { AI_SESSION_PROPOSAL_LIMIT } from './limits.ts';
+import type { AiNativeAction } from './nativeSchema.ts';
+
+/** The MCP tool list, read projections, staging and history must agree. */
+export const externalEditActions: ReadonlySet<string> = new Set([
+  'block-update', 'flow-step-update', 'block-insert', 'tab-insert', 'tab-update',
+] satisfies AiNativeAction[]);
 
 export type ReviewFields = Record<string, unknown>;
 export type ReviewAction = 'apply' | 'archive' | 'restore' | 'resolve' | 'undo' | 'same' | 'adjust';

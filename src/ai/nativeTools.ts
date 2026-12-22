@@ -15,6 +15,8 @@ import { noteSections } from './noteSections.ts';
 import { applyAiProposalGroup } from './proposalGroup.ts';
 import { applyAiProposal } from './proposals.ts';
 import { isAiEditTaskAction } from './editTask.ts';
+import { tabInstructions } from './contentCatalog.ts';
+import { combineTabDraft, insertionReceipt, pendingTabDraft } from './tabDrafts.ts';
 
 export type AiExecutableTool = AiToolDefinition & { execute: (ctx: AiToolContext, args: Record<string, unknown>) => unknown };
 function fail(message: string): never { throw new Error(message); }
@@ -146,6 +148,7 @@ function requireKnownResources(ctx: AiToolContext, fields: Record<string, unknow
     Object.values(record).forEach(scanAssets);
   };
   scanAssets(fields);
+  if (args.action === 'tab-insert' || args.action === 'tab-update') scanAssets(args.title);
   for (const key of ['basisNoteIds', 'noteIds']) if (Array.isArray(fields[key])) fields[key].forEach(noteId => fullReadRequired(ctx, noteId));
   if (fields.sourceNoteId !== undefined) {
     const note = fullReadRequired(ctx, fields.sourceNoteId);
@@ -215,6 +218,7 @@ function nativeEditContract(action: AiNativeAction, blockType?: unknown) {
   if ((action.startsWith('block-') && action !== 'block-insert') || action.startsWith('tab-')) required.push('blockId');
   if (action === 'block-insert') required.push('blockType');
   if (action.startsWith('tab-') && action !== 'tab-insert') required.push('tabId');
+  if (action === 'tab-update') required.push('title');
   if (action === 'symbol-delete' || action === 'term-delete') required.push('entryId');
   if (action === 'map-update' || action === 'map-delete') required.push('mapId');
   if (action === 'relation-delete') required.push('relationId');
@@ -415,7 +419,7 @@ export function aiSectionWasRead(ctx: AiToolContext, noteId: string, rootBlocks:
 export const nativeAiTools: AiExecutableTool[] = [
   { name: 'get_edit_schema', description: '读取原生操作的精确字段契约。action 指定操作，内容块更新/插入还应传 blockType。fields 只接受返回的属性；省略属性保留原值，数组整体替换，空字符串清除可选文字。', parameters: aiObject({ action: aiNativeEditSchema.properties.action, blockType: aiNativeEditSchema.properties.blockType }, ['action']), execute: (_ctx, args) => {
     const action = id(args.action) as AiNativeAction;
-    return { action, ...nativeEditContract(action, args.blockType), notes: '稳定 ID 由读取结果提供。examples 是标签页容器，子块可单独编辑；新增或改名标签用 tab-*。Callout 子块单独读取和编辑，插入或移入时用 container: {calloutBlockId} 指定提示块。修改已有流程卡的标题、编号、正文或样式时，每张卡使用一次 flow-step-update，stepId 取自 read_block 的 steps。增删步骤、调整布局或连线用 block-update。符号槽位使用 x1/x2/x3。新标签页及新词条子项 ID 可省略，由程序生成。' };
+    return { action, ...nativeEditContract(action, args.blockType), notes: '稳定 ID 由读取结果提供。' + tabInstructions + 'Callout 子块单独读取和编辑，插入或移入时用 container: {calloutBlockId} 指定提示块。修改已有流程卡的标题、编号、正文或样式时，每张卡使用一次 flow-step-update，stepId 取自 read_block 的 steps。增删步骤、调整布局或连线用 block-update。符号槽位使用 x1/x2/x3。新标签页及新词条子项 ID 可省略，由程序生成。' };
   } },
   { name: 'read_block', description: '读取授权笔记中一个内容块的完整可编辑字段、容器路径、子块 ID 和操作列表。修改、删除或移动前先读取。删除容器需要逐个读取子块。不读取附件原件和插件私有数据。', parameters: aiObject({ noteId: aiString, blockId: aiString }, ['noteId', 'blockId']), execute: (ctx, args) => {
     const note = nativeReadNote(ctx, args.noteId), block = findResearchBlock(note.blocks, id(args.blockId))?.block ?? fail('目标内容块已不存在。');
@@ -471,14 +475,22 @@ export const nativeAiTools: AiExecutableTool[] = [
     const result = budgetAiRead(ctx, scoped(doc)); if (result.scopeComplete) ctx.readMapIds.add(doc.id); return result;
   } },
   { name: 'propose_edit', description: '提出待用户审阅的原生操作，不保存。支持笔记属性/删除，所有原生块的字段修改/插入/删除/移动，标签页增删改排序，完整符号/术语增删改，理论地图和关系。先 get_edit_schema 了解 fields；已有目标必须先读取。通过 flow-step-update 逐张修改已有流程卡，布局及连线通过 block-update 修改。examples 内文字可通过具体子块 ID 编辑。外部来源仅能改备注或移动/删除，不改插件私有数据。', parameters: aiNativeEditSchema, execute: (ctx, args) => {
-    if (ctx.proposals.length >= (ctx.nativeProposalLimit ?? 20)) fail('本次建议数量已达到上限。');
     const action = id(args.action);
-    assertNativeEditAccess(ctx, args);
-    const proposals = separateFlowSteps(ctx, createNativeProposal(ctx.state, ctx.libraryId, args, ctx.readDictionaryIds));
-    for (const proposal of proposals) assertAiProposalSymbolNotation(ctx.state, proposal);
-    ctx.proposals.push(...proposals);
+    const draft = pendingTabDraft(ctx, args);
+    if (!draft && ctx.proposals.length >= (ctx.nativeProposalLimit ?? 20)) fail('本次建议数量已达到上限。');
+    const working = draft?.context ?? ctx;
+    assertNativeEditAccess(working, args);
+    const proposals = separateFlowSteps(working, createNativeProposal(working.state, ctx.libraryId, args, ctx.readDictionaryIds));
+    for (const proposal of proposals) assertAiProposalSymbolNotation(working.state, proposal);
     const first = proposals[0];
-    return { proposalId: first.id, ...(proposals.length > 1 ? { proposalIds: proposals.map(proposal => proposal.id) } : {}), status: '等待用户审阅', title: first.title, action };
+    if (draft) {
+      const combined = combineTabDraft(working.state, draft.proposal, first.edit);
+      runNativeEdit(ctx.state, combined.edit);
+      ctx.proposals[draft.index] = combined;
+    } else ctx.proposals.push(...proposals);
+    return { proposalId: draft?.proposal.id ?? first.id, ...(draft ? { combined: true } : {}),
+      ...(proposals.length > 1 ? { proposalIds: proposals.map(proposal => proposal.id) } : {}),
+      ...insertionReceipt(first.edit), status: '等待用户审阅', title: first.title, action };
   } },
 ];
 export function nativeNoteMetadata(note: ResearchNote): unknown { return cleanAiReadable(getResearchNoteMetadata(note)); }

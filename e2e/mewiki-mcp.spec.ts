@@ -7,6 +7,95 @@ import { ResearchLibraryStore } from '../server/researchLibraryStore.ts';
 import { createExternalAiReview } from '../src/ai/externalReview.ts';
 import { expandAiProposalCards, openAiWorkspace } from './helpers/ai.ts';
 
+test('reviews and reverts a renamed tab and a populated new tab from MCP after reopening', async ({ page, request }, info) => {
+  const settings = process.env.MEWIKI_RESEARCH_SETTINGS;
+  test.skip(!settings || !!process.env.MEWIKI_BASE_URL, 'Requires an isolated local store');
+  const notebook = createNotebookFixture(), noteId = 'fixture-definition', blockId = 'responses';
+  const sourceNoteId = 'fixture-conditions', sourceId = sourceNoteId + ':text';
+  const reference = { sourceNoteId, sourceTitle: '适用条件', blockIds: [sourceId] };
+  const old = { id: 'existing', type: 'noteEmbed' as const, ...reference };
+  const tabs = [{ id: 'one', title: 'Plant-01', blocks: [] }, { id: 'two', title: '标签 2', blocks: [old] }];
+  notebook.activeNoteId = noteId;
+  notebook.view = 'notes';
+  notebook.notes.find(note => note.id === noteId)!.blocks = [
+    { id: 'heading', type: 'heading', level: 2, text: '全响应解析解' },
+    { id: blockId, type: 'examples', title: '分组', tabs },
+  ];
+  const response = await request.post('/api/research-library/catalog', { headers: { 'X-WebBench-Request': 'research-library' },
+    data: { name: '标签页审阅', directory: info.outputPath('library'), mode: 'create', notebook } });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const { id } = await response.json();
+  const store = new ResearchLibraryStore({ settingsFile: path.resolve(settings!) });
+  const saved = async () => {
+    const block = (await store.read(id)).file!.notebook.notes.find(note => note.id === noteId)!.blocks[1];
+    return block.type === 'examples' ? block.tabs : [];
+  };
+  const client = new Client({ name: 'tab-fixture', version: '1' });
+  try {
+    await client.connect(new StdioClientTransport({ command: process.execPath,
+      args: ['--experimental-strip-types', path.resolve('scripts/mewiki-mcp.mjs'), '--library', id, '--settings', path.resolve(settings!)] }));
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
+      return JSON.parse((result.content as { text: string }[])[0].text);
+    };
+    expect(client.getInstructions()).toContain('tab-update');
+    expect((await call('get_capabilities')).contentTypes).toContainEqual(expect.objectContaining({
+      type: 'examples', actions: expect.arrayContaining(['tab-update', 'tab-insert']),
+    }));
+    const group = await call('read_block', { noteId, blockId });
+    expect(group.operations).toContain('tab-insert');
+    expect((await call('get_edit_schema', { action: 'tab-update' })).parameters.required).toContain('title');
+    await call('propose_edit', { action: 'tab-update', noteId, blockId, tabId: group.tabs[1].id, title: 'Plant-02' });
+    const added = await call('propose_edit', { action: 'tab-insert', noteId, blockId, title: 'Plant-03' });
+    await call('read_note', { noteId: sourceNoteId });
+    await call('read_block', { noteId: sourceNoteId, blockId: sourceId });
+    const child = await call('propose_edit', { action: 'block-insert', noteId, blockType: 'noteEmbed', container: added.container, fields: reference });
+    expect(child.proposalId).toBe(added.proposalId);
+    expect(await call('submit_review')).toMatchObject({ count: 2 });
+    expect(await saved()).toEqual(tabs);
+    await page.addInitScript(() => {
+      localStorage.setItem('mewiki:locale', 'zh-CN');
+      localStorage.setItem('mewiki:research-notebook-mode', 'edit');
+    });
+    await page.goto('/?library=' + id);
+    const ai = await openAiWorkspace(page);
+    const history = ai.getByRole('dialog', { name: '对话历史' });
+    const trigger = ai.getByRole('button', { name: '对话历史', exact: true });
+    await trigger.click();
+    await history.getByLabel('全选待审修改').check();
+    await history.getByRole('button', { name: '同意 2 项' }).click();
+    await expect(ai.getByText('已同意并保存 2 项修改。')).toBeVisible();
+    const expected = [tabs[0], { ...tabs[1], title: 'Plant-02' },
+      { id: added.tabId, title: 'Plant-03', blocks: [{ ...old, id: child.blockId }] }];
+    await expect.poll(saved).toEqual(expected);
+    await page.reload();
+    const groupView = page.locator('.research-examples').first();
+    await expect(groupView.getByRole('tab', { name: 'Plant-02' })).toBeVisible();
+    await groupView.getByRole('tab', { name: 'Plant-03' }).click();
+    await expect(groupView).toContainText('通用内容。');
+    await openAiWorkspace(page);
+    await trigger.click();
+    await history.getByText('外部修改记录（1）').click();
+    await history.getByRole('button', { name: /^查看版本记录/ }).click();
+    const versions = page.getByTestId('mewiki-review-versions');
+    const select = versions.getByLabel('本批建议');
+    await expect(select.locator('option').first()).toContainText('Plant-02');
+    await select.selectOption({ index: 1 });
+    await expect(versions.locator('.mewiki-version-content > .mewiki-version-columns')).toContainText('引用笔记内容 · 适用条件');
+    await versions.screenshot({ path: info.outputPath('tab-versions.png') });
+    await versions.getByRole('button', { name: '撤回本批同时应用的 2 项' }).click();
+    await expect.poll(saved).toEqual(tabs);
+    await versions.getByRole('button', { name: '再次应用' }).click();
+    await expect.poll(saved).toEqual([...tabs, expected[2]]);
+    await select.selectOption({ index: 0 });
+    await versions.getByRole('button', { name: '再次应用' }).click();
+    await expect.poll(saved).toEqual(expected);
+  } finally {
+    await client.close();
+  }
+});
+
 test('approves native insertions submitted in two conversations from the same revision', async ({ page, request }, info) => {
   const settings = process.env.MEWIKI_RESEARCH_SETTINGS;
   test.skip(!settings || !!process.env.MEWIKI_BASE_URL, 'Run with isolated MEWIKI_RESEARCH_SETTINGS and local preview');

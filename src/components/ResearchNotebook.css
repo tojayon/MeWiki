@@ -633,6 +633,14 @@
 .research-editable-text:focus {
   box-shadow: none;
 }
+/* The observer restores visible rows ahead of scrolling. Keep the action
+   gutter reachable even on a direct jump before the observer has fired. */
+@media screen {
+  .research-note-block[data-offscreen]:not(:focus-within, .is-block-dragging) {
+    content-visibility: auto;
+    overflow-clip-margin: 32px;
+  }
+}
 .research-note-block.is-heading h2 {
   margin: 11px 0 1px;
   color: var(--mewiki-ui-ink);

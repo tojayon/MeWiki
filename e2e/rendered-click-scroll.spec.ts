@@ -91,6 +91,32 @@ function expectStable(before: Awaited<ReturnType<typeof geometry>>, after: Await
   for (let index = 0; index < before.markers.length; index++) expect(Math.abs(after.markers[index].y - before.markers[index].y)).toBeLessThanOrEqual(.1);
 }
 
+test('restores the row menu after a long jump and focuses the newly inserted paragraph', async ({ page }) => {
+  await openLongNote(page, 'formula paragraphs');
+  const row = page.locator('[data-block-id="click-row-45"]');
+  await expect(row).toHaveAttribute('data-offscreen', '');
+  await row.evaluate(element => element.scrollIntoView({ block: 'center' }));
+  await expect(row).not.toHaveAttribute('data-offscreen', '');
+  await row.locator('strong').click();
+  const trigger = row.locator(':scope > .research-block-insert > .research-block-insert-trigger');
+  await expect(trigger).toHaveCSS('opacity', '1');
+  await trigger.click();
+  const menu = page.locator('.research-block-insert-popover');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await row.locator('strong').click();
+  await row.locator('[contenteditable="true"]').press('Control+Enter');
+  await page.locator('.research-block-insert-popover [data-insert-type="paragraph"]').click();
+  const inserted = row.locator('xpath=following-sibling::section[1]');
+  const editor = inserted.locator('[contenteditable="true"]');
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText('跳转后补充的内容');
+  await editor.press('Escape');
+  await expect(inserted.locator('.research-editable-text')).toHaveText('跳转后补充的内容');
+  await expect(row.locator('.katex').first()).toBeVisible();
+});
+
 for (const width of [1440, 390]) for (const kind of ['paragraphs', 'list', 'formulas', 'formula paragraphs'] as const) {
   test(`keeps the viewport when clicking ordinary ${kind} text at ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 960 }); await openLongNote(page, kind);

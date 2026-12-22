@@ -7,7 +7,7 @@ import { normalizeResearchBlock } from '../domain/researchNotebook.ts';
 import { termEntryError, type ResearchTermEntry } from '../domain/researchTerms.ts';
 import { symbolEntryError, type ResearchSymbolEntry } from '../domain/researchDictionary.ts';
 import { aiBlockFields, aiMapFields, aiNoteFields, aiNoteSnapshotFields, aiObject, aiRelationFields, aiSymbolFields, aiSymbolSnapshotFields, aiTermFields, validateAiFields, validateAiNativeInput } from './nativeSchema.ts';
-import { findResearchBlock } from '../domain/researchBlockTree.ts';
+import { findResearchBlock, flattenResearchBlocks } from '../domain/researchBlockTree.ts';
 import { nativeEditTarget, nativeFingerprint, type AiNativeEffect, type AiNativeTarget } from './nativeEdits.ts';
 import type { AiNativeProposal } from './nativeProposals.ts';
 import { restoreAiCachedUsage, restoreAiUsageHistory, type AiUsageRecord } from './usage.ts';
@@ -20,7 +20,7 @@ import { restoreAiEditTask, type AiEditTask } from './editTask.ts';
 import { AI_CHAT_MESSAGE_LIMIT, AI_SESSION_CHAR_LIMIT } from './memory.ts';
 import { restoreAiFailure, type AiFailure } from './failures.ts';
 import { restoreAiExecutionSteps, restoreAiRunMetrics, type AiExecutionStep } from './execution.ts';
-import { AI_MAX_TOOL_CALLS, AI_SESSION_PROPOSAL_LIMIT } from './limits.ts';
+import { AI_MAX_TOOL_CALLS, AI_SESSION_PROPOSAL_LIMIT, AI_SNAPSHOT_BLOCK_LIMIT, AI_SNAPSHOT_DEPTH_LIMIT } from './limits.ts';
 import { restoreAiReferences, type AiObjectReference } from './references.ts';
 import { hasAiTaskSupport, restoreAiSkillIds, restoreAiTaskSupport, type AiTaskSupport } from './taskSupport.ts';
 import { reconcileAiInlineReferences, restoreAiInlineReferences, type AiInlineReference } from './inlineReferences.ts';
@@ -100,12 +100,13 @@ function snapshotFields(value: unknown, properties: Record<string, unknown>, req
     ? Object.fromEntries(Object.entries(item).map(([key, value]) => [key, key === 'maxLength' ? 1000000 : key === 'maxItems' ? 10000 : wider(value)])) : item;
   try { validateAiFields(value, wider(properties) as Record<string, unknown>, required); return true; } catch { return false; }
 }
-function nativeBlockSnapshot(value: unknown, ids: Set<string>, depth = 0): boolean {
-  if (!record(value) || !snapshotId(value.id) || typeof value.type !== 'string' || !(value.type in aiBlockFields) || ids.has(value.id) || ids.size >= 10000 || depth > 20) return false;
+function nativeBlockSnapshot(value: unknown, ids: Set<string>, depth = 0, inserted = false): boolean {
+  if (!record(value) || !snapshotId(value.id) || typeof value.type !== 'string' || !(value.type in aiBlockFields) || ids.has(value.id) ||
+    ids.size >= AI_SNAPSHOT_BLOCK_LIMIT || depth > AI_SNAPSHOT_DEPTH_LIMIT) return false;
   ids.add(value.id);
   const normalized = normalizeResearchBlock(value);
   if (!normalized || normalized.type !== value.type) return false;
-  if (value.type === 'external' || value.type === 'evidence') return true;
+  if (value.type === 'external' || value.type === 'evidence') return !inserted;
   const { id: _id, type, ...fields } = value;
   const properties: Record<string, unknown> = { ...aiBlockFields[type as keyof typeof aiBlockFields] };
   if (type === 'examples') {
@@ -113,12 +114,12 @@ function nativeBlockSnapshot(value: unknown, ids: Set<string>, depth = 0): boole
     if (!Array.isArray(value.tabs) || !value.tabs.length) return false;
     const tabs = new Set<string>();
     for (const tab of value.tabs) {
-      if (!record(tab) || !snapshotId(tab.id) || tabs.has(tab.id) || !Array.isArray(tab.blocks) || !tab.blocks.every(block => nativeBlockSnapshot(block, ids, depth + 1))) return false;
+      if (!record(tab) || !snapshotId(tab.id) || tabs.has(tab.id) || !Array.isArray(tab.blocks) || !tab.blocks.every(block => nativeBlockSnapshot(block, ids, depth + 1, inserted))) return false;
       tabs.add(tab.id);
     }
   }
   if (type === 'callout' && value.blocks !== undefined) {
-    if (!Array.isArray(value.blocks) || !value.blocks.every(block => nativeBlockSnapshot(block, ids, depth + 1))) return false;
+    if (!Array.isArray(value.blocks) || (inserted && value.blocks.length) || !value.blocks.every(block => nativeBlockSnapshot(block, ids, depth + 1, inserted))) return false;
     properties.blocks = snapshotList({ type: 'object' });
   }
   if (type === 'media') properties.legacySource = snapshotString;
@@ -181,12 +182,27 @@ function storedNativeProposal(value: Record<string, unknown>): boolean {
   const edit = value.edit;
   if (!text(edit.generatedId, 1000) || !edit.generatedId || !record(edit.fields)) return false;
   try {
-    const { generatedId: _id, generatedAt, block, ...input } = edit;
+    const { generatedId: _id, generatedAt, block, tabBlocks, ...input } = edit;
     if (generatedAt !== undefined && (!text(generatedAt, 100) || !Number.isFinite(Date.parse(generatedAt)))) return false;
     validateAiNativeInput(input);
     const target = nativeEditTarget(edit as unknown as AiNativeProposal['edit']);
     if (target.target !== value.target || target.id !== value.targetId || (value.before !== null && !nativeSnapshot(value.before, target.target, target.id))) return false;
     const action = String(edit.action);
+    if (tabBlocks !== undefined && action !== 'tab-insert') return false;
+    if (action === 'tab-insert' || action === 'tab-update') {
+      if (!record(value.before) || !Array.isArray(value.before.blocks)) return false;
+      const blocks = value.before.blocks as Parameters<typeof findResearchBlock>[0];
+      const location = findResearchBlock(blocks, String(edit.blockId));
+      if (location?.block.type !== 'examples') return false;
+      const tabs = location.block.tabs;
+      if (action === 'tab-update' && !tabs.some(item => item.id === edit.tabId)) return false;
+      if (action === 'tab-insert' && (tabs.some(item => item.id === edit.generatedId) ||
+        (edit.beforeTabId !== undefined && !tabs.some(item => item.id === edit.beforeTabId)))) return false;
+      if (tabBlocks !== undefined) {
+        const ids = new Set(flattenResearchBlocks(blocks).map(item => item.id));
+        if (!Array.isArray(tabBlocks) || !tabBlocks.every(item => nativeBlockSnapshot(item, ids, location.path.length + 1, true))) return false;
+      }
+    }
     const creates = action === 'map-create' || (action === 'symbol-save' || action === 'term-save') && !edit.entryId;
     if (creates !== (value.before === null)) return false;
     if (action === 'block-insert' || action === 'block-update') {
@@ -194,8 +210,8 @@ function storedNativeProposal(value: Record<string, unknown>): boolean {
       const type = action === 'block-insert' ? edit.blockType : original?.type;
       if (typeof type !== 'string' || !(type in aiBlockFields)) return false;
       validateAiFields(edit.fields, aiBlockFields[type as keyof typeof aiBlockFields]);
-      if (action === 'block-insert' && (!record(block) || block.id !== edit.generatedId || block.type !== type || ['external', 'evidence'].includes(type) ||
-        (block.type === 'callout' && Array.isArray(block.blocks) && block.blocks.length > 0) || !nativeBlockSnapshot(block, new Set<string>()))) return false;
+      if (action === 'block-insert' && (!record(block) || block.id !== edit.generatedId || block.type !== type ||
+        !nativeBlockSnapshot(block, new Set<string>(), 0, true))) return false;
     } else if (block !== undefined) return false;
     if (action === 'flow-step-update') {
       const original = record(value.before) && Array.isArray(value.before.blocks)

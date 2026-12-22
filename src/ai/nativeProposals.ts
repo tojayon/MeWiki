@@ -27,7 +27,7 @@ export function createNativeProposal(state: ResearchNotebookState, libraryId: st
 }
 function canRebase(proposal: AiNativeProposal, current: AiNativeEntity | null): boolean {
   if (proposal.target !== 'note' || !proposal.before || !('blocks' in proposal.before) || !current || !('blocks' in current)) return false;
-  if (!['note-update', 'block-update', 'block-delete', 'block-insert', 'tab-update', 'flow-step-update'].includes(proposal.edit.action)) return false;
+  if (!['note-update', 'block-update', 'block-delete', 'block-insert', 'tab-insert', 'tab-update', 'flow-step-update'].includes(proposal.edit.action)) return false;
   return noteEditDependenciesUnchanged(proposal.before, current, proposal.edit);
 }
 export function applyNativeProposal(state: ResearchNotebookState, proposal: AiNativeProposal, libraryId: string, _changes: AiNativeApprovedChange[] = []) {

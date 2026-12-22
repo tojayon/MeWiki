@@ -6,7 +6,8 @@ import { applyExternalEdit, canMergeField, overlap, suggestedFields, undoExterna
 import { nativeFingerprint } from '../ai/nativeEdits.ts';
 import type { AiNativeProposal } from '../ai/nativeProposals.ts';
 import type { AiSession } from '../ai/session.ts';
-import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
+import { normalizeResearchBlock, type ResearchNotebookState } from '../domain/researchNotebook.ts';
+import { noteEmbedBlockLabel } from '../domain/researchNoteEmbed.ts';
 import { localizeError, t } from '../i18n/locale.ts';
 import { useLocale } from '../i18n/react.ts';
 import { useAiReviewSurface } from './useAiReviewSurface.ts';
@@ -21,6 +22,30 @@ function eventLabel(action: ReviewEvent['action']) {
   return { apply: t('已应用'), resolve: t('已解决冲突'), archive: t('已移出待审'), restore: t('已恢复待审'),
     undo: t('已撤回'), same: t('已一致'), adjust: t('已调整建议') }[action];
 }
+function tabPreview(value: unknown) {
+  if (!value || typeof value !== 'object' || !('title' in value) || typeof value.title !== 'string' ||
+    !('blocks' in value) || !Array.isArray(value.blocks)) return;
+  const lines = [value.title];
+  for (const item of value.blocks) {
+    // Old display-only events may have incomplete fields. Fall back to their stored value.
+    try {
+      const block = normalizeResearchBlock(item);
+      if (!block) return;
+      lines.push(block.type === 'noteEmbed' ? t`引用笔记内容 · ${block.sourceTitle || block.sourceNoteId}` : noteEmbedBlockLabel(block));
+    } catch { return; }
+  }
+  return lines.join('\n');
+}
+function fieldValue(key: string, value: unknown) {
+  if (value === null || value === undefined || value === '') return '—';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'boolean') return value ? t('是') : t('否');
+  if (key === 'tab' || key === 'tabs' && Array.isArray(value)) {
+    const tabs = (Array.isArray(value) ? value : [value]).map(tabPreview);
+    if (tabs.length && tabs.every(Boolean)) return tabs.join('\n\n');
+  }
+  return JSON.stringify(value, null, 2);
+}
 function Fields({ name, fields }: { name: string; fields: ReviewFields }) {
   // Insertions store the full block for undo. Compare its content like a field update.
   const block = fields.block;
@@ -33,8 +58,7 @@ function Fields({ name, fields }: { name: string; fields: ReviewFields }) {
     {!items.length && <span>—</span>}
     {items.map(([key, value]) => <div key={key}>
       {key !== 'text' && key !== 'block' && <strong>{aiReviewFieldLabel(key)}</strong>}
-      <pre>{value === null || value === undefined || value === '' ? '—' : typeof value === 'string' ? value
-        : typeof value === 'boolean' ? value ? t('是') : t('否') : JSON.stringify(value, null, 2)}</pre>
+      <pre>{fieldValue(key, value)}</pre>
     </div>)}
   </section>;
 }
@@ -126,7 +150,7 @@ export default function AiReviewVersions({ session, state, selected, proposals, 
   const pending = status === 'pending' || status === 'undone';
   const compare = applied || pending;
   const detail = (item: AiNativeProposal) => {
-    const field = Object.values(item.edit.fields).find(value => typeof value === 'string' && value.trim());
+    const field = item.edit.title ?? Object.values(item.edit.fields).find(value => typeof value === 'string' && value.trim());
     return [item.title, nativeOperationLabel(item.edit.action), typeof field === 'string' ? field.slice(0, 32) : ''].filter(Boolean).join(' · ');
   };
   return <section ref={root} className="mewiki-ai-review mewiki-review-versions" data-testid="mewiki-review-versions" aria-label={t('版本记录')}

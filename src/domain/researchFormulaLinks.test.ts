@@ -2,7 +2,7 @@ import { createNotebookFixture as createResearchNotebook } from "./testUtils/not
 import { describe, expect, it } from "vitest";
 import { normalizeResearchNotebook, parseResearchMarkdown, removeResearchBlock, serializeResearchMarkdown, type ResearchNotebookState, type ResearchFormulaBlock } from "./researchNotebook.ts";
 import { deleteSymbolEntry, type FormulaPart } from "./researchDictionary.ts";
-import { formulaSourceError, formulaMetadataError, listFormulaConsumers, listFormulaOutputs, resolveFormulaSource, sourceIndexMapping } from "./researchFormulaLinks.ts";
+import { createResearchFormulaConsumerIndex, formulaSourceError, formulaMetadataError, listFormulaConsumers, listFormulaOutputs, resolveFormulaSource, sourceIndexMapping } from "./researchFormulaLinks.ts";
 import { defaultCalloutAppearance } from "./researchCallout.ts";
 
 const symbol = (entryId: string, loop = "p"): Extract<FormulaPart, { type: "symbol" }> => ({ type: "symbol", entryId, bindings: { x1: `(${loop})` } });
@@ -17,6 +17,27 @@ function fixture(): ResearchNotebookState {
 const formula = (state: ResearchNotebookState, note: number) => state.notes[note].blocks[0] as ResearchFormulaBlock;
 
 describe("formula result and derivation links", () => {
+  it("indexes nested consumers once per snapshot and separates owners and outputs", () => {
+    const state = fixture();
+    const consumer = formula(state, 1);
+    consumer.parts!.push(
+      { ...symbol("example-matrix"), source: { ...source, outputId: "second" } },
+      { ...symbol("example-matrix"), source: { ...source, noteId: "another" } },
+    );
+    let reads = 0;
+    const nested = [{ id: "hint", type: "callout" as const, title: "推导", text: "", appearance: defaultCalloutAppearance, blocks: [consumer] }];
+    state.notes[1] = { ...state.notes[1], get blocks() { reads++; return nested; } };
+    const consumers = createResearchFormulaConsumerIndex(state);
+    expect(reads).toBe(0);
+    expect(consumers(source).map(item => item.partIndex)).toEqual([0, 1]);
+    expect(consumers(source, "second")).toMatchObject([{ formulaId: "input", partIndex: 1 }]);
+    expect(consumers({ noteId: "another", formulaId: "gain" })).toMatchObject([{ partIndex: 2 }]);
+    expect(reads).toBe(1);
+    expect(removeResearchBlock(state, "model", "gain")).toBe(state);
+    const next = { ...state, notes: state.notes.slice(0, 1) };
+    expect(createResearchFormulaConsumerIndex(next)(source)).toEqual([]);
+    expect(removeResearchBlock(next, "model", "gain")).not.toBe(next);
+  });
   it("finds results by symbol identity across notes and maps index variants without a new entry", () => {
     const state = fixture();
     const part = formula(state, 1).parts![0] as Extract<FormulaPart, { type: "symbol" }>;
@@ -75,7 +96,11 @@ describe("formula result and derivation links", () => {
 
   it("protects referenced formulas and output identities and provides reverse uses", () => {
     const state = fixture();
-    expect(listFormulaConsumers(state, { noteId: "model", formulaId: "gain" })).toMatchObject([{ noteId: "derivation", formulaId: "input", partIndex: 0 }]);
+    const address = { noteId: "model", formulaId: "gain" };
+    const index = createResearchFormulaConsumerIndex(state);
+    expect(index(address)).toEqual(listFormulaConsumers(state, address));
+    expect(index(address, "gain-result")).toEqual(listFormulaConsumers(state, address, "gain-result"));
+    expect(index(address)).toMatchObject([{ noteId: "derivation", formulaId: "input", partIndex: 0 }]);
     expect(removeResearchBlock(state, "model", "gain")).toBe(state);
     expect(formulaMetadataError(state, { noteId: "model", formulaId: "gain" }, [])).toMatch(/引用/);
     expect(formulaMetadataError(state, { noteId: "model", formulaId: "gain" }, [{ id: "gain-result", entryId: "example-A", bindings: { x1: "(p)" } }])).toMatch(/引用/);

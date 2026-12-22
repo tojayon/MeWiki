@@ -184,6 +184,7 @@ export function invalidateResearchReviews(
   notes: ResearchNote[],
   changedNoteIds: Iterable<string>,
 ): ResearchNote[] {
+  if (!notes.some(note => getNoteReviewStatus(note) === "reviewed")) return notes;
   const affected = new Set(changedNoteIds);
   let previousSize = -1;
   while (affected.size !== previousSize) {

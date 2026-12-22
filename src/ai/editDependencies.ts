@@ -13,7 +13,7 @@ function fieldsUnchanged(before: unknown, current: unknown, fields: Record<strin
 }
 
 /** Check what this operation actually depends on, without replacing the current entity. */
-export function noteEditDependenciesUnchanged(before: ResearchNote, current: ResearchNote, edit: Pick<AiNativeEdit, 'action' | 'blockId' | 'fields' | 'tabId' | 'stepId' | 'container' | 'beforeBlockId'>): boolean {
+export function noteEditDependenciesUnchanged(before: ResearchNote, current: ResearchNote, edit: Pick<AiNativeEdit, 'action' | 'blockId' | 'fields' | 'tabId' | 'stepId' | 'container' | 'beforeBlockId' | 'beforeTabId'>): boolean {
   if (before.id !== current.id || (before.library ?? 'research') !== (current.library ?? 'research')) return false;
   if (edit.action === 'note-update') return fieldsUnchanged({ ...getResearchNoteMetadata(before), frontmatter: before.frontmatter }, { ...getResearchNoteMetadata(current), frontmatter: current.frontmatter }, edit.fields);
   const location = (note: ResearchNote, id: string) => {
@@ -49,6 +49,12 @@ export function noteEditDependenciesUnchanged(before: ResearchNote, current: Res
     // TeX, visual items and layout describe one expression.
     if (a.block.type === 'formula' && ('tex' in dependencies || 'parts' in dependencies || 'layout' in dependencies)) Object.assign(dependencies, { tex: true, parts: true, layout: true });
     return fieldsUnchanged(a.block, b.block, dependencies);
+  }
+  if (edit.action === 'tab-insert' && a.block.type === 'examples' && b.block.type === 'examples') {
+    const original = a.block.tabs.map(tab => tab.id);
+    const ids = new Set(original);
+    if (edit.beforeTabId && !ids.has(edit.beforeTabId)) return false;
+    return equal(original, b.block.tabs.filter(tab => ids.has(tab.id)).map(tab => tab.id));
   }
   if (edit.action === 'tab-update' && a.block.type === 'examples' && b.block.type === 'examples') {
     const x = a.block.tabs.find(tab => tab.id === edit.tabId), y = b.block.tabs.find(tab => tab.id === edit.tabId);

@@ -7,7 +7,7 @@ import { Eye, FileText, Pencil, Trash2, Unlink, X } from "lucide-react";
 import type { ResearchNote, ResearchNotebookBlock, ResearchNotebookState } from "../domain/researchNotebook.ts";
 import { researchNoteCitationNumbers } from "../domain/researchNotebook.ts";
 import { getNoteLibrary } from "../domain/researchNoteLibraries.ts";
-import { buildResearchOutline } from "../domain/researchOutline.ts";
+import { buildResearchOutline, groupResearchHeadings } from "../domain/researchOutline.ts";
 import { findResearchBlock } from "../domain/researchBlockTree.ts";
 import { resolveResearchNoteAtom } from '../domain/researchNoteAtoms.ts';
 import { readingTargetElement, whenReadingTargetIsReady, type ReadingContentTarget } from './researchReadingTarget.ts';
@@ -32,12 +32,11 @@ import { researchImageDragType } from '../state/researchImageDrag.ts';
 import { copyNoteDestination } from '../state/noteNavigation.ts';
 import { useLibraryWorkspace } from '../state/LibraryWorkspaceContext.ts';
 
-export default function ResearchReadingPane({ pane, note, state, active, target, onActivate, onSelectBlockActions, isBlockActionsActive, onClose, onDetach, onOpenNote, onPatchBlock, onInsertBlock, onChangeBlockType, onDeleteBlock, canDeleteBlock, onCopyBlockMarkdown, onCopyBlock, onPasteBlock, canPasteBlock, onSendBlockToAi, onLibraryImageDrop, canInsertEvidence, onPatchTitle, onContentRef }: {
+export default function ResearchReadingPane({ pane, note, state, active, target, onActivate, onSelectBlockActions, onClose, onDetach, onOpenNote, onPatchBlock, onInsertBlock, onChangeBlockType, onDeleteBlock, canDeleteBlock, onCopyBlockMarkdown, onCopyBlock, onPasteBlock, canPasteBlock, onSendBlockToAi, onLibraryImageDrop, canInsertEvidence, onPatchTitle, onContentRef }: {
   pane: ReadingPane; note: ResearchNote; state: ResearchNotebookState; active: boolean;
   target?: ReadingContentTarget;
   onActivate: () => void; onClose: () => void; onDetach: () => void;
   onSelectBlockActions: (pane: HTMLElement, target: EventTarget | null) => void;
-  isBlockActionsActive: (blockId: string) => boolean;
   onOpenNote: NonNullable<ContextType<typeof ResearchNoteLinkContext>>['openNote'];
   onPatchBlock: (noteId: string, blockId: string, patch: Record<string, unknown>) => void;
   onInsertBlock: (noteId: string, blockId: string, position: BlockInsertPosition, type: ResearchContentType, options?: BlockInsertOptions, container?: ResearchBlockContainer) => void;
@@ -66,7 +65,7 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
     const entries = location?.path.flatMap(owner => "exampleBlockId" in owner ? [[owner.exampleBlockId, owner.tabId]] : []) ?? [];
     setTabs({ target: effectiveTarget, selected: { ...tabs.selected, ...Object.fromEntries(entries) } });
   }
-  const outline = useMemo(() => buildResearchOutline(note.blocks), [note.blocks]);
+  const headingsByBlock = useMemo(() => groupResearchHeadings(buildResearchOutline(note.blocks)), [note.blocks]);
   useLayoutEffect(() => {
     const container = content.current;
     if (!container || !effectiveTarget || effectiveTarget.atom && !resolveResearchNoteAtom(note.blocks, effectiveTarget.atom)) return;
@@ -84,7 +83,9 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
     return () => { stopWaiting?.(); animation?.cancel(); };
   }, [effectiveTarget, note.id, note.blocks, target]);
   const patchBlock = (blockId: string, patch: Record<string, unknown>) => onPatchBlock(note.id, blockId, patch);
-  const render = (block: ResearchNotebookBlock, container?: ResearchBlockContainer): ReactNode => <section key={block.id} className={`research-note-block is-${block.type}`} data-block-id={block.id} data-block-actions-active={isBlockActionsActive(block.id) || undefined} tabIndex={-1}>
+  const render = (block: ResearchNotebookBlock, container?: ResearchBlockContainer): ReactNode => {
+    const removable = editing && canDeleteBlock(block);
+    return <section key={block.id} className={`research-note-block is-${block.type}`} data-block-id={block.id} tabIndex={-1}>
     {editing && <ResearchBlockInsert
       currentType={block.type === 'markdown' || block.type === 'media' ? block.kind : block.type}
       contentArea={block.section ?? 'derivation'}
@@ -103,7 +104,7 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
       label={t("分屏笔记正文")}
       kind={block.type === 'markdown' ? block.kind : block.type}
       value={block.type === "heading" ? `${"#".repeat(block.level)} ${block.text}` : block.text}
-      headings={outline.filter(heading => heading.blockId === block.id)}
+      headings={headingsByBlock.get(block.id)}
       onComplete={() => editing && onInsertBlock(note.id, block.id, 'below', 'paragraph', undefined, container)}
       onChange={text => {
         const level = Math.min(6, Math.max(1, text.match(/^#+/)?.[0].length ?? 1)) as 1 | 2 | 3 | 4 | 5 | 6;
@@ -123,9 +124,10 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
     {block.type === 'noteEmbed' && (editing
       ? <ResearchNoteEmbed block={block} ownerNoteId={note.id} state={state} readOnly={false} onPatch={patch => patchBlock(block.id, patch)} />
       : <ResearchNoteEmbedContent block={block} ownerNoteId={note.id} state={state} onOpenNote={onOpenNote} />)}
-    {editing && block.type !== 'evidence' && <button type="button" data-tone="danger" data-ui="icon-action" className="research-remove-block" aria-label={t("删除笔记内容块")} disabled={!canDeleteBlock(block)} title={canDeleteBlock(block) ? t("删除此内容块") : t("内容中有公式结果仍被引用，请先解除来源关联")} onClick={event => onDeleteBlock(block, event.currentTarget, paneElement.current)}><Trash2 size={13} /></button>}
+    {editing && block.type !== 'evidence' && <button type="button" data-tone="danger" data-ui="icon-action" className="research-remove-block" aria-label={t("删除笔记内容块")} disabled={!removable} title={removable ? t("删除此内容块") : t("内容中有公式结果仍被引用，请先解除来源关联")} onClick={event => onDeleteBlock(block, event.currentTarget, paneElement.current)}><Trash2 size={13} /></button>}
   </section>;
-  const citationNumbers = researchNoteCitationNumbers(note, state.notes);
+  };
+  const citationNumbers = useMemo(() => researchNoteCitationNumbers(note, state.notes), [note, state.notes]);
   return <ResearchNoteLinkContext.Provider value={{ notes: state.notes, symbols: state.symbols, terms: state.terms ?? [], state, citationNumbers, sourceNoteId: note.id, openNote: onOpenNote }}>
     <section ref={paneElement} tabIndex={-1} className={`research-reading-pane${editing ? " is-editing" : " is-readonly"}`} data-reading-pane-id={pane.id} data-reading-note-id={note.id} data-note-library={getNoteLibrary(note)} data-reading-active={active} aria-label={t`阅读笔记 ${note.title || t("未命名笔记")}`}
       onPointerDownCapture={onActivate}

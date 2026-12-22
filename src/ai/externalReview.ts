@@ -1,20 +1,22 @@
 import { aiTools, createAiToolContext, executeAiTool, type AiToolContext } from './tools.ts';
 import { nativeFingerprint } from './nativeEdits.ts';
 import { reviewAddresses } from './reviewMerge.ts';
+import { pendingTabOwner } from './tabDrafts.ts';
+import { externalEditActions as editActions } from './reviewEvents.ts';
 import { identifyAiConversation } from './conversations.ts';
 import { AI_SESSION_PROPOSAL_LIMIT } from './limits.ts';
 import { createAiSession, type AiSession } from './session.ts';
 import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { isMeWikiManualNote } from '../domain/meWikiManual.ts';
 import { aiProductModules } from './productCatalog.ts';
-import { aiContentTypes, formulaDerivationInstructions, visualFormulaInstructions } from './contentCatalog.ts';
+import { aiContentTypes, formulaDerivationInstructions, tabInstructions, visualFormulaInstructions } from './contentCatalog.ts';
 import { simulationInstructions, simulationTools } from './simulationTools.ts';
 
+export const externalAiVersion = '1.4.0';
 const supported = new Set([
   'list_notes', 'search_notes', 'read_note', 'read_note_sections', 'read_block', 'search_dictionary',
   'read_dictionary_entry', 'read_theory_maps', 'get_edit_schema', 'propose_edit',
 ]);
-const editActions = new Set(['block-update', 'flow-step-update', 'block-insert']);
 const moduleTools = {
   symbols: ['search_dictionary', 'read_dictionary_entry'],
   terms: ['search_dictionary', 'read_dictionary_entry'],
@@ -29,7 +31,7 @@ export const externalAiInstructions = [
   '涉及符号或术语时先用 search_dictionary 查询本库，再用 read_dictionary_entry 获取完整定义与可引用写法。用 search_notes 的 library=foundation 查找基础理论，read_theory_maps 浏览理论关系。',
   '术语关联符号时，通过符号读取结果的 entry.linkedTerm 定位术语定义。正文或公式解释说明中需要同时引用术语和符号时，复制术语读取结果的 entry.referenceWithSymbolMarkdown；单独引用术语用 entry.referenceMarkdown。',
   '公式解释说明和笔记正文使用相同的 Markdown 渲染。通过 get_edit_schema 查看 formula 的 conditions 字段，引用符号、术语和笔记时，复制读取工具返回的 Markdown 链接。需要展示时设置 showExplanation: true。',
-  visualFormulaInstructions, formulaDerivationInstructions,
+  visualFormulaInstructions, formulaDerivationInstructions, tabInstructions,
   `同一任务的修改请连续调用 propose_edit 暂存，完成后统一 submit_review，每批最多 ${AI_SESSION_PROPOSAL_LIMIT} 项。请勿逐块提交。达到上限时先提交已暂存的建议，再继续下一批。同一篇笔记的各批可在对话历史一起审阅。`,
   '提交会保留读取时的版本。相同内容块的同一字段请在暂存前合并为一份完整建议，避免多次提交不同版本。duplicate 表示复用了本批相同的改写，overlapping 列出同字段的其他草稿。不要重复插入相同内容。提交后等待用户审阅，已提交的建议不等于已写入笔记。重试前先核对上次提交回执和当前原文。审批、移出待审和撤回均由用户在觅维中操作。',
   '仿真引用见 get_capabilities.simulation。仿真工具由独立的 webbench-mcp 提供，未连接时说明情况。修改笔记仍通过 propose_edit、submit_review 交给用户审批。',
@@ -47,9 +49,9 @@ export const externalAiTools = [
   ...tools.map(tool => ({
     name: tool.name,
     description: tool.name === 'propose_edit'
-      ? '在当前连接中暂存原生修改。用 get_capabilities 选内容类型，读取目标后用 get_edit_schema 核对字段。支持 block-update、flow-step-update、block-insert。最后调用 submit_review。'
+      ? '在当前连接中暂存原生修改。读取目标后用 get_edit_schema 核对字段。支持 ' + [...editActions].join('、') + '。新增或改名标签页传顶层 title。新增页返回可插入内容的 container。最后调用 submit_review。'
       : tool.name === 'get_edit_schema'
-        ? '查看当前 MCP 支持的原生修改字段。块的插入与修改须指定 blockType；类型目录见 get_capabilities。'
+        ? '查看当前 MCP 支持的原生修改字段。块的插入与修改须指定 blockType。标签页用 tab-insert 或 tab-update 查参数。类型目录见 get_capabilities。'
         : tool.name === 'read_note_sections' ? '分页读取授权笔记的标题树，或按 sectionId 读取该章节的直属原生内容块。' : tool.description,
     inputSchema: tool.name === 'propose_edit' || tool.name === 'get_edit_schema'
       ? { ...tool.parameters as ToolSchema, properties: { ...(tool.parameters as ToolSchema).properties, action: { type: 'string', enum: [...editActions] } } }
@@ -77,18 +79,19 @@ function stagedEdits(context: AiToolContext, start: number) {
   let duplicate = false;
   for (const item of context.proposals.splice(start)) {
     // Two insertions with equal text may be intentional. Keep their distinct stable identities.
-    if (item.kind === 'native' && item.edit.action !== 'block-insert') {
+    if (item.kind === 'native' && item.edit.action !== 'block-insert' && item.edit.action !== 'tab-insert') {
       const addresses = new Set(reviewAddresses(item.edit));
       const existing = context.proposals.filter(other => other.kind === 'native' && other.edit.action === item.edit.action &&
         reviewAddresses(other.edit).some(key => addresses.has(key)));
-      const matching = existing.find(other => other.kind === 'native' && nativeFingerprint(other.edit.fields) === nativeFingerprint(item.edit.fields));
+      const matching = existing.find(other => other.kind === 'native' && other.edit.title === item.edit.title &&
+        nativeFingerprint(other.edit.fields) === nativeFingerprint(item.edit.fields));
       if (matching) { ids.push(matching.id); duplicate = true; continue; }
       for (const other of existing) overlapping.add(other.id);
     }
     ids.push(item.id);
     context.proposals.push(item);
   }
-  return { proposalId: ids[0], ...(ids.length > 1 ? { proposalIds: ids } : {}),
+  return { ...(ids.length ? { proposalId: ids[0] } : {}), ...(ids.length > 1 ? { proposalIds: ids } : {}),
     ...(duplicate ? { duplicate: true } : {}),
     ...(overlapping.size ? { overlapping: [...overlapping], warning: '同一字段已有其他暂存稿，请核对后再提交。' } : {}) };
 }
@@ -113,6 +116,7 @@ export function createExternalAiReview(backend: ExternalAiReviewBackend) {
       if (name === 'get_capabilities') {
         if (Object.keys(args).length) throw new Error('此工具无需参数。');
         return {
+          mcpVersion: externalAiVersion,
           library: { id: backend.libraryId, name: backend.libraryName },
           modules: aiProductModules.flatMap(({ id, name, aliases, description }) => id === 'manual' ? [] :
             [{ id, name, aliases, description, tools: moduleTools[id] }]),
@@ -152,13 +156,14 @@ export function createExternalAiReview(backend: ExternalAiReviewBackend) {
         throw new Error('外部来源内容由用户通过对应插件插入。');
       // MCP connections can span multiple tasks. Reuse the per-response budget.
       context.readCharacters = 0;
-      if (name === 'propose_edit' && context.proposals.length >= AI_SESSION_PROPOSAL_LIMIT)
+      if (name === 'propose_edit' && context.proposals.length >= AI_SESSION_PROPOSAL_LIMIT && !pendingTabOwner(context, args))
         throw new Error(`本批已暂存 ${AI_SESSION_PROPOSAL_LIMIT} 项建议，请先调用 submit_review，再继续下一批。`);
       const start = context.proposals.length;
       const value = executeAiTool(context, name, args);
       if (name === 'propose_edit') return { ...(value as object), ...stagedEdits(context, start), staged: context.proposals.length,
         remaining: AI_SESSION_PROPOSAL_LIMIT - context.proposals.length };
-      if (name === 'get_edit_schema') return { ...(value as object), notes: '稳定 ID 由读取工具返回。省略字段保留原值，数组整体替换。每张已有流程卡片使用 flow-step-update 和 read_block 返回的 stepId。' };
+      if (name === 'get_edit_schema') return { ...(value as object), notes: '稳定 ID 由读取工具返回。省略字段保留原值，数组整体替换。每张已有流程卡片使用 flow-step-update 和 read_block 返回的 stepId。' +
+        (args.blockType === 'examples' || String(args.action).startsWith('tab-') || args.blockType === 'noteEmbed' ? tabInstructions : '') };
       const supportedOperations = <T extends { operations: string[] }>(block: T) =>
         ({ ...block, operations: block.operations.filter(action => editActions.has(action)) });
       if (name === 'read_block') return supportedOperations(value as { operations: string[] });

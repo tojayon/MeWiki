@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { closeReadingPane, createReadingPanes, detachReadingPane, openReadingPane, splitReadingPane, synchronizeReadingPanes } from "./researchReadingPanes.ts";
+import { closeReadingPane, createReadingPanes, detachReadingPane, openReadingPane, readingPanesInView, setPaneTabs, splitReadingPane, synchronizeReadingPanes } from "./researchReadingPanes.ts";
 import { loadReadingPanes, READING_PANES_STORAGE_KEY, saveReadingPanes } from "./researchReadingPanesStorage.ts";
 
 function memoryStorage() {
@@ -60,6 +60,28 @@ describe("阅读面板会话保存", () => {
     saveReadingPanes(state, "library-a", storage);
     expect(loadReadingPanes("a", "library-a", storage)).toEqual(state);
   });
+
+  it("restores multiple tabs within one screen and ignores invalid screen positions", () => {
+    const storage = memoryStorage();
+    const state = setPaneTabs(chain(), "pane-b", [
+      { id: "pane-b", noteId: "b", blockId: "b-result" },
+      { id: "b-extra", noteId: "d" },
+    ], "b-extra");
+    saveReadingPanes(state, "library-a", storage);
+    const restored = loadReadingPanes("a", "library-a", storage);
+    expect(restored).toEqual(state);
+    expect(readingPanesInView(restored).find(pane => pane.id === "pane-b")).toMatchObject({
+      noteId: "d", tabId: "b-extra", background: [{ id: "pane-b", noteId: "b", blockId: "b-result" }],
+    });
+    for (const displayOrder of [["pane-b", "pane-b", "primary"], ["primary", "pane-b", "unknown"], ["primary"]]) {
+      saveReadingPanes({ ...state, displayOrder }, "library-a", storage);
+      const layout = loadReadingPanes("a", "library-a", storage);
+      expect(layout.displayOrder).toBeUndefined();
+      expect(layout.panes).toEqual(state.panes);
+    }
+  });
+
+
 
   it("keeps detached branches and intentionally closed layouts across reloads", () => {
     const storage = memoryStorage();

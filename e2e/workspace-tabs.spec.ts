@@ -5,7 +5,7 @@ import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
 import { openNotebookMoreMenu, runNotebookAction } from './helpers/researchNotebook.ts';
 import { confirmDeletion } from './helpers/deleteConfirmation.ts';
 
-async function setup(page: Page, narrow = false, includeFoundation = false) {
+async function setup(page: Page, narrow = false, includeFoundation = false, includeThird = false) {
   const state = createNotebookFixture();
   state.view = 'notes';
   state.activeNoteId = 'tabs-first';
@@ -26,6 +26,7 @@ async function setup(page: Page, narrow = false, includeFoundation = false) {
       { id: 'tabs-conclusion', type: 'paragraph', section: 'conclusion', text: '理论结论。' },
     ] });
   }
+  if (includeThird) state.notes.push({ ...createResearchNote('附加笔记丙'), id: 'tabs-third', blocks: [{ id: 'tabs-third-body', type: 'paragraph', text: '第三篇测试笔记。' }] });
   if (narrow) {
     await page.setViewportSize({ width: 390, height: 680 });
     await page.emulateMedia({ colorScheme: 'dark' });
@@ -346,4 +347,114 @@ test('aligns three tab groups to their panes, renumbers moved panes and restores
   await checkOrder(newIds, newTitles);
   await expect(rail.locator('[data-reading-note-id="tabs-second"]')).toHaveAttribute('data-reading-active', 'true');
   await page.screenshot({ path: info.outputPath('three-pane-tabs.png'), clip: { x: 0, y: 0, width: 2040, height: 310 } });
+});
+
+test('moves one tab into another screen while preserving both tab groups', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const workspace = await setup(page, false, true);
+  const sidebar = workspace.locator('#research-notebook-sidebar');
+  await sidebar.getByRole('button', { name: '参考笔记乙', exact: true }).click();
+  await sidebar.getByRole('button', { name: '导航笔记甲', exact: true }).click();
+  await workspace.locator('[data-reading-pane-id="primary"]').getByRole('link', { name: '对照理论', exact: true }).click();
+
+  const screenTabs = (screen: number) => workspace.getByRole('tablist', { name: `第 ${screen} 屏`, exact: true });
+  const a = (screen: number) => screenTabs(screen).getByRole('tab', { name: '导航笔记甲', exact: true });
+  const b = (screen: number) => screenTabs(screen).getByRole('tab', { name: '参考笔记乙', exact: true });
+  const c = (screen: number) => screenTabs(screen).getByRole('tab', { name: '对照理论', exact: true });
+
+  await workspace.getByRole('tab', { name: '对照理论', exact: true }).click({ button: 'right' });
+  await workspace.getByRole('menuitem', { name: '向右分屏', exact: true }).click();
+  await expect(a(1)).toBeVisible();
+  await expect(b(1)).toBeVisible();
+  await expect(c(2)).toBeVisible();
+  await a(1).click();
+
+  const source = (await b(1).boundingBox())!;
+  const target = (await screenTabs(2).boundingBox())!;
+  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + target.width - 12, target.y + target.height / 2, { steps: 8 });
+  await expect(workspace.locator('.research-strip-move-preview')).toHaveText('移动到第 2 屏');
+  await page.mouse.up();
+
+  await expect(a(1)).toBeVisible();
+  await expect(c(2)).toBeVisible();
+  await expect(b(2)).toBeFocused();
+  await expect(screenTabs(1).getByRole('tab')).toHaveCount(1);
+  await expect(screenTabs(2).getByRole('tab')).toHaveCount(2);
+
+  await page.reload();
+  await expect(a(1)).toBeVisible();
+  await expect(c(2)).toBeVisible();
+  await expect(b(2)).toBeVisible();
+
+  await b(2).press('ArrowDown');
+  await workspace.getByRole('menuitem', { name: '移动到第 1 屏', exact: true }).press('Enter');
+  await expect(a(1)).toBeVisible();
+  await expect(b(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(c(2)).toBeVisible();
+  await expect(screenTabs(2).getByRole('tab')).toHaveCount(1);
+});
+
+test('switching a main-screen tab keeps the secondary screen open', async ({ page }) => {
+  const workspace = await setup(page);
+  const sidebar = workspace.locator('#research-notebook-sidebar');
+  await sidebar.getByRole('button', { name: '参考笔记乙', exact: true }).click();
+  const mainTabs = workspace.getByRole('tablist', { name: '已打开的标签页', exact: true });
+  await mainTabs.getByRole('tab', { name: '导航笔记甲', exact: true }).click();
+  await workspace.locator('[data-reading-pane-id="primary"]').getByRole('link', { name: '参考笔记乙', exact: true }).click();
+  const secondary = workspace.locator('.research-reading-pane[data-reading-note-id="tabs-second"]');
+  await expect(secondary).toBeVisible();
+
+  await workspace.getByRole('tablist', { name: '第 1 屏', exact: true }).getByRole('tab', { name: '参考笔记乙', exact: true }).click();
+  await expect(secondary).toBeVisible();
+  await expect(workspace.locator('[data-reading-pane-id="primary"]')).toHaveAttribute('data-reading-note-id', 'tabs-second');
+});
+
+test('moving the only tab out of a screen closes that screen', async ({ page }) => {
+  const workspace = await setup(page);
+  const sidebar = workspace.locator('#research-notebook-sidebar');
+  await sidebar.getByRole('button', { name: '参考笔记乙', exact: true }).click();
+  await sidebar.getByRole('button', { name: '导航笔记甲', exact: true }).click();
+  const main = workspace.locator('[data-reading-pane-id="primary"]');
+  await main.getByRole('link', { name: '参考笔记乙', exact: true }).click();
+  const sourceTab = workspace.getByRole('tablist', { name: '第 2 屏', exact: true }).getByRole('tab', { name: '参考笔记乙', exact: true });
+  await sourceTab.press('ArrowDown');
+  await workspace.getByRole('menuitem', { name: '移动到第 1 屏', exact: true }).press('Enter');
+  await expect(workspace.locator('.research-workspace-pane')).toHaveCount(1);
+  await expect(workspace.locator('[data-reading-pane-id="primary"]')).toHaveAttribute('data-reading-note-id', 'tabs-second');
+  const tabs = workspace.getByRole('tablist', { name: '已打开的标签页', exact: true });
+  await expect(tabs.getByRole('tab', { name: '导航笔记甲', exact: true })).toBeVisible();
+  await expect(tabs.getByRole('tab', { name: '参考笔记乙', exact: true })).toBeVisible();
+});
+
+test('pans the narrow reading rail while dragging to an offscreen screen', async ({ page }) => {
+  const workspace = await setup(page, true, false, true);
+  const sidebar = workspace.locator('#research-notebook-sidebar');
+  await sidebar.getByRole('button', { name: '参考笔记乙', exact: true }).click();
+  await sidebar.getByRole('button', { name: '附加笔记丙', exact: true }).click();
+  await workspace.getByRole('tab', { name: '附加笔记丙', exact: true }).click({ button: 'right' });
+  await workspace.getByRole('menuitem', { name: 'Split to the right', exact: true }).click();
+
+  const rail = workspace.locator('.research-reading-rail');
+  const pane1 = workspace.getByRole('tablist', { name: 'Pane 1', exact: true });
+  const pane2 = workspace.getByRole('tablist', { name: 'Pane 2', exact: true });
+  const sourceTab = pane1.getByRole('tab', { name: '参考笔记乙' });
+  await sourceTab.scrollIntoViewIfNeeded();
+  const source = (await sourceTab.boundingBox())!;
+  const viewport = (await rail.boundingBox())!;
+  await page.mouse.move(source.x + 14, source.y + source.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(viewport.x + viewport.width - 12, source.y + source.height / 2, { steps: 10 });
+  const preview = workspace.locator('.research-strip-move-preview');
+  await expect(preview).toHaveText('Move to Pane 2');
+  await page.mouse.up();
+  const moved = pane2.getByRole('tab', { name: '参考笔记乙' });
+  await expect(moved).toBeVisible();
+  await expect(pane1.getByRole('tab', { name: '导航笔记甲' })).toBeVisible();
+  await expect(pane2.getByRole('tab', { name: '附加笔记丙' })).toBeVisible();
+  await moved.press('ArrowDown');
+  await workspace.getByRole('menuitem', { name: 'Move to pane 1' }).press('Enter');
+  await expect(pane1.getByRole('tab', { name: '参考笔记乙' })).toBeVisible();
+  await expect(pane2.getByRole('tab', { name: '附加笔记丙' })).toBeVisible();
 });

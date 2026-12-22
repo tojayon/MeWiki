@@ -1,13 +1,46 @@
 import { describe, expect, it } from "vitest";
 import {
-  closeReadingPane, createReadingPanes, detachReadingPane, openReadingPane, readingPaneOrder,
-  selectReadingPrimary, splitReadingPane, synchronizeReadingPanes, type ResearchReadingPanes,
+  closeReadingPane, createReadingPanes, detachReadingPane, openReadingPane, readingPanesInView, readingTabs, setPaneTabs,
+  mergeIntoPrimary, selectReadingPrimary, splitReadingPane, synchronizeReadingPanes, type ResearchReadingPanes,
 } from "./researchReadingPanes.ts";
 
 const chain = () => openReadingPane(openReadingPane(createReadingPanes("a"), "primary", "b", "pane-b"), "pane-b", "c", "pane-c");
-const visualOrder = (state: ResearchReadingPanes) => state.panes
-  .map(pane => ({ id: pane.id, order: readingPaneOrder(state, pane.id) }))
-  .sort((a, b) => a.order - b.order).map(pane => pane.id);
+const visualOrder = (state: ResearchReadingPanes) => readingPanesInView(state).map(pane => pane.id);
+
+describe("分屏中的标签页管理", () => {
+  it("keeps other tabs in both panes when moving one tab", () => {
+    const tabs = setPaneTabs(createReadingPanes("a"), "primary", [
+      { id: "a-tab", noteId: "a" }, { id: "b-tab", noteId: "b" },
+    ], "a-tab");
+    const split = splitReadingPane(tabs, { id: "right", noteId: "c" }, "right");
+    const right = setPaneTabs(split, "right", [
+      { id: "c-tab", noteId: "c" }, { id: "d-tab", noteId: "d" },
+    ], "c-tab");
+    const source = setPaneTabs(right, "primary", readingTabs(right.panes[0]).filter(tab => tab.id !== "b-tab"), "a-tab");
+    const destination = setPaneTabs(source, "right", [...readingTabs(source.panes.find(pane => pane.id === "right")!), { id: "b-tab", noteId: "b" }], "b-tab");
+
+    expect(readingTabs(destination.panes.find(pane => pane.id === "primary")!)).toEqual([{ id: "a-tab", noteId: "a" }]);
+    expect(readingTabs(destination.panes.find(pane => pane.id === "right")!)).toEqual([
+      { id: "b-tab", noteId: "b" }, { id: "c-tab", noteId: "c" }, { id: "d-tab", noteId: "d" },
+    ]);
+    expect(destination.activeId).toBe("right");
+  });
+
+  it("removes an empty secondary pane and promotes a multi-tab pane without losing tabs", () => {
+    const state = splitReadingPane(createReadingPanes("a"), { id: "right", noteId: "b" }, "right");
+    const multi = setPaneTabs(state, "right", [
+      { id: "b-tab", noteId: "b" }, { id: "c-tab", noteId: "c" },
+    ], "c-tab");
+    const promoted = mergeIntoPrimary(multi, "right");
+    expect(promoted.primaryNoteId).toBe("c");
+    expect(readingTabs(promoted.panes[0]!)).toEqual([
+      { id: "c-tab", noteId: "c" }, { id: "b-tab", noteId: "b" },
+    ]);
+    expect(readingPanesInView(promoted).map(pane => pane.id)).toContain("primary");
+  });
+});
+
+
 
 describe("标签页独立分屏", () => {
   const first = { id: "left", noteId: "a", blockId: "a-formula" };

@@ -12,6 +12,14 @@
 
 回归见 `src/ai/reviewVersions.test.ts`、`src/ai/externalReviewBatch.test.ts`、`server/aiConversationDisk.test.ts`、`server/researchLibraryStore.test.ts`、`src/state/researchLibraryController.test.ts`、`e2e/ai-review-versions.spec.ts` 和 `e2e/mewiki-mcp.spec.ts`。
 
+## 正文标签页建议
+
+Agent 工具 v15 与本地 MCP 1.4.0 共用 `tabInstructions` 和原生操作。外部操作范围由 `reviewEvents.ts` 的 `externalEditActions` 同时约束工具发布、读取投影、建议暂存与历史识别。外部仅开放 `tab-update` 和 `tab-insert` 两种页签操作。标题是顶层 `title`，整组属性使用 `examples` 的 `fields`。禁止借 `fields.tabs` 覆盖旧页。旧建议和会话仍按 v1 读取。
+
+`tabDrafts.ts` 只在当轮或当前连接尚未提交的插入建议中匹配笔记、组和新页 ID。插入标签组返回默认页的 ID、标题和容器，新增单页也返回容器。只在临时状态预演所属建议，保留现有选区限制、读取检查、资源、公式和符号校验。组合成功后用相同建议 ID 替换待审稿，组内页写入已生成的 `edit.block`，单页子块写入内部可选字段 `edit.tabBlocks`。这两个快照都不能由工具直接传入。审批重验内容、引用和稳定 ID。提交或资料库版本改变后，旧草稿不再提供目标。
+
+版本审阅以笔记、组和页的稳定 ID 定位。不同页可独立改名，同一页名的多个版本按整个标题处理，冲突时支持手动合并。撤回改名只还原标题。新增页保留插入位置、完整子块及引用，撤回时核对后续编辑、相对位置和引用关系。回归见 `src/ai/externalTabs.test.ts`、`server/mewikiMcp.test.ts` 和 `e2e/mewiki-mcp.spec.ts`。
+
 ## 本地资料库存储
 
 SQLite 工作区的笔记目录可能包含尚未载入正文的条目。打开 AI 工作区前由 `ResearchNotebook` 等待当前 controller 补齐正文，避免将占位条目传入快照、建议或撤回。读取完整状态不扩大对话授权。外部 MCP 经 `ResearchLibraryStore.read(libraryId)` 获取带修订号的已保存版本，不直接读取旧 JSON。审阅后仍由 controller 校验基线并保存，旧版来源不能静默覆盖新修订。回归覆盖见 `server/mewikiMcp.test.ts`、`server/sqliteLibrary.test.ts` 和 `e2e/sqlite-library.spec.ts`。
@@ -48,7 +56,7 @@ AI 服务设置可选保存 `reasoningEffort`。运输层按当前协议映射�
 
 `AiTaskSupport.scope` 是可选 `references|library` 快照，统一入口发送时由实际引用重新生成授权 ID，不合并旧隐含当前笔记；整库排除手册，仅显式引用的手册可单独加入。原 v1 无 scope 的调用和恢复继续兼容。`contextKey` 包含整库标记以隔离范围；重试／继续使用冻结的原笔记 ID，不因导航或新笔记而扩大。消息保存 `libraryScope`，编辑分支沿用原对象及整库状态，底部下一问的引用与草稿独立保留。新字段恢复采用白名单，坏范围快照不能重试，移除默认引用的明确模式可跨刷新保存。未选择笔记仍可使用帮助和词典，不以自然语言提及同名对象作为授权。
 
-当前工具契约 **v7**，实现见[计划](../plans/2026-11-14-ai-product-context-skills.md)，操作与 Markdown 示例见[第 22 章](../wiki/22-ai-workspace.md#资料库规范与技能)。`productCatalog.ts` 是模块标准名称、别称、入口和已接入操作的单一目录，`AiProductHelp`、引用选择器、`get_capabilities`／`get_product_help` 与系统提示共用。帮助工具只返回产品信息并计入读取预算；`mewiki-module:` 链接经过固定模块白名单，仅用户点击时导航，不把模型输出当路由指令。`dictionarySearch.ts` 保留 `terms`／`symbols` 数组，增加 `kind: all|symbol|term`、分页、各类 total／nextOffset 以及名称、别名、完整默认写法相关性；搜索不等于完整读取，不增加修改权限。
+工具契约自 **v7** 起支持资料库规范与技能，实现见[计划](../plans/2026-11-14-ai-product-context-skills.md)，操作与 Markdown 示例见[第 22 章](../wiki/22-ai-workspace.md#资料库规范与技能)。`productCatalog.ts` 是模块标准名称、别称、入口和已接入操作的单一目录，`AiProductHelp`、引用选择器、`get_capabilities`／`get_product_help` 与系统提示共用。帮助工具只返回产品信息并计入读取预算；`mewiki-module:` 链接经过固定模块白名单，仅用户点击时导航，不把模型输出当路由指令。`dictionarySearch.ts` 保留 `terms`／`symbols` 数组，增加 `kind: all|symbol|term`、分页、各类 total／nextOffset 以及名称、别名、完整默认写法相关性；搜索不等于完整读取，不增加修改权限。
 
 `references.ts` 用 `{kind,id}` 固定模块、笔记、符号、术语与地图，最多 12 个不同对象；显示名称按当前资料解析，任务消息另记发送时名称。`aiCurrentReference()` 依据实际当前页面取对象，词典／地图不借用旧 activeNoteId。`AiReferencePicker` 的 `@` 与按钮入口共用搜索、键盘和 IME 保护，选中后在原生 textarea 的光标处插入可读 `@名称`，直接成为自然语言句子的一部分。当前对象固定与旧独立引用标签继续兼容，导航不会暗换目标。只有显式笔记引用进入本次授权 ID 并集，模块引用不授权整库；选区／本行任务仍只允许来源笔记，不得以引用绕过边界。失效对象阻止发送或重试，不按同名内容回退。当前对象快捷提问仅填草稿，工具仍须先读后改。
 
@@ -173,7 +181,7 @@ AI 服务设置可选保存 `reasoningEffort`。运输层按当前协议映射�
 
 `readable.ts` 只投影已知可读字段，不使用含备份原始 JSON 的 Markdown 序列化器；未知插件只提供标题、摘要、备注，不读私有 JSON、附件二进制或其他库。内容引用只解析本次授权的同库笔记；附件只能引用授权资料中已知的资源，公式符号及结果来源也要求完整读取。外部来源不能直接创建或修改插件私有数据。固定符号位置只开放 x1/x2/x3 的 key、defaultValue、description，不宣称可编辑领域函数重置的固定元数据。图片创作、导出、插件安装、系统设置、联网及任意脚本未接入工具；后续开放需明确发送范围、预算和取消行为。
 
-建议记录稳定库 ID、目标 ID、原文基线和受限操作。`editDependencies.ts` 对笔记按实际写字段、块类型、section、容器路径与所属库检查，允许手动标题／其他块／另一标签页／同块独立字段共存；appearance 按合并子字段判断，公式 tex／parts 互为隐式依赖。tab-update 依赖原 tab 标题，嵌套插入忽略同一容器的标签标题但严格检查其余字段、内容与顺序，删除保留完整局部块及顺序检查；移动、标签结构、关系、词条与地图保持严格快照。`rebaseAiReviewProposals` 在批准／撤回过渡中复用相同依赖校验，不能仅比较显式字段而跳过路径或隐式依赖。新增 ID 和地图创建时间冻结。旧文字操作也生成 native effects，并以应用前当前 state 记录 before，撤回不会恢复成 AI 生成时的旧快照。撤回仍校验全部 effects 和后续引用，保护应用后的编辑。`AiProposalConflict` 对无法应用的建议展示原文／当前／建议，保持只读。组批准先预检全部项，失败不部分保存。恢复校验快照、目标、baseline 与 effects 对应关系，拒绝无关副作用。保存失败保留变更记录。
+建议记录稳定库 ID、目标 ID、原文基线和受限操作。`editDependencies.ts` 对笔记按实际写字段、块类型、section、容器路径与所属库检查，允许手动标题／其他块／另一标签页／同块独立字段共存；appearance 按合并子字段判断，公式 tex／parts 互为隐式依赖。tab-update 依赖原 tab 标题，嵌套插入忽略同一容器的标签标题但严格检查其余字段、内容与顺序，删除保留完整局部块及顺序检查；新增标签页保留原有页的相对顺序，允许同组新增其他页和调整其他页名。删除或移动标签页、关系、词条与地图保持严格快照。`rebaseAiReviewProposals` 在批准／撤回过渡中复用相同依赖校验，不能仅比较显式字段而跳过路径或隐式依赖。新增 ID 和地图创建时间冻结。旧文字操作也生成 native effects，并以应用前当前 state 记录 before，撤回不会恢复成 AI 生成时的旧快照。撤回仍校验全部 effects 和后续引用，保护应用后的编辑。`AiProposalConflict` 对无法应用的建议展示原文／当前／建议，保持只读。组批准先预检全部项，失败不部分保存。恢复校验快照、目标、baseline 与 effects 对应关系，拒绝无关副作用。保存失败保留变更记录。
 
 `proposalGroup.ts` 将笔记的旧文字与原生操作归于同一业务目标。先对当前状态与批准历史预检每项原始基线，再在临时状态按建议顺序组合；不能用组合后的基线绕过原始检查。预览和批准共用此转换，组合失败不返回部分结果；重叠字段以最后操作为终稿。批准一次写会话并调用 controller，实际 effects 保留每项前后状态以便逆序撤回。无效果项返回 `mergedIds`，会话 v1 可选保存该字段，界面显示“已合并”，不伪造空 effects 或撤回记录；恢复过滤未知、未批准、重复或仍有真实 change 的 ID，旧记录继续兼容。
 

@@ -11,6 +11,20 @@ export interface FormulaResult {
   reference: FormulaSourceReference;
 }
 
+interface FormulaConsumer {
+  noteId: string;
+  noteTitle: string;
+  formulaId: string;
+  formula: ResearchFormulaBlock;
+  partIndex: number;
+  outputId: string;
+}
+
+type ResearchFormulaConsumerIndex = (
+  address: FormulaAddress,
+  outputId?: string,
+) => FormulaConsumer[];
+
 export const formulaSourceKey = (reference: FormulaSourceReference) => JSON.stringify([reference.noteId, reference.formulaId, reference.outputId]);
 const addressKey = (address: FormulaAddress) => JSON.stringify([address.noteId, address.formulaId]);
 
@@ -74,13 +88,51 @@ export function formulaSourceError(state: ResearchNotebookState, consumer: Formu
 }
 
 export function listFormulaConsumers(state: ResearchNotebookState, address: FormulaAddress, outputId?: string) {
-  return state.notes.flatMap((note) => flattenResearchBlocks(note.blocks).flatMap((formula) => {
-    if (formula.type !== "formula") return [];
-    return (formula.parts ?? []).flatMap((part, partIndex) =>
-      part.type === "symbol" && part.source?.noteId === address.noteId && part.source.formulaId === address.formulaId && (!outputId || part.source.outputId === outputId)
-        ? [{ noteId: note.id, noteTitle: note.title, formulaId: formula.id, formula, partIndex, outputId: part.source.outputId }] : [],
-    );
-  }));
+  const matches: FormulaConsumer[] = [];
+  forEachConsumer(state.notes, (source, item) => {
+    if (source.noteId === address.noteId && source.formulaId === address.formulaId && (!outputId || source.outputId === outputId)) matches.push(item);
+  });
+  return matches;
+}
+
+function forEachConsumer(notes: ResearchNote[], visit: (source: FormulaSourceReference, item: FormulaConsumer) => void) {
+  for (const note of notes) {
+    for (const block of flattenResearchBlocks(note.blocks)) {
+      if (block.type !== "formula") continue;
+      for (const [partIndex, part] of (block.parts ?? []).entries()) {
+        if (part.type !== "symbol" || !part.source) continue;
+        visit(part.source, { noteId: note.id, noteTitle: note.title, formulaId: block.id, formula: block, partIndex, outputId: part.source.outputId });
+      }
+    }
+  }
+}
+
+/** A snapshot with no formula checks never needs to traverse the library. */
+export function createResearchFormulaConsumerIndex({ notes }: Pick<ResearchNotebookState, "notes">): ResearchFormulaConsumerIndex {
+  let consumers: Map<string, FormulaConsumer[]> | undefined;
+  return (address, outputId) => {
+    if (!consumers) {
+      const index = new Map<string, FormulaConsumer[]>();
+      forEachConsumer(notes, (source, item) => {
+        const key = addressKey(source);
+        const list = index.get(key);
+        if (list) list.push(item);
+        else index.set(key, [item]);
+      });
+      consumers = index;
+    }
+    const list = consumers.get(addressKey(address)) ?? [];
+    return outputId ? list.filter(consumer => consumer.outputId === outputId) : list;
+  };
+}
+
+/** References between formulas removed together do not prevent removing their container. */
+export function containsReferencedFormula(blocks: ResearchNote["blocks"], noteId: string, consumers: ResearchFormulaConsumerIndex) {
+  if (!blocks.some(block => block.type === "formula" || block.type === "examples" || block.type === "callout")) return false;
+  const removed = flattenResearchBlocks(blocks);
+  const ids = new Set(removed.map(block => block.id));
+  return removed.some(block => block.type === "formula" &&
+    consumers({ noteId, formulaId: block.id }).some(item => item.noteId !== noteId || !ids.has(item.formulaId)));
 }
 
 export function formulaMetadataError(state: ResearchNotebookState, address: FormulaAddress, outputs: FormulaOutput[]): string | null {

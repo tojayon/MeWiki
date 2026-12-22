@@ -10,6 +10,7 @@ function readLayout(get: () => string | null): ResearchReadingPanes | undefined 
     if (saved?.version !== 1 || !reading || typeof reading.primaryNoteId !== "string" || !Array.isArray(reading.panes)) return;
     const panes: ResearchReadingPane[] = [];
     const byId = new Map<string, ResearchReadingPane>();
+    const tabIds = new Set<string>();
     for (const pane of reading.panes) {
       if (!pane || typeof pane.id !== "string" || !pane.id || byId.has(pane.id)
         || typeof pane.noteId !== "string" || !pane.noteId
@@ -18,20 +19,46 @@ function readLayout(get: () => string | null): ResearchReadingPanes | undefined 
       const beforePrimary = pane.beforePrimary === true;
       if ((!panes.length && beforePrimary) || (panes.at(-1)?.beforePrimary && !beforePrimary)
         || (pane.parentId && !!byId.get(pane.parentId)?.beforePrimary !== beforePrimary)) return;
-      const source = pane.source;
+      const readSource = (value: unknown): ResearchReadingPane["source"] | undefined => {
+        const source = value as ResearchReadingPane["source"] | undefined;
+        return source && typeof source.blockId === "string" && source.blockId && Number.isSafeInteger(source.linkIndex) && source.linkIndex >= 0
+          ? { blockId: source.blockId, linkIndex: source.linkIndex } : undefined;
+      };
+      const source = readSource(pane.source);
       const atom = readResearchNoteAtomAddress(pane.atom);
+      const tabId = typeof pane.tabId === "string" && pane.tabId && pane.id !== "primary" ? pane.tabId : pane.id;
+      if (tabIds.has(tabId)) return;
+      tabIds.add(tabId);
+      const background: NonNullable<ResearchReadingPane["background"]> = [];
+      if (pane.id !== "primary" && Array.isArray(pane.background)) {
+        for (const tab of pane.background) {
+          if (!tab || typeof tab.id !== "string" || !tab.id || tabIds.has(tab.id) || typeof tab.noteId !== "string" || !tab.noteId) continue;
+          const address = readResearchNoteAtomAddress(tab.atom);
+          const tabSource = readSource(tab.source);
+          tabIds.add(tab.id);
+          background.push({ id: tab.id, noteId: tab.noteId,
+            ...(typeof tab.blockId === "string" && tab.blockId ? { blockId: tab.blockId } : {}),
+            ...(address && address.blockId === tab.blockId ? { atom: address } : {}),
+            ...(tabSource ? { source: tabSource } : {}) });
+        }
+      }
       const restored = {
+        ...(tabId !== pane.id ? { tabId } : {}),
+        ...(background.length ? { background } : {}),
         id: pane.id, noteId: pane.noteId, parentId: pane.parentId,
         ...(beforePrimary ? { beforePrimary: true } : {}),
         ...(typeof pane.blockId === "string" && pane.blockId ? { blockId: pane.blockId } : {}),
         ...(atom && atom.blockId === pane.blockId ? { atom } : {}),
-        ...(source && typeof source.blockId === "string" && source.blockId && Number.isSafeInteger(source.linkIndex) && source.linkIndex >= 0
-          ? { source: { blockId: source.blockId, linkIndex: source.linkIndex } } : {}),
+        ...(source ? { source } : {}),
       };
       panes.push(restored);
       byId.set(pane.id, restored);
     }
-    return { primaryNoteId: reading.primaryNoteId, panes, activeId: byId.has(reading.activeId) ? reading.activeId : panes[0]?.id ?? null };
+    const order: unknown = reading.displayOrder;
+    const displayOrder = Array.isArray(order) && order.length === panes.length && new Set(order).size === panes.length
+      && order.every(id => typeof id === "string" && byId.has(id)) ? order as string[] : undefined;
+    return { primaryNoteId: reading.primaryNoteId, panes, activeId: byId.has(reading.activeId) ? reading.activeId : panes[0]?.id ?? null,
+      ...(displayOrder ? { displayOrder } : {}) };
   } catch {
     return;
   }
@@ -52,8 +79,8 @@ export function saveReadingPanes(reading: ResearchReadingPanes, scope: string, s
   const key = READING_PANES_STORAGE_KEY + ":" + (persistenceKey ? "workspace:" + persistenceKey : scope);
   // Atom/source objects can originate in lookup results. Only retain their addresses.
   const raw = JSON.stringify({ version: 1, reading }, [
-    "version", "reading", "primaryNoteId", "panes", "activeId", "id", "noteId", "parentId", "beforePrimary",
-    "blockId", "atom", "kind", "childId", "source", "linkIndex",
+    "version", "reading", "primaryNoteId", "panes", "activeId", "id", "noteId", "parentId", "beforePrimary", "displayOrder",
+    "blockId", "atom", "kind", "childId", "source", "linkIndex", "tabId", "background",
   ]);
   try {
     (storage ?? sessionStorage).setItem(key, raw);

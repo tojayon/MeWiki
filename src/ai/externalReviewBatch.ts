@@ -4,7 +4,7 @@ import type { AiConversationSummary } from './conversations.ts';
 import { AI_SESSION_PROPOSAL_LIMIT } from './limits.ts';
 import type { AiNativeProposal } from './nativeProposals.ts';
 import { applyExternalEdit, reviewAddresses, undoExternalEdit, versionFields, versionPair } from './reviewMerge.ts';
-import type { ExternalReview, ReviewEvent } from './reviewEvents.ts';
+import { externalEditActions, type ExternalReview, type ReviewEvent } from './reviewEvents.ts';
 import type { AiSession } from './session.ts';
 
 export interface ReviewTarget { noteId: string; title: string; ids: string[] }
@@ -55,7 +55,7 @@ export function externalSubmission(session: AiSession) {
   const ignored = new Set(session.history.flatMap(item => item.activity?.proposalIds ?? []));
   const proposals = session.proposals.filter((item): item is AiNativeProposal =>
     item.kind === 'native' && item.libraryId === session.libraryId && item.target === 'note' && !!item.targetId &&
-    item.edit.noteId === item.targetId && ['block-update', 'block-insert', 'flow-step-update'].includes(item.edit.action) &&
+    item.edit.noteId === item.targetId && externalEditActions.has(item.edit.action) &&
     (!submitted || submitted.has(item.id)) && !ignored.has(item.id));
   return { submittedAt, proposals };
 }
@@ -75,8 +75,12 @@ export function recordExternalAdjustment(session: AiSession, original: AiNativeP
   const metadata = reviewMetadata(session);
   return { ...metadata, events: [...metadata.events ?? [], {
     action: 'adjust', at: new Date().toISOString(), group: crypto.randomUUID(), proposalId: original.id,
-    baseRevision, before: original.edit.fields, after: adjusted.edit.fields,
+    baseRevision, before: adjustmentFields(original), after: adjustmentFields(adjusted),
   }] };
+}
+
+function adjustmentFields({ edit }: AiNativeProposal) {
+  return edit.action === 'tab-update' || edit.action === 'tab-insert' ? { title: edit.title } : edit.fields;
 }
 
 export function summarizeExternalReview(session: AiSession): ExternalReviewSummary | undefined {

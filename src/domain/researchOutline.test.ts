@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { buildResearchOutline } from "./researchOutline.ts";
+import { describe, expect, it, vi } from "vitest";
+import { buildResearchOutline, groupResearchHeadings } from "./researchOutline.ts";
+import * as markdown from "./researchMarkdown.ts";
 import type { ResearchNotebookBlock } from "./researchNotebook.ts";
 import { defaultCalloutAppearance } from "./researchCallout.ts";
 
@@ -24,6 +25,37 @@ describe("article heading numbering and outline", () => {
     expect(moved.find(item => item.blockId === "a")?.id).toBe(original[0].id);
     expect(buildResearchOutline([heading("new", 1), a, c]).map(item => item.number)).toEqual(["1.", "2.", "2.1."]);
     expect(buildResearchOutline([b, c]).map(item => item.number)).toEqual(["1.", "1.1."]);
+  });
+
+  it("only reparses changed blocks, including sources that initially yielded no headings", () => {
+    const parse = vi.spyOn(markdown, "researchMarkdownHeadings");
+    try {
+      const intro = heading("intro", 1);
+      const body: ResearchNotebookBlock = { id: "body", type: "paragraph", text: "正文中的 # 不是标题" };
+      const section = heading("section", 2);
+      const first = buildResearchOutline([intro, body, section]);
+      const initialParses = parse.mock.calls.length;
+      expect(buildResearchOutline([section, body, intro]).map(item => item.number)).toEqual(["1.1.", "2."]);
+      expect(parse).toHaveBeenCalledTimes(initialParses);
+      body.text = "新增章节\r\n===\r\n\r\n## 细节";
+      const next = buildResearchOutline([intro, body, section]);
+      expect(parse).toHaveBeenCalledTimes(initialParses + 1);
+      expect(next.map(item => item.number)).toEqual(["1.", "2.", "2.1.", "2.2."]);
+      expect(first.map(item => item.number)).toEqual(["1.", "1.1."]);
+      const grouped = groupResearchHeadings(next);
+      expect(grouped.get(body.id)).toEqual(next.slice(1, 3));
+      expect(grouped.get("absent")).toBeUndefined();
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
+  it("does not share results by block id or retain an old level on mutation", () => {
+    const block: ResearchNotebookBlock = { type: "heading", id: "a", text: "甲", level: 2 };
+    expect(buildResearchOutline([block])[0].level).toBe(2);
+    expect(buildResearchOutline([heading("a", 3, "乙")])[0].text).toBe("乙");
+    block.level = 4;
+    expect(buildResearchOutline([block])[0]).toMatchObject({ level: 4, text: "甲" });
   });
 
   it("extracts individual anchors from mixed Markdown, including setext, formatted text and inline math", () => {

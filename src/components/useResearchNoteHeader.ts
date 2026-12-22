@@ -16,7 +16,7 @@ export function useNarrowResearchNoteHeader(element: HTMLElement | null) {
 }
 
 /** Give the title its measured width before spending space on optional badges. */
-export function useResearchNoteTitleLayout(element: HTMLElement | null) {
+export function useResearchNoteTitleLayout(element: HTMLElement | null, headerKey: string) {
   const [layout, setLayout] = useState<{ titleWidth: number; leadingWidth: number; hideTags: boolean }>();
   const measure = useRef<() => void>(() => {});
   useLayoutEffect(() => {
@@ -76,6 +76,6 @@ export function useResearchNoteTitleLayout(element: HTMLElement | null) {
     };
   }, [element]);
   // Includes external renames, IME edits, mode changes and newly assigned tags.
-  useLayoutEffect(() => { measure.current(); });
+  useLayoutEffect(() => { measure.current(); }, [headerKey]);
   return layout;
 }

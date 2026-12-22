@@ -102,6 +102,14 @@ AI 原位置逐项审阅：`AiInlineSuggestion` 在块／标签／属性附近�
 
 `useCompositionEditor.ts` 保存共用场景和单图属性覆盖，拖动一次事务、最多 50 步；`useCompositionLibrary.ts` 首次显式保存原件后自动保存，不因图层显示而把未保存原图写入资料。作品/贴纸服务按稳定库与插件隔离，revision 冲突不能静默覆盖，删除不回收原件。`imageDesignPackage.ts` 作品 ZIP 只接受固定条目名、原件摘要和有界解压流；模板仅保存共用层，不得混入批次原图或逐图修改。独立图片入口使用空快照，不挂载原笔记控制器。详见[API v2](plugins/API_V2.md#宿主图片创作画布)及[使用手册](wiki/20-social-export.md#在画幅内添加文字和贴纸)。
 
+## 长笔记编辑性能复测
+
+先运行 `npm run build`，再单独运行 `npx playwright test -c playwright.block-edit-performance.config.ts --reporter=list`。专项使用本机 Edge、独立端口 5283 和虚构资料。对照两次构建时保持窗口尺寸和机器负载相近，避免同时打包或跑其他浏览器测试。
+
+- 多内容块用例分别测纯文字、行内公式、笔记内链、独立公式和混排笔记。打开菜单、选择段落后进入输入状态、点击已有段落、段内回车各测 5 次，取中位数。计时从真实输入事件开始，等到焦点或新行就绪并留出一次绘制机会，不包括首次打开笔记和自动滚动。
+- 单个长 Markdown 块用例测 7 轮回车和输入，同时核对撤销、取消引用、保存重载和逐键处理时的全文序列化次数。响应时间只用于同机对照，不设跨机器的固定毫秒门槛。
+- 修改行操作样式后，用含 MathML 的长笔记复查插入时的样式重算范围。内容行与末尾按钮之间的相邻选择器曾使 Chromium 重算整列公式。调整屏外段落的排版时，同时复测 `rendered-click-scroll.spec.ts` 和 `rendered-text-spacing.spec.ts`，检查聚焦前后的滚动位置及光标落点。
+
 ## 本地资料库
 
 使用支持 `node:sqlite` 和 FTS5 trigram 的 Node.js（桌面构建自带运行时）。`server/researchLibraryStore.ts` 负责库 ID、目录绑定、版本和 JSON 兼容，`server/sqliteLibrary.ts` 隔离每库的事务、条目历史和索引。新库默认 SQLite，旧库通过设置页显式升级，原 JSON 保留。交换格式仍是 `webbench-research-library` v1 和笔记 v8。不要让旧服务写入已升级目录。

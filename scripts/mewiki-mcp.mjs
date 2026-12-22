@@ -5,7 +5,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { ResearchLibraryStore } from '../server/researchLibraryStore.ts';
-import { createExternalAiReview, externalAiInstructions, externalAiTools } from '../src/ai/externalReview.ts';
+import { createExternalAiReview, externalAiInstructions, externalAiTools, externalAiVersion } from '../src/ai/externalReview.ts';
 import { simulationOrigin, simulationStatus } from '../src/ai/simulationTools.ts';
 
 const { values } = parseArgs({ options: { library: { type: 'string' }, settings: { type: 'string' }, workbench: { type: 'string' } } });
@@ -33,7 +33,7 @@ const call = createExternalAiReview({
   archive: (revision, session) => store.archiveExternalAiReview(libraryId, directory, revision, session),
 });
 
-const server = new Server({ name: 'mewiki-mcp', version: '1.3.0' }, {
+const server = new Server({ name: 'mewiki-mcp', version: externalAiVersion }, {
   capabilities: { tools: {} },
   instructions: externalAiInstructions,
 });

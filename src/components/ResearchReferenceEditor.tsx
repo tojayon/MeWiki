@@ -114,6 +114,21 @@ function locationCaret(state: EditorState) {
   })]);
 }
 
+const headingIndexes = new WeakMap<EditorNode, Map<number, number>>();
+function headingIndexAt(doc: EditorNode, position: number | undefined) {
+  if (position === undefined) return 0;
+  let indexes = headingIndexes.get(doc);
+  if (!indexes) {
+    indexes = new Map();
+    let index = 0;
+    doc.descendants((node, at) => {
+      if (node.type.name === "heading") indexes!.set(at, index++);
+    });
+    headingIndexes.set(doc, indexes);
+  }
+  return indexes.get(position) ?? 0;
+}
+
 function locationAtPoint(view: EditorView, x: number, y: number) {
   const token = view.dom.ownerDocument.elementFromPoint(x, y)?.closest<HTMLElement>(".research-reference-atom.research-location-link");
   if (!token?.parentNode || !view.dom.contains(token)) return;
@@ -146,7 +161,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
   const replay = useRef<{ state: EditorState; focused: boolean } | null>(null);
   const latest = useRef({ props, context, workspace });
   useLayoutEffect(() => { latest.current = { props, context, workspace }; });
-  const composing = useRef(false), frame = useRef(0), dismissed = useRef<string | null>(null), blurFrame = useRef(0);
+  const composing = useRef(false), frame = useRef(0), dismissed = useRef<{ doc: EditorNode; position: number } | null>(null), blurFrame = useRef(0);
   const [mention, setMention] = useState<TextMention | null>(null), mentionRef = useRef<TextMention | null>(null);
   const [search, setSearch] = useState(""), [active, setActive] = useState("");
   const [inspection, setInspection] = useState<Inspection | null>(null), inspectionRef = useRef<Inspection | null>(null);
@@ -190,7 +205,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
         view.dispatch(tr);
       }
     }
-    dismissed.current = JSON.stringify([referenceDocumentSource(view.state.doc), referenceSourceOffset(view.state.doc, view.state.selection.from)]);
+    dismissed.current = { doc: view.state.doc, position: view.state.selection.from };
     restoreLocation.current = true;
     setLocationRange(null);
   };
@@ -202,17 +217,14 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
     if (picking.current || sessionContains(target)) return;
     clearMention(); setInspect(null); setLiteratureInsert(null); latest.current.props.onBlur?.(handle.current);
   };
-  const detect = (value: string, caret: number): TextMention | null => {
-    if (!latest.current.context) return null;
-    const view = viewRef.current, selection = view?.state.selection, parent = selection?.$from.parent;
-    if (parent?.type.spec.code || selection?.$from.marks().some(mark => mark.type.name === "code")) return null;
-    const visible = parent && selection ? parent.textBetween(0, selection.$from.parentOffset, "\n", "\ufffc") : value.slice(0, caret);
+  const detect = (view: EditorView, visible: string): TextMention | null => {
+    const { selection } = view.state;
     let result: TextMention | null = null;
     for (const [kind, detector] of [["note", findResearchNoteMention], ["term", findResearchTermMention], ["symbol", findResearchSymbolMention]] as const) {
       const found = detector(visible, visible.length);
       if (found && (!result || found.start > result.start)) result = { ...found, kind };
     }
-    if (result && view && selection) result = { ...result,
+    if (result) result = { ...result,
       start: referenceSourceOffset(view.state.doc, selection.$from.start() + result.start),
       end: referenceSourceOffset(view.state.doc, selection.from),
     };
@@ -221,25 +233,38 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
   const updateMention = (fromInput = false, typedLocation = false) => {
     const view = viewRef.current;
     if (!view || !view.hasFocus() || composing.current || picking.current || inspectionRef.current || popup.current?.contains(document.activeElement)) return;
-    const source = referenceDocumentSource(view.state.doc), caret = referenceSourceOffset(view.state.doc, view.state.selection.from);
-    const stamp = JSON.stringify([source, caret]);
     const { selection } = view.state;
     const parent = selection.$from.parent;
-    if (fromInput && latest.current.context && selection.empty && (typedLocation || dismissed.current !== stamp) &&
-      !parent.type.spec.code && !selection.$from.marks().some(mark => mark.type.name === "code")) {
-      const visible = parent.textBetween(0, selection.$from.parentOffset, "\n", "\ufffc");
+    if (!latest.current.context || !selection.empty || parent.type.spec.code || selection.$from.marks().some(mark => mark.type.name === "code")) {
+      if (mentionRef.current) clearMention();
+      return;
+    }
+    // All three mention queries are limited to 80 characters. Ordinary typing and
+    // navigation should never need to serialize or reparse the entire editor.
+    const offset = selection.$from.parentOffset;
+    const tail = parent.textBetween(Math.max(0, offset - 81), offset, "\n", "\ufffc");
+    const hasMentionCandidate = /[@#$￥]/.test(tail);
+    if (!hasMentionCandidate && !(fromInput && (typedLocation || /(?:……|\^)$/.test(tail)))) {
+      if (mentionRef.current) clearMention();
+      return;
+    }
+    const visible = offset <= 81 ? tail : parent.textBetween(0, offset, "\n", "\ufffc");
+    const isDismissed = dismissed.current?.doc === view.state.doc && dismissed.current.position === selection.from;
+    if (fromInput && (typedLocation || !isDismissed)) {
       if (typedLocation && !selection.$from.marks().some(mark => mark.type.name === "link") && locationTrigger(visible)) {
         beginLocation(view.state.doc, selection.from - 1, selection.from, "");
         return;
       }
       const trigger = /(?:……|\^)$/.exec(visible);
       if (trigger && findResearchSymbolMention(visible.slice(0, trigger.index) + "￥", trigger.index + 1)) {
+        const source = referenceDocumentSource(view.state.doc);
+        const caret = referenceSourceOffset(view.state.doc, selection.from);
         clearMention();
         setLiteratureInsert({ start: referenceSourceOffset(view.state.doc, selection.$from.start() + trigger.index), end: caret, source });
         return;
       }
     }
-    const next = !view.state.selection.empty || dismissed.current === stamp ? null : detect(source, caret);
+    const next = isDismissed || !hasMentionCandidate ? null : detect(view, visible);
     const previous = mentionRef.current;
     if (next?.kind !== previous?.kind || next?.start !== previous?.start || next?.end !== previous?.end || next?.query !== previous?.query) {
       mentionRef.current = next; setMention(next); setSearch(next?.query ?? ""); setActive("");
@@ -251,7 +276,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
   };
   const cancelMention = () => {
     const view = viewRef.current;
-    if (view) dismissed.current = JSON.stringify([referenceDocumentSource(view.state.doc), referenceSourceOffset(view.state.doc, view.state.selection.from)]);
+    if (view) dismissed.current = { doc: view.state.doc, position: view.state.selection.from };
     clearMention(); view?.focus();
   };
   const inspectOccurrence = (kind: "reference" | "inline_math", value: string, occurrence: number, inlineSymbol?: InlineSymbolEdit) => {
@@ -332,8 +357,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
         },
         heading: (node, currentView, getPos): NodeView => {
           const dom = document.createElement(`h${node.attrs.level}`), contentDOM = document.createElement("span");
-          let index = 0; const position = getPos();
-          currentView.state.doc.descendants((child, at) => { if (child.type.name === "heading" && position !== undefined && at < position) index++; });
+          const index = headingIndexAt(currentView.state.doc, getPos());
           const heading = latest.current.props.headings?.[index];
           if (heading) {
             dom.id = `research-heading-${heading.id}`; dom.dataset.outlineId = heading.id;
@@ -626,11 +650,17 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
     : (context?.notes ?? []).filter(note => (note.id !== context?.sourceNoteId || listResearchNoteAtoms(note.blocks).length) && tokens.every(token => [note.title, ...(note.tags ?? []), getNoteLibrary(note) === "foundation" ? t("基础理论") : t("研究记录")].join(" ").toLocaleLowerCase().includes(token))).map(note => ({ kind: "note", note }));
   const pick = (choice: MentionChoice, selection?: TermReferenceSelection) => {
     const current = mentionRef.current; if (!current) return;
-    const value = handle.current.value, found = detect(value, handle.current.selectionStart);
+    const view = viewRef.current;
+    if (!view || !latest.current.context) { cancelMention(); return; }
+    const { $from } = view.state.selection;
+    const found = detect(view, $from.parent.textBetween(0, $from.parentOffset, "\n", "\ufffc"));
     if (!found || found.start !== current.start || found.end !== current.end || found.kind !== current.kind) { cancelMention(); return; }
+    const value = handle.current.value;
     const result = choice.kind === "note" ? { ...insertResearchNoteMention(value, current, choice.note, choice.atom), end: current.end } : choice.kind === "term" ? { ...insertResearchTermMention(value, current, choice.term, selection), end: current.end } : insertResearchSymbolMention(value, current, choice.symbol);
-    clearMention(); dismissed.current = JSON.stringify([result.text, result.caret]);
-    handle.current.replaceRange(result.text.slice(current.start, result.caret), current.start, result.end); viewRef.current?.focus();
+    clearMention();
+    handle.current.replaceRange(result.text.slice(current.start, result.caret), current.start, result.end);
+    dismissed.current = { doc: view.state.doc, position: view.state.selection.from };
+    view.focus();
   };
   const closeInspection = (restore = false, nextTarget?: EventTarget | null) => {
     const current = inspectionRef.current;

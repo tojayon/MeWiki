@@ -9,6 +9,38 @@ import { createNativeProposal } from './nativeProposals.ts';
 import { createAiTextSelection } from './textSelection.ts';
 
 describe('native AI task loop', () => {
+  it.each([1, 20])('fills a pending tab and preserves its ID on retries with a budget of %i', async proposalLimit => {
+    const state = createNotebookFixture(), noteId = 'fixture-definition', blockId = 'responses';
+    state.notes.find(note => note.id === noteId)!.blocks.push({
+      id: blockId, type: 'examples', title: '全响应解析解', tabs: [{ id: 'one', title: 'Plant-01', blocks: [] }],
+    });
+    const add = { noteId, action: 'tab-insert', blockId, title: 'Plant-02' };
+    let added: { proposalId: string; tabId: string; container: object } | undefined;
+    let turn = 0;
+    const context = createAiToolContext(state, 'a', [noteId]);
+    context.nativeProposalLimit = proposalLimit;
+    const result = await runAiTask({ context, proposalLimit, providerId: 'provider',
+      prompt: '在新页插入内容', signal: new AbortController().signal, complete: async request => {
+        const call = (name: string, args: object): AiCompletion => ({
+          message: { role: 'assistant', content: '', toolCalls: [{ id: 'step-' + turn, name, arguments: JSON.stringify(args) }] },
+          usage: { inputTokens: 0, outputTokens: 0 },
+        });
+        if (++turn === 1) return call('read_block', { noteId, blockId });
+        if (turn === 2) return call('propose_edit', add);
+        const last = JSON.parse(request.messages.at(-1)!.content);
+        if (turn === 3) {
+          added = last;
+          expect(last.container).toEqual({ exampleBlockId: blockId, tabId: last.tabId });
+          return call('propose_edit', { noteId, action: 'block-insert', blockType: 'paragraph', fields: { text: '响应' }, container: last.container });
+        }
+        if (turn === 4) {
+          expect(last).toMatchObject({ combined: true, proposalId: added!.proposalId });
+          if (proposalLimit > 1) return call('propose_edit', add);
+        } else expect(last).toMatchObject({ proposalId: added!.proposalId, tabId: added!.tabId, container: added!.container, reused: true });
+        return { message: { role: 'assistant', content: '等待审阅' }, usage: { inputTokens: 0, outputTokens: 0 } };
+      } });
+    expect(result.proposals).toMatchObject([{ id: added!.proposalId, edit: { tabBlocks: [{ text: '响应' }] } }]);
+  });
   it('reuses retried new terms without comparing newly generated identities', async () => {
     const state = createNotebookFixture();
     for (const native of [false, true]) {

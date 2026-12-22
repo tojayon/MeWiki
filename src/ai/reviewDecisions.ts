@@ -53,7 +53,7 @@ export function reviseAiProposal(state: ResearchNotebookState, proposal: AiPropo
   const base = capturedState(state, proposal);
   let adjusted: AiProposal;
   if (proposal.kind === 'native') {
-    const { generatedId, generatedAt, block, ...input } = proposal.edit;
+    const { generatedId, generatedAt, block, tabBlocks, ...input } = proposal.edit;
     const fields = { ...input.fields, ...adjustment.fields };
     const originalParts = input.fields.parts;
     const knownSymbols = new Set<string>();
@@ -66,6 +66,7 @@ export function reviseAiProposal(state: ResearchNotebookState, proposal: AiPropo
     }
     const edit = prepareNativeEdit(base, { ...input, ...(adjustment.title !== undefined ? { title: adjustment.title } : {}), fields }, knownSymbols);
     edit.generatedId = generatedId; edit.generatedAt = generatedAt;
+    if (tabBlocks) edit.tabBlocks = tabBlocks;
     if (block) edit.block = { ...block, ...edit.fields, id: generatedId } as typeof block;
     runNativeEdit(base, edit);
     adjusted = { ...proposal, edit };

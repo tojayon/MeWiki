@@ -82,10 +82,7 @@ export default function ResearchClassifiedList({ choices, branches: suppliedBran
   };
   useImperativeHandle(listRef, () => ({ move, pick: () => activeOption(visible())?.click() }));
   useLayoutEffect(() => {
-    const options = visible();
-    const active = activeOption(options);
-    const next = active?.id ?? '';
-    onActiveChange?.(next);
+    onActiveChange?.(activeOption(visible())?.id ?? '');
   });
   const renderChoice = (choice: ResearchChoice) => <ChoiceOption key={choice.id} choice={choice} selected={selected.includes(choice.id)} keyboardTarget={activeOptionId ?? (activeChoice.virtualFocus ? activeId : '')} navigation={navigation} multiple={!!selectedIds} disabled={disabled?.(choice) ?? false} drillDown={drillDown} onActive={id => setActiveChoice({ filterKey, id, virtualFocus: false })} onSelect={onSelect} />;
   return <div ref={root} id={listId} className={`research-classified-list ${className}`} role={navigation ? undefined : 'listbox'} aria-label={label} aria-multiselectable={selectedIds ? true : undefined}

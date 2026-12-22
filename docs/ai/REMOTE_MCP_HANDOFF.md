@@ -8,6 +8,8 @@
 
 同步使用 `externalAiInstructions` 初始化客户端。能力查询返回模块和原生内容类型；读取入口包含完整词条、基础理论分类查询和理论地图。可在已授权的适配器中传入 `libraryName`，供能力查询和提交回执显示库名。
 
+接入本地 MCP 1.4.0 的标签页能力时，同步更新工具与审批两端。读取正文 `examples` 的 `tabs`，改名用 `tab-update` 和顶层 `title`，新增用 `tab-insert` 和可选 `beforeTabId`。向新页继续插入时原样传回 `container`，新建整组则使用回执中 `tabs[i].container`。同一批次的子块经校验合入新页或新组，返回 `combined: true` 和所属建议 ID。转发层须保持同一会话绑定、回执和建议的内部快照字段，不能让客户端直接提交 `tabBlocks`、`block` 或 `fields.tabs`。回归需覆盖旧页改名保留引用、同批新增页和引用、过期草稿、重开审批与撤回。
+
 长笔记可用 `read_note_sections` 分页查看标题树，随后携带 `sectionId` 读取章节原生块。外部接入沿用同一资料库授权与 `submit_review`；聊天内的 `update_edit_task` 由觅维会话管理。
 
 公式的 `fields.conditions` 使用笔记正文的 Markdown，`fields.showExplanation` 控制正文显示。直接使用共享编辑 schema 和读工具返回的引用字段。符号为 `entry.resolved.markdown`，术语为 `entry.referenceMarkdown`，笔记为 `referenceMarkdown`。

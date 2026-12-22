@@ -1233,6 +1233,7 @@ export function invalidateTheoryReviews(
   state: ResearchNotebookState,
   changedNoteIds: Iterable<string>,
 ): ResearchNote[] {
+  if (!state.notes.some(note => note.reviewStatus === "reviewed")) return state.notes;
   const affected = new Set(changedNoteIds);
   const relations = allRelations(state).filter(
     (edge) => edge.origin !== "manual",

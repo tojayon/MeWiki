@@ -3,9 +3,11 @@
 :root .research-block-insert-trigger[data-ui="icon-action"][aria-label] { align-self: flex-end; }
 :root .research-block-insert[data-at-end="false"] > .research-block-insert-trigger[data-ui="icon-action"][aria-label] { height: 100%; min-height: 0; align-self: stretch; }
 .research-block-insert[data-at-end="true"] { align-items: flex-start; padding-top: 6px; }
+/* A sibling combinator here invalidates the whole block list on insertion
+   in Chromium documents containing MathML. Match the final section instead. */
 .research-note-block[data-block-actions-active="true"] > .research-block-insert > .research-block-insert-trigger,
 .research-note-block[data-block-actions-active="true"] .research-note-insert-tail > .research-block-insert > .research-block-insert-trigger,
-.research-note-block[data-block-actions-active="true"] + .research-note-insert-tail > .research-block-insert > .research-block-insert-trigger,
+.research-note-blocks:has(> .research-note-block:last-of-type[data-block-actions-active="true"]) > .research-note-insert-tail > .research-block-insert > .research-block-insert-trigger,
 .research-block-insert[data-open="true"] > .research-block-insert-trigger,
 .research-block-insert[data-copied] > .research-block-insert-trigger,
 .research-block-insert-trigger:focus-visible { opacity: 1; }

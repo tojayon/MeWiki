@@ -97,6 +97,7 @@ import {
   researchNoteCitationNumbers,
   updateResearchNote,
   type ResearchNotebookBlock,
+  type ResearchNote,
   type ResearchContentType,
   type ResearchNotebookState,
   type RemovedResearchBlock,
@@ -112,7 +113,7 @@ import {
   type VariableRecipeRequest,
 } from "./ResearchVariableRecipeContext.ts";
 import ResearchMathText from "./ResearchMathText.tsx";
-import ResearchTextBlock from "./ResearchTextBlock.tsx";
+import ResearchNotebookRow, { type ResearchRowActions, type ResearchRowHandle } from "./ResearchNotebookRow.tsx";
 import { researchTitleInputValue } from "../domain/researchTextPlaceholders.ts";
 import ResearchCallout from "./ResearchCallout.tsx";
 import { useSettingsDraft } from "./useSettingsDraft.ts";
@@ -133,8 +134,9 @@ import {
   type ResearchMediaBlock as MediaBlock,
 } from "../domain/researchMedia.ts";
 import {
+  containsReferencedFormula as hasExternalFormulaConsumer,
+  createResearchFormulaConsumerIndex,
   findResearchFormula,
-  listFormulaConsumers,
   type FormulaAddress,
 } from "../domain/researchFormulaLinks.ts";
 import {
@@ -156,6 +158,7 @@ import ResearchWorkspaceTabs from './ResearchWorkspaceTabs.tsx';
 import ResearchWorkspaceTabStrip from './ResearchWorkspaceTabStrip.tsx';
 import { workspacePageKey, workspacePageTitle, type ResearchWorkspacePage } from '../state/researchWorkspacePages.ts';
 import { closeWorkspaceSessionTab, moveWorkspaceTab, readWorkspaceSession, saveWorkspaceSession, toggleWorkspacePin, workspaceTabList, type StoredWorkspaceSession } from '../state/researchWorkspaceSession.ts';
+import { activatePrimaryReadingTab, adjacentTab, importReadingTabs, transferReadingTab } from '../state/researchPaneTabs.ts';
 import { useWorkspaceScroll } from '../state/useWorkspaceScroll.ts';
 import ResearchNoteTree from "./ResearchNoteTree.tsx";
 import ResearchNoteMoreMenu, {
@@ -210,6 +213,7 @@ import { useDeleteConfirmation } from "./useDeleteConfirmation.ts";
 import ResearchOutline from "./ResearchOutline.tsx";
 import {
   buildResearchOutline,
+  groupResearchHeadings,
   type ResearchOutlineHeading,
 } from "../domain/researchOutline.ts";
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
@@ -223,7 +227,9 @@ import {
   createReadingPanes,
   detachReadingPane,
   openReadingPane,
-  readingPaneOrder,
+  readingPanesInView,
+  readingTabs,
+  setPaneTabs,
   selectReadingPrimary,
   splitReadingPane,
 } from "../state/researchReadingPanes.ts";
@@ -242,6 +248,7 @@ export interface ResearchEvidenceContext {
 const modeStorageKey = "mewiki:research-notebook-mode";
 const sidebarStorageKey = "mewiki:research-notebook-sidebar-collapsed";
 const outlineStorageKey = "mewiki:research-notebook-outline-collapsed";
+const emptyNote: ResearchNote = { id: "", title: "", createdAt: "", updatedAt: "", blocks: [] };
 const sidebarModes = [
   { view: "symbols", label: "符号", Icon: Sigma },
   { view: "terms", label: "术语", Icon: Atom },
@@ -455,6 +462,7 @@ export default function ResearchNotebook({
     return () => window.removeEventListener("keydown", shortcut);
   }, []);
   const state = useMemo(() => ensureTheoryMaps(inputState), [inputState]);
+  const formulaConsumerIndex = useMemo(() => createResearchFormulaConsumerIndex({ notes: state.notes }), [state.notes]);
   const activeManual = (state.view === "notes" || state.view === "foundations") && state.notes.some(note => note.id === state.activeNoteId && isMeWikiManualNote(note));
   const manualPreferenceKey = `mewiki:manual-sidebar-open:${workspace.profile.id}`;
   const [manualOpen, setManualOpen] = useState(() => {
@@ -503,7 +511,7 @@ export default function ResearchNotebook({
     area?: TheoryContentArea; container?: ResearchBlockContainer;
   } | null>(null);
   const blockInsertionMenus = useRef(
-    new Map<string, ResearchBlockInsertHandle>(),
+    new Map<string, ResearchRowHandle>(),
   );
   const calloutInsertionMenus = useRef(new Map<string, ResearchBlockInsertHandle>());
   const locatedContentRef = useRef<ContentTarget | null>(null);
@@ -566,7 +574,12 @@ export default function ResearchNotebook({
   const [readOnly, setReadOnly] = useState(loadReadOnlyMode);
   const [removedBlocks, setRemovedBlocks] = useState<Record<string, RemovedResearchBlock[]>>({});
   const [blockUndoError, setBlockUndoError] = useState<string | null>(null);
-  const [blockControlsSelection, setBlockControlsSelection] = useState("");
+  const activeBlockControls = useRef<WeakRef<HTMLElement> | null>(null);
+  useLayoutEffect(() => () => {
+    const previous = activeBlockControls.current?.deref();
+    if (previous) delete previous.dataset.blockActionsActive;
+    activeBlockControls.current = null;
+  }, [workspace.profile.id, library.directory]);
   const [blockClipboardStatus, setBlockClipboardStatus] = useState("");
   const [sidebarCollapsed, setSidebarCollapsed] =
     useState(loadSidebarCollapsed);
@@ -634,19 +647,12 @@ export default function ResearchNotebook({
   } | null>(null);
   const [noteHeader, setNoteHeader] = useState<HTMLDivElement | null>(null);
   const narrowHeader = useNarrowResearchNoteHeader(noteHeader);
-  const noteTitleLayout = useResearchNoteTitleLayout(noteHeader);
   const isFullPage = standalonePage || fullPage;
   const notesInLibrary = libraryNotes(state);
   const note = notesInLibrary.find((item) => item.id === state.activeNoteId) ??
     notesInLibrary[0] ??
-    state.notes[0] ?? {
-      id: "",
-      title: "",
-      createdAt: "",
-      updatedAt: "",
-      blocks: [],
-    };
-  const citationNumbers = researchNoteCitationNumbers(note, state.notes);
+    state.notes[0] ?? emptyNote;
+  const citationNumbers = useMemo(() => researchNoteCitationNumbers(note, state.notes), [note, state.notes]);
   useLayoutEffect(
     () => () => {
       externalInsertion.current?.abort();
@@ -697,16 +703,18 @@ export default function ResearchNotebook({
   const showingNotes = state.view === "notes" || state.view === "foundations";
   const canInsertLibraryImage = !!primaryPane && !!note.id && showingNotes && !readOnly &&
     !state.theoryMaps?.noteViewOpen && !workspace.switching && !library.busy;
-  const blockActionsKey = (paneId: string, noteId: string, blockId: string) =>
-    JSON.stringify([library.directory, paneId, noteId, blockId]);
+  // Only the action gutter and native clipboard handling use this transient DOM selection.
   const selectBlockActions = (pane: HTMLElement, target: EventTarget | null) => {
     const block = target instanceof Element
       ? target.closest<HTMLElement>(".research-note-block")
       : null;
     const { readingPaneId, readingNoteId } = pane.dataset;
-    setBlockControlsSelection(readingPaneId && readingNoteId && block?.dataset.blockId && pane.contains(block)
-      ? blockActionsKey(readingPaneId, readingNoteId, block.dataset.blockId)
-      : "");
+    const next = readingPaneId && readingNoteId && block?.dataset.blockId && pane.contains(block) ? block : null;
+    const previous = activeBlockControls.current?.deref();
+    if (previous === next) return;
+    if (previous) delete previous.dataset.blockActionsActive;
+    if (next) next.dataset.blockActionsActive = "true";
+    activeBlockControls.current = next ? new WeakRef(next) : null;
   };
   const blockUndoScope = JSON.stringify([library.directory, note.id]);
   const lastRemovedBlock = removedBlocks[blockUndoScope]?.at(-1);
@@ -782,6 +790,9 @@ export default function ResearchNotebook({
     (extraPanes.length > 0 || narrowHeader) &&
     !state.theoryMaps?.noteViewOpen;
   const isFoundation = getNoteLibrary(note) === "foundation";
+  const noteTitleLayout = useResearchNoteTitleLayout(noteHeader, JSON.stringify([
+    note.id, note.title, note.tags, readOnly, compactHeader, state.view, state.theoryMaps?.noteViewOpen, interfaceLocale(),
+  ]));
   const {
     drawers,
     setDrawers,
@@ -832,6 +843,7 @@ export default function ResearchNotebook({
     ? { kind: 'formula', id: note.id, blockId: contentTarget.formulaId } : undefined;
   const currentPageKey = currentWorkspacePage && workspacePageKey(currentWorkspacePage);
   const currentFormulaKey = formulaWorkspacePage && workspacePageTitle(state, formulaWorkspacePage) ? workspacePageKey(formulaWorkspacePage) : undefined;
+  const activeWorkspacePage = formulaWorkspacePage ?? currentWorkspacePage;
   const activeImagePage = state.imageLibrary?.find(image => image.assetId === activeImagePageId);
   const activeImagePageKey = activeImagePage ? workspacePageKey({ kind: 'image', id: activeImagePage.assetId }) : undefined;
   const [observedWorkspacePage, setObservedWorkspacePage] = useState<string>();
@@ -855,18 +867,10 @@ export default function ResearchNotebook({
     [note.blocks],
   );
   const displayedOutline = useMemo(
-    () => buildResearchOutline(outlinedNote.blocks),
-    [outlinedNote.blocks],
+    () => outlinedNote.blocks === note.blocks ? outline : buildResearchOutline(outlinedNote.blocks),
+    [outlinedNote.blocks, note.blocks, outline],
   );
-  const headingsByBlock = useMemo(() => {
-    const result = new Map<string, ResearchOutlineHeading[]>();
-    for (const heading of outline) {
-      const entries = result.get(heading.blockId) ?? [];
-      entries.push(heading);
-      result.set(heading.blockId, entries);
-    }
-    return result;
-  }, [outline]);
+  const headingsByBlock = useMemo(() => groupResearchHeadings(outline), [outline]);
   const pendingDeleteNote = state.notes.find(
     (item) => item.id === pendingDeleteNoteId,
   );
@@ -919,6 +923,22 @@ export default function ResearchNotebook({
       else setReadingTarget({ paneId: next.activeId, target: { blockId, atom } });
     } else setReadingTarget(null);
   };
+  const latestOpenLinkedNote = useRef(openLinkedNote);
+  useLayoutEffect(() => { latestOpenLinkedNote.current = openLinkedNote; });
+  const primaryLinkContext = useMemo(() => ({
+    notes: state.notes, symbols: state.symbols, terms: state.terms ?? [], state, citationNumbers,
+    sourceNoteId: note.id,
+    openNote: (id: string, blockId?: string, source?: HTMLElement, atom?: ResearchNoteAtomAddress) =>
+      latestOpenLinkedNote.current("primary", id, blockId, source, atom),
+  }), [state, citationNumbers, note.id]);
+  const inspectRecipe = useCallback((request: VariableRecipeRequest) => {
+    const paneId = request.target.closest<HTMLElement>("[data-reading-pane-id]")?.dataset.readingPaneId;
+    setRecipeInspection(previous => ({ ...request, paneId, key: (previous?.key ?? 0) + 1 }));
+    setRecipeActive(true);
+    setAiDockActive(false);
+    setWorkspaceTabsActive(false);
+    setOutlineCollapsed(false);
+  }, [setOutlineCollapsed]);
   const closeReading = (id: string) => {
     const next = closeReadingPane(synchronizedReading, id);
     if (id === 'primary') setOpenedWorkspacePages(current => current.filter(page => {
@@ -969,6 +989,7 @@ export default function ResearchNotebook({
     revealPaneInRail(readingRail.current, target);
   }, [
     synchronizedReading.activeId,
+    synchronizedReading.displayOrder,
     synchronizedReading.panes,
     readingScope,
     showingNotes,
@@ -1114,13 +1135,13 @@ export default function ResearchNotebook({
   }, [pendingDeleteNote, state.open]);
   useLayoutEffect(() => {
     if (!insertedBlockRef.current) return;
-    const element = [
-      ...(pageRef.current?.querySelectorAll<HTMLElement>("[data-block-id]") ??
-        []),
-    ].find((block) => block.dataset.blockId === insertedBlockRef.current);
+    const element = pageRef.current?.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(insertedBlockRef.current)}"]`);
     if (!element) return;
+    const row = blockInsertionMenus.current.get(insertedBlockRef.current);
     insertedBlockRef.current = null;
     element.scrollIntoView({ block: "nearest" });
+    // Let a text row focus its editor directly, avoiding a focus/blur cycle on the preview.
+    if (row?.beginEdit()) return;
     const focusTarget = element.querySelector<HTMLElement>(
       ".research-editable-text, textarea, .research-formula-edit-button, input, .research-example-start",
     ) ?? element.querySelector<HTMLElement>(
@@ -1495,28 +1516,18 @@ export default function ResearchNotebook({
   };
 
   const containsReferencedFormula = (blocks: ResearchNotebookBlock[], ownerNoteId = note.id, notebook = state) => {
-    const removed = flattenResearchBlocks(blocks);
-    const ids = new Set(removed.map((block) => block.id));
-    return removed.some(
-      (block) =>
-        block.type === "formula" &&
-        listFormulaConsumers(notebook, {
-          noteId: ownerNoteId,
-          formulaId: block.id,
-        }).some(
-          (consumer) =>
-            consumer.noteId !== ownerNoteId || !ids.has(consumer.formulaId),
-        ),
-    );
+    const consumers = notebook === state ? formulaConsumerIndex : createResearchFormulaConsumerIndex(notebook);
+    return hasExternalFormulaConsumer(blocks, ownerNoteId, consumers);
   };
   const blockConversionIssue = (block: ResearchNotebookBlock) => {
+    if (block.type !== "formula" && block.type !== "noteEmbed" && block.type !== "examples" && block.type !== "callout") return;
     const contents = flattenResearchBlocks([block]);
     if (contents.some(item => item.type === "callout" && item.blocks?.length))
       return t("请先移出提示块内的内容，再更改类型");
     if (contents.some(
       (child) =>
         child.type === 'noteEmbed' || child.type === "formula" &&
-        (listFormulaConsumers(state, { noteId: note.id, formulaId: child.id })
+        (formulaConsumerIndex({ noteId: note.id, formulaId: child.id })
           .length > 0 ||
           child.parts?.some((part) => part.type === "symbol" && part.source)),
     )) return t("该公式仍存在来源关联，解除关联后才能更改类型");
@@ -1620,7 +1631,8 @@ export default function ResearchNotebook({
     if (!owner || !location || researchContentType(location.block) === type) return;
     const contents = flattenResearchBlocks([location.block]);
     if (contents.some(item => item.type === "callout" && item.blocks?.length) || contents.some(item => item.type === "noteEmbed")) return;
-    if (contents.some(item => item.type === "formula" && (listFormulaConsumers(current, { noteId: ownerNoteId, formulaId: item.id }).length > 0 || item.parts?.some(part => part.type === "symbol" && part.source)))) return;
+    const consumers = current === state ? formulaConsumerIndex : createResearchFormulaConsumerIndex(current);
+    if (contents.some(item => item.type === "formula" && (consumers({ noteId: ownerNoteId, formulaId: item.id }).length > 0 || item.parts?.some(part => part.type === "symbol" && part.source)))) return;
     let replacement: ResearchNotebookBlock | null;
     try { replacement = convertResearchBlockType(location.block, type, citation && { runId: citation.runId, runTitle: citation.runTitle, time: citation.time, loopId: citation.loopId, packetId: citation.packetId, eventLabel: citation.eventLabel }); }
     catch { return; }
@@ -1952,88 +1964,33 @@ export default function ResearchNotebook({
     }
   };
 
+  // Unchanged rows skip rendering, but their handlers always need the latest
+  // committed workspace. Values affecting appearance remain explicit row props.
+  const actions: ResearchRowActions = {
+    getHandle: blockDrag.getHandle, setContentArea, changeBlockType, copyBlockMarkdown, sendBlockToAi, deleteBlock, commitText,
+    insert: (id, type, position, options) => addBlock(type, id, position, undefined, undefined, options),
+    copyLink: id => copyNoteDestination({ libraryId: workspace.profile.id, noteId: note.id, blockId: id }),
+    copy: id => copyResearchBlock(note.id, id),
+    paste: id => pasteResearchBlock(note.id, id),
+  };
+  const rowActions = useRef(actions);
+  useLayoutEffect(() => { rowActions.current = actions; });
   const activeContainer = blockDrag.indicator?.target.container;
   const renderBlock = (
     block: ResearchNotebookBlock,
     container?: ResearchBlockContainer,
   ): ReactNode => (
-    <section
-      className={
-        `research-note-block is-${block.type}` +
-        (contentTarget?.noteId === note.id &&
-        contentTarget.formulaId === block.id &&
-        !contentTarget.headingId
-          ? " is-formula-target"
-          : "") +
-        (blockDrag.activeIds.includes(block.id) ? " is-block-dragging" : "") +
-        (blockDrag.selectedIds.includes(block.id) ? " is-block-selected" : "")
-      }
-      key={block.id}
-      data-block-id={block.id}
-      data-block-actions-active={blockControlsSelection === blockActionsKey("primary", note.id, block.id) || undefined}
-      data-block-selected={
-        blockDrag.selectedIds.includes(block.id) || undefined
-      }
-      data-formula-id={block.type === "formula" ? block.id : undefined}
-      tabIndex={-1}
+    <ResearchNotebookRow key={block.id} block={block} actions={rowActions} menus={blockInsertionMenus}
+      readOnly={readOnly} headings={headingsByBlock.get(block.id)}
+      target={contentTarget?.noteId === note.id && contentTarget.formulaId === block.id && !contentTarget.headingId}
+      dragging={blockDrag.activeIds.includes(block.id)}
+      selected={blockDrag.selectedIds.includes(block.id)} selecting={blockDrag.selecting}
+      canChangeArea={isFoundation && !container} canInsertEvidence={!!citation}
+      canPasteBlock={copiedResearchBlock?.libraryId === workspace.profile.id}
+      conversionIssue={readOnly ? undefined : blockConversionIssue(block)}
+      protectedFormula={!readOnly && containsReferencedFormula([block])}
     >
-      {!readOnly && (
-        <ResearchBlockInsert
-          ref={(handle) => {
-            if (handle) blockInsertionMenus.current.set(block.id, handle);
-            else blockInsertionMenus.current.delete(block.id);
-          }}
-          currentType={researchContentType(block)}
-          dragHandle={blockDrag.getHandle(block.id)}
-          contentArea={block.section ?? "derivation"}
-          onAreaChange={
-            isFoundation && !container
-              ? (area) => setContentArea(block.id, area)
-              : undefined
-          }
-          canInsertEvidence={!!citation}
-          conversionIssue={blockConversionIssue(block)}
-          onInsert={(type, position, options) =>
-            addBlock(type, block.id, position, undefined, undefined, options)
-          }
-          onChangeType={(type) => changeBlockType(block.id, type)}
-          onCopyMarkdown={() => copyBlockMarkdown(block.id)}
-          onCopyLink={() => copyNoteDestination({ libraryId: workspace.profile.id, noteId: note.id, blockId: block.id })}
-          onCopyBlock={() => copyResearchBlock(note.id, block.id)}
-          onPasteBlock={() => pasteResearchBlock(note.id, block.id)}
-          canPasteBlock={copiedResearchBlock?.libraryId === workspace.profile.id}
-          onSendToAi={() => sendBlockToAi(block.id)}
-        />
-      )}
-      {block.type === "heading" && (
-        <ResearchTextBlock
-          label={t("笔记层级标题")}
-          onComplete={() =>
-            blockInsertionMenus.current.get(block.id)?.insertBelow()
-          }
-          kind="heading"
-          headings={headingsByBlock.get(block.id)}
-          value={`${"#".repeat(block.level)} ${block.text}`}
-          readOnly={readOnly}
-          onChange={(text, focusOnCancel) =>
-            commitText(block.id, text, focusOnCancel)
-          }
-        />
-      )}
-      {block.type === "paragraph" && (
-        <ResearchTextBlock
-          value={block.text}
-          label={t("笔记段落")}
-          onComplete={() =>
-            blockInsertionMenus.current.get(block.id)?.insertBelow()
-          }
-          headings={headingsByBlock.get(block.id)}
-          readOnly={readOnly}
-          onChange={(text, focusOnCancel) =>
-            commitText(block.id, text, focusOnCancel)
-          }
-        />
-      )}
+      {block.type !== "heading" && block.type !== "paragraph" && block.type !== "markdown" && block.type !== "list" && <>
       {block.type === "callout" && (
         <ResearchCallout
           block={block}
@@ -2160,35 +2117,6 @@ export default function ResearchNotebook({
           )}
         />
       )}
-      {block.type === "markdown" && (
-        <ResearchTextBlock
-          value={block.text}
-          readOnly={readOnly}
-          kind={block.kind}
-          onComplete={() =>
-            blockInsertionMenus.current.get(block.id)?.insertBelow()
-          }
-          headings={headingsByBlock.get(block.id)}
-          label={t`笔记${{ quote: t("引用"), code: t("代码块"), orderedList: t("有序列表"), taskList: t("待办列表"), table: t("表格"), image: t("图片"), divider: t("分隔线"), markdown: t("Markdown 内容") }[block.kind]}`}
-          onChange={(text, focusOnCancel) =>
-            commitText(block.id, text, focusOnCancel)
-          }
-        />
-      )}
-      {block.type === "list" && (
-        <ResearchTextBlock
-          value={block.items.join("\n")}
-          label={t("笔记列表")}
-          onComplete={() =>
-            blockInsertionMenus.current.get(block.id)?.insertBelow()
-          }
-          kind="list"
-          readOnly={readOnly}
-          onChange={(text, focusOnCancel) =>
-            commitText(block.id, text, focusOnCancel)
-          }
-        />
-      )}
       {block.type === "formula" && (
         <ResearchFormulaComposer
           block={block}
@@ -2227,24 +2155,8 @@ export default function ResearchNotebook({
         />
       )}
       {block.type === 'noteEmbed' && <ResearchNoteEmbed block={block} ownerNoteId={note.id} state={state} readOnly={readOnly} onPatch={patch => patchBlock(block.id, patch)} />}
-      {!readOnly && block.type !== "evidence" && (
-        <button
-          data-tone="danger"
-          data-ui="icon-action"
-          className="research-remove-block"
-          aria-label={t("删除笔记内容块")}
-          disabled={containsReferencedFormula([block])}
-          title={
-            containsReferencedFormula([block])
-              ? t("内容中有公式结果仍被引用，请先解除来源关联")
-              : t("删除此内容块")
-          }
-          onClick={() => deleteBlock(block)}
-        >
-          <Trash2 size={13} />
-        </button>
-      )}
-    </section>
+      </>}
+    </ResearchNotebookRow>
   );
 
   const renderDrawerContent = (area: "given" | "conclusion") => (
@@ -2602,7 +2514,9 @@ export default function ResearchNotebook({
       case 'note':
       case 'note-map':
       case 'formula':
-        setReading(selectReadingPrimary(synchronizedReading, page.id));
+        setReading(page.kind === 'note-map'
+          ? selectReadingPrimary(synchronizedReading, page.id)
+          : activatePrimaryReadingTab(synchronizedReading, workspaceSession, workspacePageKey(page)));
         if (showingNotes && activeReadingPane?.id === 'primary') revealPaneInRail(readingRail.current, 'primary');
         else revealReadingPane.current = 'primary';
         if (page.kind === 'note-map') {
@@ -2633,62 +2547,107 @@ export default function ResearchNotebook({
     if (rightPeek) closeEdgePanel(true);
     else if ((outlineToggleRef.current?.closest('.research-notebook-layout')?.clientWidth ?? window.innerWidth) < 1000) closeOutline();
   };
+  const findReadingTab = useCallback((id: string) => synchronizedReading.panes
+    .filter(pane => pane.id !== 'primary')
+    .flatMap(pane => readingTabs(pane).map(tab => ({ pane, tab })))
+    .find(item => item.tab.id === id), [synchronizedReading.panes]);
   const selectWorkspaceTab = (id: string) => {
     if (rightPeek) closeEdgePanel(true);
     else if ((outlineToggleRef.current?.closest('.research-notebook-layout')?.clientWidth ?? window.innerWidth) < 1000) closeOutline();
+    const match = findReadingTab(id);
+    if (match) {
+      const { pane, tab } = match;
+      const current = pane.tabId ?? pane.id;
+      if (synchronizedReading.activeId === pane.id && current === id) revealPaneInRail(readingRail.current, pane.id);
+      else revealReadingPane.current = pane.id;
+      setReading(currentReading => ({
+        ...setPaneTabs(currentReading, pane.id, readingTabs(pane), id),
+        activeId: pane.id,
+      }));
+      setReadingTarget(tab.blockId ? { paneId: pane.id, target: { blockId: tab.blockId, atom: tab.atom } } : null);
+      return;
+    }
     const page = [...openedWorkspacePages, ...(activeWorkspacePage ? [activeWorkspacePage] : [])]
       .find(item => workspacePageKey(item) === id);
-    if (page) {
-      openWorkspacePage(page);
-      return;
-    }
-    const pane = extraPanes.find(item => item.id === id);
-    if (!pane) return;
-    if (activeReadingPane?.id === pane.id) revealPaneInRail(readingRail.current, pane.id);
-    else revealReadingPane.current = pane.id;
-    activateReadingPane(pane.id);
-    if (pane.blockId) setReadingTarget({ paneId: pane.id, target: { blockId: pane.blockId, atom: pane.atom } });
+    if (page) openWorkspacePage(page);
   };
+
   const closeWorkspaceTab = (id: string) => {
-    const index = workspaceTabs.findIndex(tab => tab.id === id);
-    const active = id === activeWorkspaceTabId;
-    const fallback = workspaceTabs.filter(tab => tab.id !== id)[Math.min(index, workspaceTabs.length - 2)];
-    const pane = extraPanes.find(item => item.id === id);
-    const closesPrimaryPage = showingNotes && id === currentPageKey;
-    const closesFormulaTarget = showingNotes && id === currentFormulaKey;
-    const formulaWasActive = closesPrimaryPage && activeWorkspaceTabId === currentFormulaKey;
-    setWorkspaceSession(current => {
-      const next = closeWorkspaceSessionTab(current, id);
-      return closesPrimaryPage && currentFormulaKey
-        ? closeWorkspaceSessionTab(next, currentFormulaKey)
-        : next;
-    });
-    if (closesFormulaTarget) setContentTarget(null);
-    if (pane) closeReading(id);
-    if (closesPrimaryPage) {
-      closeReading('primary');
-      if ((active || formulaWasActive) && fallback) selectWorkspaceTab(fallback.id);
+    const match = findReadingTab(id);
+    if (match) {
+      const { pane } = match;
+      const tabs = readingTabs(pane);
+      const selected = pane.tabId ?? pane.id;
+      const remaining = tabs.filter(tab => tab.id !== id);
+      setWorkspaceSession(current => closeWorkspaceSessionTab(current, id));
+      if (remaining.length) {
+        const ordered = workspaceSession.order.filter(key => remaining.some(tab => tab.id === key));
+        const fallback = id === selected ? adjacentTab(ordered.length ? ordered : remaining.map(tab => tab.id), id) : selected;
+        const next = setPaneTabs(synchronizedReading, pane.id, remaining, fallback);
+        setReading({ ...next, activeId: synchronizedReading.activeId === pane.id ? pane.id : synchronizedReading.activeId });
+        if (id === selected && synchronizedReading.activeId === pane.id) {
+          revealReadingPane.current = pane.id;
+          const tab = remaining.find(item => item.id === fallback);
+          setReadingTarget(tab?.blockId ? { paneId: pane.id, target: { blockId: tab.blockId, atom: tab.atom } } : null);
+        }
+      } else {
+        closeReading(pane.id);
+        if (readingTarget?.paneId === pane.id) setReadingTarget(null);
+      }
       return;
     }
+
+    const groupIds = primaryTabs.map(tab => tab.id);
+    const active = id === primaryWorkspaceTabId;
+    const fallback = adjacentTab(groupIds, id);
+    const nextSession = closeWorkspaceSessionTab(workspaceSession, id);
+    setWorkspaceSession(() => nextSession);
+    if (id === currentFormulaKey) setContentTarget(null);
     if (!active) return;
-    if (fallback) selectWorkspaceTab(fallback.id);
-    else if (showingNotes) closeReading('primary');
-    else {
-      const next = patchTheoryMapView(openLibraryNote(latestState.current, note.id, false), { open: false });
-      setReading({ primaryNoteId: note.id, panes: [], activeId: null });
-      onChange(note.id ? next : { ...next, view: 'notes' });
+    if (fallback) {
+      selectWorkspaceTab(fallback);
+      return;
     }
+    if (extraPanes.length) {
+      const next = closeReadingPane(synchronizedReading, 'primary');
+      const promoted = next.panes.find(pane => pane.id === 'primary');
+      setReading(next);
+      if (promoted) {
+        setWorkspaceSession(() => importReadingTabs(nextSession, state, readingTabs(promoted)));
+        const selected = readingTabs(promoted)[0];
+        openContent({ noteId: selected.noteId, ...(selected.blockId ? { blockId: selected.blockId } : {}) }, undefined, true, selected.atom);
+      }
+      return;
+    }
+    closeReading('primary');
   };
+
   const canSplitWorkspaceTab = (id: string) => {
     if (!showingNotes || !primaryPane || activeImagePage) return false;
-    if (extraPanes.some(pane => pane.id === id)) return true;
+    if (findReadingTab(id)) return true;
     const page = [...openedWorkspacePages, ...(activeWorkspacePage ? [activeWorkspacePage] : [])]
       .find(item => workspacePageKey(item) === id);
     return page?.kind === 'note' || page?.kind === 'formula';
   };
   const splitWorkspaceTab = (id: string, side: 'left' | 'right') => {
-    const pane = extraPanes.find(item => item.id === id);
+    const existing = findReadingTab(id);
+    const pane = existing?.pane;
     if (pane) {
+      const tabs = readingTabs(pane);
+      if (tabs.length > 1) {
+        const tab = existing!.tab;
+        const paneId = crypto.randomUUID();
+        revealReadingPane.current = paneId;
+        setReading(current => {
+          const remaining = setPaneTabs(current, pane.id, readingTabs(current.panes.find(item => item.id === pane.id)!).filter(item => item.id !== id),
+            (pane.tabId ?? pane.id) === id
+              ? adjacentTab(workspaceSession.order.filter(key => tabs.some(tab => tab.id === key)), id)
+              : pane.tabId ?? pane.id);
+          const split = splitReadingPane(remaining, { id: paneId, noteId: tab.noteId, ...(tab.blockId ? { blockId: tab.blockId } : {}) }, side);
+          return setPaneTabs(split, paneId, [tab], tab.id);
+        });
+        return;
+      }
       revealReadingPane.current = pane.id;
       setReading(current => splitReadingPane(current, pane, side));
       return;
@@ -2698,45 +2657,98 @@ export default function ResearchNotebook({
     if (page?.kind === 'note' || page?.kind === 'formula') {
       const paneId = crypto.randomUUID();
       revealReadingPane.current = paneId;
-      setReading(current => splitReadingPane(current, {
-        id: paneId, noteId: page.id, ...(page.kind === 'formula' ? { blockId: page.blockId } : {}),
-      }, side));
+      const tab = { id, noteId: page.id, ...(page.kind === 'formula' ? { blockId: page.blockId } : {}) };
+      const activePrimaryId = currentFormulaKey ?? currentPageKey;
+      const fallbackId = activePrimaryId === id ? adjacentTab(workspaceSession.order.filter(key => {
+        const candidate = workspaceSession.pages.find(item => workspacePageKey(item) === key);
+        return !extraPanes.some(extra => readingTabs(extra).some(item => item.id === key))
+          && (candidate?.kind === 'note' || candidate?.kind === 'formula');
+      }), id) : activePrimaryId;
+      const fallbackPage = workspaceSession.pages.find(item => workspacePageKey(item) === fallbackId);
+      setReading(current => {
+        let next = splitReadingPane(current, {
+          id: paneId, noteId: page.id, ...(page.kind === 'formula' ? { blockId: page.blockId } : {}),
+        }, side);
+        next = setPaneTabs(next, paneId, [tab], id);
+        if (fallbackPage?.kind === 'note' || fallbackPage?.kind === 'formula') {
+          const primaryTabs = workspaceSession.order.flatMap(key => {
+            const candidate = workspaceSession.pages.find(item => workspacePageKey(item) === key);
+            if (!candidate || candidate.kind !== 'note' && candidate.kind !== 'formula') return [];
+            if (key === id || extraPanes.some(extra => readingTabs(extra).some(item => item.id === key))) return [];
+            return [{ id: key, noteId: candidate.id, ...(candidate.kind === 'formula' ? { blockId: candidate.blockId } : {}) }];
+          });
+          next = setPaneTabs(next, 'primary', primaryTabs, fallbackId);
+          next = { ...next, primaryNoteId: fallbackPage.id };
+        }
+        return next;
+      });
+      if (fallbackPage?.kind === 'note' || fallbackPage?.kind === 'formula')
+        openContent({ noteId: fallbackPage.id, ...(fallbackPage.kind === 'formula' ? { blockId: fallbackPage.blockId } : {}) }, undefined, true);
     }
   };
   const restoreWorkspacePage = useEffectEvent((page: ResearchWorkspacePage) => openWorkspacePage(page));
-  const restoreWorkspacePane = useEffectEvent((id: string) => activateReadingPane(id));
-  const activeWorkspacePage = formulaWorkspacePage ?? currentWorkspacePage;
+  const restoreWorkspacePane = useEffectEvent((id: string) => selectWorkspaceTab(id));
   const workspaceTabState = workspaceTabList(
     workspaceSession,
     state,
-    showingNotes ? synchronizedReading.panes : [],
+    synchronizedReading.panes,
     activeWorkspacePage,
   );
-  const splitTabs = new Map(workspaceTabState.tabs.filter(tab => extraPanes.some(pane => pane.id === tab.id)).map(tab => [tab.id, tab]));
+  const paneForTab = new Map(extraPanes.flatMap(pane => readingTabs(pane).map(tab => [tab.id, pane] as const)));
+  const splitTabs = new Map(workspaceTabState.tabs.filter(tab => paneForTab.has(tab.id)).map(tab => [tab.id, tab]));
   const primaryTabs = workspaceTabState.tabs.filter(tab => !splitTabs.has(tab.id));
   const readingPanes = primaryPane
-    ? [...synchronizedReading.panes].sort((a, b) => readingPaneOrder(synchronizedReading, a.id) - readingPaneOrder(synchronizedReading, b.id))
+    ? readingPanesInView(synchronizedReading)
     : [{ id: 'primary', noteId: note.id, parentId: null }];
   const hasReadingTabStrips = showingNotes && !activeImagePage && !emptyLibrary;
   const workspaceTabGroups = hasReadingTabStrips
     ? readingPanes.map(pane => {
-      const tab = splitTabs.get(pane.id);
-      return { id: pane.id, tabs: pane.id === 'primary' ? primaryTabs : tab ? [tab] : [] };
+      const tabs = workspaceTabState.tabs.filter(tab => pane.id === 'primary'
+        ? !paneForTab.has(tab.id)
+        : paneForTab.get(tab.id)?.id === pane.id);
+      return { id: pane.id, tabs };
     })
-    : [{ id: 'primary', tabs: primaryTabs }];
+    : [{ id: 'primary', tabs: workspaceTabState.tabs }];
   const workspaceTabs = workspaceTabGroups.flatMap(group => group.tabs);
   if (workspaceTabState.next !== workspaceSession) setWorkspaceSession(() => workspaceTabState.next);
   const primaryWorkspaceTabId = activeImagePageKey ?? currentFormulaKey ?? currentPageKey;
   const activeWorkspaceTabId = hasReadingTabStrips && activeReadingPane?.id !== 'primary' && activeReadingPane?.id
-    ? activeReadingPane.id : primaryWorkspaceTabId;
+    ? activeReadingPane.tabId ?? activeReadingPane.id : primaryWorkspaceTabId;
+  const moveWorkspaceTabToPane = (id: string, targetPaneId: string, insert?: { target: string; after: boolean }) => {
+    if (targetPaneId === 'primary') {
+      const page = workspaceSession.pages.find(item => workspacePageKey(item) === id);
+      const readingTab = findReadingTab(id)?.tab;
+      if ((!page || (page.kind !== 'note' && page.kind !== 'formula'))
+        && (!readingTab || !state.notes.some(note => note.id === readingTab.noteId))) return;
+    } else if (!extraPanes.some(pane => pane.id === targetPaneId)) return;
+    const result = transferReadingTab(synchronizedReading, workspaceSession, state, {
+      from: workspaceTabGroups.find(group => group.tabs.some(tab => tab.id === id))?.id ?? 'primary',
+      to: targetPaneId, id, primaryId: primaryWorkspaceTabId, insert,
+    });
+    if (!result) return;
+    setWorkspaceSession(() => result.session);
+    setReading(result.reading);
+    setReadingTarget(null);
+    revealReadingPane.current = result.destination;
+    if (result.destination === 'primary' && result.open) {
+      openContent({ noteId: result.open.noteId, ...(result.open.blockId ? { blockId: result.open.blockId } : {}) }, undefined, true, result.open.atom);
+    } else {
+      requestAnimationFrame(() => {
+        const pane = readingRail.current?.querySelector<HTMLElement>(`[data-workspace-pane="${CSS.escape(result.destination)}"]`);
+        pane?.querySelector<HTMLButtonElement>(`.research-workspace-tab-strip [data-tab-id="${CSS.escape(result.tabId)}"] [role="tab"]`)?.focus({ preventScroll: true });
+      });
+    }
+  };
   const workspaceTabStrip = (index: number) => {
     const group = workspaceTabGroups[index];
     if (!group?.tabs.length) return null;
     return <ResearchWorkspaceTabStrip
       tabs={group.tabs}
-      activeId={group.id === 'primary' ? primaryWorkspaceTabId : group.id}
+      activeId={group.id === 'primary' ? primaryWorkspaceTabId : (synchronizedReading.panes.find(pane => pane.id === group.id)?.tabId ?? group.id)}
       paneNumber={workspaceTabGroups.length > 1 ? index + 1 : undefined}
       paneActive={workspaceTabGroups.length === 1 || group.id === activeReadingPane?.id}
+      moveTargets={workspaceTabGroups.flatMap(({ id }, i) => i !== index ? [{ id, number: i + 1 }] : [])}
+      onTransfer={moveWorkspaceTabToPane}
       onSelect={selectWorkspaceTab}
       onClose={closeWorkspaceTab}
       onPin={id => setWorkspaceSession(current => toggleWorkspacePin(current, id))}
@@ -2745,6 +2757,7 @@ export default function ResearchNotebook({
       canSplit={canSplitWorkspaceTab}
     />;
   };
+
   const wrapReadingPane = (id: string, index: number, content: ReactNode) => (
     <div key={id} className="research-workspace-pane" data-workspace-pane={id}>
       {hasReadingTabStrips && workspaceTabStrip(index)}
@@ -2790,17 +2803,17 @@ export default function ResearchNotebook({
       }, 0);
       return;
     }
-    const pane = extraPanes.find(item => item.id === id);
-    if (pane) {
+    const tab = findReadingTab(id);
+    if (tab) {
       pendingWorkspaceRestore.current = { scope: workspaceSessionScope, id };
       window.setTimeout(() => {
         if (notebookShell.current && pendingWorkspaceRestore.current?.scope === workspaceSessionScope)
-          restoreWorkspacePane(pane.id);
+          restoreWorkspacePane(id);
       }, 0);
       return;
     }
     restoredWorkspaceScope.current = workspaceSessionScope;
-  }, [activeWorkspacePage, activeWorkspaceTabId, extraPanes, library.status, state, workspaceSession, workspaceSessionScope, workspaceSessionState.scope]);
+  }, [activeWorkspacePage, activeWorkspaceTabId, extraPanes, findReadingTab, library.status, state, workspaceSession, workspaceSessionScope, workspaceSessionState.scope]);
 
   useEffect(() => {
     if (workspaceSessionState.scope !== workspaceSessionScope || restoredWorkspaceScope.current !== workspaceSessionScope || pendingWorkspaceRestore.current) return;
@@ -2903,22 +2916,7 @@ export default function ResearchNotebook({
       testId="research-notebook"
     >
       <ResearchPdfWindowProvider key={workspace.profile.id}>
-      <ResearchVariableRecipeContext.Provider
-        value={(request) => {
-          const paneId = request.target.closest<HTMLElement>(
-            "[data-reading-pane-id]",
-          )?.dataset.readingPaneId;
-          setRecipeInspection((previous) => ({
-            ...request,
-            paneId,
-            key: (previous?.key ?? 0) + 1,
-          }));
-          setRecipeActive(true);
-          setAiDockActive(false);
-          setWorkspaceTabsActive(false);
-          setOutlineCollapsed(false);
-        }}
-      >
+      <ResearchVariableRecipeContext.Provider value={inspectRecipe}>
         <div ref={notebookShell} className="research-notebook-shell" hidden={settingsSection !== null}>
           <IntegrationNotice />
           {publicationError && <p className="research-notebook-import-error" role="alert">{localizeError(publicationError)}</p>}
@@ -3126,18 +3124,7 @@ export default function ResearchNotebook({
                     >
                       {readingPanes.map((pane, index) => {
                         if (pane.id === "primary") return wrapReadingPane(pane.id, index, primaryPane ? (
-                        <ResearchNoteLinkContext.Provider
-                          value={{
-                            notes: state.notes,
-                            symbols: state.symbols,
-                            terms: state.terms ?? [],
-                            citationNumbers,
-                            state,
-                            sourceNoteId: note.id,
-                            openNote: (id, blockId, source, atom) =>
-                              openLinkedNote("primary", id, blockId, source, atom),
-                          }}
-                        >
+                        <ResearchNoteLinkContext.Provider value={primaryLinkContext}>
                           <section
                             ref={saveFocus}
                             tabIndex={-1}
@@ -3574,6 +3561,7 @@ export default function ResearchNotebook({
                         );
                         return targetNote && wrapReadingPane(pane.id, index, (
                             <ResearchReadingPane
+                              key={pane.tabId ?? pane.id}
                               pane={pane}
                               note={targetNote}
                               state={state}
@@ -3585,7 +3573,6 @@ export default function ResearchNotebook({
                               }
                               onActivate={() => activateReadingPane(pane.id)}
                               onSelectBlockActions={selectBlockActions}
-                              isBlockActionsActive={blockId => blockControlsSelection === blockActionsKey(pane.id, targetNote.id, blockId)}
                               onClose={() => closeReading(pane.id)}
                               onDetach={() =>
                                 setReading((current) =>

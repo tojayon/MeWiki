@@ -12,7 +12,7 @@ import { normalizeTermEntries, type ResearchTermEntry } from "./researchTerms.ts
 import { cleanResearchMarkdownReferences } from "./researchMarkdownReferences.ts";
 import { literatureReferencesInMarkdown, normalizeLiterature, registerLiteratureReferences, renderLiteratureMarkdown, type ResearchLiteratureEntry } from "./researchCitation.ts";
 import { deferredDependencies } from "./researchNoteCatalog.ts";
-import { listFormulaConsumers } from "./researchFormulaLinks.ts";
+import { containsReferencedFormula, createResearchFormulaConsumerIndex } from "./researchFormulaLinks.ts";
 import { createResearchFlow } from "./researchFlow.ts";
 import { isResearchRichBlock, normalizeResearchRichBlock, serializeResearchRichMarkdown, type ResearchRichContentBlock } from "./researchRichContent.ts";
 import { remapLocalResearchAtomLinks, researchNoteLinkMarkdown, researchNoteLinkUrl } from './researchNoteLinks.ts';
@@ -509,7 +509,11 @@ export function updateResearchNote(
     !existing ||
     ((patch.title === undefined || patch.title === existing.title) &&
       (patch.blocks === undefined ||
-        JSON.stringify(patch.blocks) === JSON.stringify(existing.blocks)))
+        patch.blocks === existing.blocks ||
+        (patch.blocks.length === existing.blocks.length && patch.blocks.every((block, index) => {
+          const previous = existing.blocks[index];
+          return block === previous || (block.id === previous.id && JSON.stringify(block) === JSON.stringify(previous));
+        }))))
   )
     return state;
   return {
@@ -539,18 +543,7 @@ export function removeResearchBlock(
   const note = state.notes.find((item) => item.id === noteId);
   const block = note && findResearchBlock(note.blocks, blockId)?.block;
   if (!note || !block) return state;
-  const removedBlocks = flattenResearchBlocks([block]);
-  const removedIds = new Set(removedBlocks.map((item) => item.id));
-  if (
-    removedBlocks.some(
-      (item) =>
-        item.type === "formula" &&
-        listFormulaConsumers(state, { noteId, formulaId: item.id }).some(
-          (consumer) =>
-            consumer.noteId !== noteId || !removedIds.has(consumer.formulaId),
-        ),
-    )
-  )
+  if (containsReferencedFormula([block], noteId, createResearchFormulaConsumerIndex(state)))
     return state;
   return updateResearchNote(state, noteId, {
     blocks: updateResearchBlockTree(note.blocks, blockId, () => null),

@@ -4,6 +4,20 @@ import { appendResearchBlock, createResearchNote, normalizeResearchNotebook, par
 import { defaultCalloutAppearance } from "./researchCallout.ts";
 
 describe("research notebook documents", () => {
+  it("compares only changed blocks and preserves the snapshot for equal copies", () => {
+    const note = createResearchNote("长笔记");
+    const first = { id: "first", type: "paragraph" as const, text: "保留" };
+    const last = { id: "last", type: "paragraph" as const, text: "原文" };
+    note.blocks = [first, last];
+    const state = { ...createResearchNotebook(), notes: [note] };
+    expect(updateResearchNote(state, note.id, { blocks: structuredClone(note.blocks) })).toBe(state);
+    let reads = 0;
+    Object.defineProperty(first, "text", { enumerable: true, get() { reads++; return "保留"; } });
+    const edited = updateResearchNote(state, note.id, { blocks: [first, { ...last, text: "修改" }] });
+    expect(edited).not.toBe(state);
+    expect(edited.notes[0].blocks[0]).toBe(first);
+    expect(reads).toBe(0);
+  });
 
   it("edits notes immutably and preserves formulas and citation metadata", () => {
     const state = createResearchNotebook();

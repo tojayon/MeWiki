@@ -102,12 +102,31 @@
 .research-strip-item[data-insert=after]::after { right: -2px; }
 .research-strip-split-preview {
   position: fixed;
+  box-sizing: border-box;
   z-index: 10;
   display: grid;
   place-items: center;
   pointer-events: none;
   border: 2px solid var(--mewiki-ui-accent);
   background: color-mix(in srgb, var(--mewiki-ui-accent) 12%, transparent);
+}
+.research-strip-move-preview {
+  border-width: 1px;
+}
+.research-strip-move-preview > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
+}
+.research-strip-transfer-marker {
+  position: fixed;
+  z-index: 11;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--mewiki-ui-accent);
+  pointer-events: none;
 }
 .research-strip-split-preview > span {
   border: 1px solid var(--mewiki-ui-accent);

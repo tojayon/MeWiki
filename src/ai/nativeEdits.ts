@@ -1,6 +1,7 @@
 import { createResearchContentBlock, deleteResearchNote, insertResearchBlock, normalizeResearchBlock, removeResearchBlock, updateResearchNote, type FormulaDerivationReference, type ResearchNote, type ResearchNotebookBlock, type ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { findResearchBlock, flattenResearchBlocks, getResearchBlockContainer, updateResearchBlockTree, type ResearchBlockContainer } from '../domain/researchBlockTree.ts';
 import { moveResearchBlock } from '../domain/researchBlockMovement.ts';
+import type { ResearchExampleTab } from '../domain/researchExamples.ts';
 import { addSymbolEntry, createSymbolEntry, deleteSymbolEntry, symbolEntryError, updateSymbolEntry, formulaPartsToTex, type FormulaLayout, type FormulaPart, type ResearchSymbolEntry } from '../domain/researchDictionary.ts';
 import { addTermEntry, createTermEntry, deleteTermEntry, dictionaryReferenceId, dictionaryReferenceKind, researchTermAliases, termEntryError, termReferenceSelection, updateTermEntry, type ResearchTermEntry } from '../domain/researchTerms.ts';
 import { applyResearchNoteMetadata, getResearchNoteMetadata, noteMetadataKeys, type ResearchFrontmatter } from '../domain/researchFrontmatter.ts';
@@ -19,6 +20,7 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
+import { AI_SNAPSHOT_BLOCK_LIMIT, AI_SNAPSHOT_DEPTH_LIMIT } from './limits.ts';
 
 export type AiNativeTarget = 'note' | 'symbol' | 'term' | 'map';
 export type AiNativeEntity = ResearchNote | ResearchSymbolEntry | ResearchTermEntry | TheoryMapDocument;
@@ -26,6 +28,11 @@ export interface AiNativeEdit {
   action: AiNativeAction; noteId?: string; blockId?: string; blockType?: ResearchNotebookBlock['type']; tabId?: string; stepId?: string;
   entryId?: string; mapId?: string; relationId?: string; title?: string; beforeBlockId?: string; beforeTabId?: string;
   container?: ResearchBlockContainer; fields: Record<string, unknown>; generatedId: string; generatedAt?: string; block?: ResearchNotebookBlock;
+  /** Generated only by combining validated block insertions into a pending tab. Never a tool input. */
+  tabBlocks?: ResearchNotebookBlock[];
+}
+export function insertedTab(edit: AiNativeEdit): ResearchExampleTab {
+  return { id: edit.generatedId, title: edit.title?.trim() || '标签页', blocks: edit.tabBlocks ?? [] };
 }
 export type AiNativeEffect = { collection: 'notes' | 'symbols' | 'terms'; id: string; before: AiNativeEntity | null; after: AiNativeEntity | null; index: number }
   | { collection: 'theoryMaps' | 'theoryMap'; before: ResearchNotebookState['theoryMaps'] | ResearchNotebookState['theoryMap'] | null; after: ResearchNotebookState['theoryMaps'] | ResearchNotebookState['theoryMap'] | null };
@@ -258,6 +265,34 @@ export function prepareNativeEdit(state: ResearchNotebookState, input: unknown, 
   return edit;
 }
 
+/** Validate only newly composed children, including references against the final tree. */
+function checkInsertedTabs(state: ResearchNotebookState, next: ResearchNotebookState, note: ResearchNote, groupId: string, tabs: ResearchExampleTab[]) {
+  const group = findResearchBlock(next.notes.find(item => item.id === note.id)!.blocks, groupId);
+  if (group?.block.type !== 'examples') fail('目标标签页已不存在。');
+  if (group.path.length > AI_SNAPSHOT_DEPTH_LIMIT) fail('内容嵌套层数过多，无法保存修改记录。');
+  const ids = new Set(flattenResearchBlocks(note.blocks).map(block => block.id));
+  ids.add(groupId);
+  if (ids.size > AI_SNAPSHOT_BLOCK_LIMIT || group.block.tabs.length > AI_SNAPSHOT_BLOCK_LIMIT) fail('内容过多，无法保存修改记录。');
+  function check(block: ResearchNotebookBlock, depth: number) {
+    if (depth > AI_SNAPSHOT_DEPTH_LIMIT) fail('内容嵌套层数过多，无法保存修改记录。');
+    if (ids.size >= AI_SNAPSHOT_BLOCK_LIMIT) fail('内容过多，无法保存修改记录。');
+    if (!block.id || ids.has(block.id)) fail('插入位置无效或内容 ID 已存在。');
+    ids.add(block.id);
+    if (block.type === 'external' || block.type === 'evidence') fail('外部来源内容由用户通过对应插件插入。');
+    if (block.type === 'callout' && block.blocks?.length) fail('提示块子内容需要单独插入。');
+    checkedBlock(state, block, note.id);
+    for (const reference of blockContentReferences(block)) {
+      const error = noteEmbedSelectionError(next.notes, { noteId: note.id, blockId: block.id }, reference);
+      if (error) fail(error);
+    }
+    if (block.type === 'examples') {
+      if (block.tabs.length > AI_SNAPSHOT_BLOCK_LIMIT) fail('内容过多，无法保存修改记录。');
+      for (const tab of block.tabs) for (const child of tab.blocks) check(child, depth + 1);
+    }
+  }
+  for (const tab of tabs) for (const child of tab.blocks) check(child, group.path.length + 1);
+}
+
 /** Uses the same domain operations as user editing; never saves or mutates its input. */
 export function runNativeEdit(state: ResearchNotebookState, edit: AiNativeEdit): ResearchNotebookState {
   const fields = edit.fields;
@@ -287,6 +322,7 @@ export function runNativeEdit(state: ResearchNotebookState, edit: AiNativeEdit):
       if (edit.block.type === 'callout' && edit.block.blocks?.length) fail('提示块子内容需要单独插入。');
       const next = insertResearchBlock(state, note.id, checkedBlock(state, edit.block, note.id), edit.beforeBlockId, edit.container);
       if (next === state) fail('插入位置无效或内容 ID 已存在。');
+      if (edit.block.type === 'examples') checkInsertedTabs(state, next, note, edit.block.id, edit.block.tabs);
       return next;
     }
     case 'block-update': {
@@ -331,17 +367,20 @@ export function runNativeEdit(state: ResearchNotebookState, edit: AiNativeEdit):
         if (tabs.length <= 1) fail('请至少保留一个标签页。');
         tabs = tabs.filter(item => item.id !== tab!.id);
       } else if (edit.action === 'tab-update') {
+        validateAiFields({ title: edit.title }, { title: aiBlockFields.examples.title }, ['title']);
         if (!edit.title?.trim()) fail('标签页标题不能为空。');
         tabs = tabs.map(item => item.id === tab!.id ? { ...item, title: edit.title! } : item);
       } else {
         if (edit.beforeTabId && !tabs.some(item => item.id === edit.beforeTabId)) fail('标签页排序位置已不存在。');
-        const moved = edit.action === 'tab-insert' ? { id: edit.generatedId, title: edit.title?.trim() || '标签页', blocks: [] } : tab!;
-        tabs = tabs.filter(item => item.id !== moved.id);
+        const moved = edit.action === 'tab-insert' ? insertedTab(edit) : tab!;
+        if (edit.action === 'tab-move') tabs = tabs.filter(item => item.id !== moved.id);
+        else if (tabs.some(item => item.id === moved.id)) fail('标签页 ID 已存在。');
         const index = edit.beforeTabId ? tabs.findIndex(item => item.id === edit.beforeTabId) : tabs.length;
         if (index < 0) fail('不能将标签页移动到自身之前。');
         tabs = [...tabs.slice(0, index), moved, ...tabs.slice(index)];
       }
       const next = updateResearchNote(state, note.id, { blocks: updateResearchBlockTree(note.blocks, block.id, () => ({ ...block, tabs })) });
+      if (edit.action === 'tab-insert') checkInsertedTabs(state, next, note, block.id, [insertedTab(edit)]);
       if (edit.action === 'tab-delete') guardRemovedContent(state, next);
       return next;
     }

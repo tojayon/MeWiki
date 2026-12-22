@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
-import { ArrowLeft, ArrowRight, PanelLeft, PanelRight, Pin, PinOff, X } from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, ArrowRight, PanelLeft, PanelRight, Pin, PinOff, X } from 'lucide-react';
 import { t } from '../i18n/locale.ts';
 import { useLocale } from '../i18n/react.ts';
 import { ResearchWorkspaceTabIcon, type ResearchWorkspaceTab } from './ResearchWorkspaceTabs.tsx';
@@ -9,6 +9,7 @@ import './ResearchWorkspaceTabStrip.css';
 
 type Tab = ResearchWorkspaceTab & { pinned: boolean };
 type Side = 'left' | 'right';
+type PaneDestination = { id: string; number: number };
 interface StripProps {
   tabs: readonly Tab[];
   activeId?: string;
@@ -16,17 +17,41 @@ interface StripProps {
   onClose: (id: string) => void;
   onPin: (id: string) => void;
   onMove: (id: string, targetId: string, after: boolean) => void;
+  onTransfer: (id: string, paneId: string, insert?: { target: string; after: boolean }) => void;
   onSplit: (id: string, side: Side) => void;
   canSplit: (id: string) => boolean;
 }
 
 type Drop =
   | { target: string; after: boolean }
+  | { paneId: string; label: string; left: number; top: number; width: number; height: number; target?: string; after?: boolean; marker?: { left: number; top: number; height: number } }
   | { side: Side; left: number; top: number; width: number; height: number };
 
-function dropAt(strip: HTMLElement, tab: Tab, x: number, y: number, canSplit: boolean): Drop | null {
+function dropAt(strip: HTMLElement, tab: Tab, x: number, y: number, canSplit: boolean, moveTargets: readonly PaneDestination[]): Drop | null {
+  const rail = strip.closest<HTMLElement>('.research-reading-rail');
+  const bounds = rail?.getBoundingClientRect();
+  const hit = document.elementFromPoint(x, y);
+  const hoverStrip = hit?.closest<HTMLElement>('.research-workspace-tab-strip');
+  const hoverHeader = hit?.closest<HTMLElement>('.research-workspace-tab-header');
+  const pane = hoverHeader?.closest<HTMLElement>('[data-workspace-pane]');
+  const paneId = pane?.dataset.workspacePane;
+  const destination = moveTargets.find(target => target.id === paneId);
+  if (hoverHeader && hoverHeader !== strip.closest('.research-workspace-tab-header') && destination && rail?.contains(hoverHeader) && bounds) {
+    const targetStrip = hoverStrip ?? hoverHeader.querySelector<HTMLElement>('.research-workspace-tab-strip');
+    const rect = targetStrip?.getBoundingClientRect() ?? hoverHeader.getBoundingClientRect();
+    const left = Math.max(bounds.left, rect.left), right = Math.min(bounds.right, rect.right);
+    const targetItems = [...hoverHeader.querySelectorAll<HTMLElement>('.research-strip-item')];
+    const targetItem = targetItems.find(item => x < item.getBoundingClientRect().right + 1) ?? targetItems.at(-1);
+    const itemRect = targetItem?.getBoundingClientRect();
+    const after = !!(targetItem && itemRect && x > itemRect.left + itemRect.width / 2);
+    const insert = targetItem && itemRect ? {
+      target: targetItem.dataset.tabId!, after,
+      marker: { left: after ? itemRect.right : itemRect.left, top: itemRect.top + 2, height: itemRect.height - 4 },
+    } : undefined;
+    return { paneId: destination.id, label: t`第 ${destination.number} 屏`, left, top: rect.top, width: right - left, height: rect.height, ...insert };
+  }
   const bar = strip.getBoundingClientRect();
-  if (y >= bar.top && y <= bar.bottom && x >= bar.left && x <= bar.right) {
+  if (hoverHeader?.contains(strip) && x >= bar.left && x <= bar.right) {
     const group = [...strip.querySelectorAll<HTMLElement>('.research-strip-item')]
       .filter(item => item.hasAttribute('data-pinned') === tab.pinned);
     const index = group.findIndex(item => x < item.getBoundingClientRect().right + 1);
@@ -36,24 +61,23 @@ function dropAt(strip: HTMLElement, tab: Tab, x: number, y: number, canSplit: bo
     const center = rect.left + rect.width / 2;
     return { target: target.dataset.tabId!, after: x > center };
   }
-  if (!canSplit) return null;
-  const rail = strip.closest('.research-reading-rail')?.getBoundingClientRect();
-  if (!rail || y < bar.bottom || y > rail.bottom) return null;
-  const { left, width, bottom } = rail;
+  if (!canSplit || !bounds || y < bar.bottom || y > bounds.bottom) return null;
+  const { left, width, bottom } = bounds;
   const top = bar.bottom;
   const margin = Math.min(96, width / 4);
   const side = Math.abs(x - left) <= margin ? 'left'
-    : Math.abs(x - rail.right) <= margin ? 'right' : null;
+    : Math.abs(x - bounds.right) <= margin ? 'right' : null;
   if (!side) return null;
   return { side, left: side === 'left' ? left : left + width / 2, top, width: width / 2, height: bottom - top };
 }
 
-function TabMenu({ trigger, tab, previous, next, onDismiss, onMove, onSplit, onPin, onClose, canSplit }: Omit<StripProps, 'tabs' | 'activeId' | 'onSelect'> & {
+function TabMenu({ trigger, tab, previous, next, onDismiss, onMove, onTransfer, onSplit, onPin, onClose, canSplit, moveTargets }: Omit<StripProps, 'tabs' | 'activeId' | 'onSelect'> & {
   trigger: HTMLButtonElement;
   tab: Tab;
   previous?: Tab;
   next?: Tab;
   onDismiss: () => void;
+  moveTargets: readonly PaneDestination[];
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const cancel = (restoreFocus?: boolean) => {
@@ -68,6 +92,7 @@ function TabMenu({ trigger, tab, previous, next, onDismiss, onMove, onSplit, onP
     { label: t('向右移动标签'), Icon: ArrowRight, disabled: next?.pinned !== tab.pinned, run: () => next && onMove(tab.id, next.id, true) },
     { label: t('向左分屏'), Icon: PanelLeft, disabled: !canSplit(tab.id), run: () => onSplit(tab.id, 'left') },
     { label: t('向右分屏'), Icon: PanelRight, disabled: !canSplit(tab.id), run: () => onSplit(tab.id, 'right') },
+    ...moveTargets.map(({ id, number }) => ({ label: t`移动到第 ${number} 屏`, Icon: ArrowLeftRight, run: () => onTransfer(tab.id, id) })),
     { label: t('关闭'), Icon: X, run: () => onClose(tab.id) },
   ];
   return <div ref={ref} popover="manual" className="research-note-more-menu" role="menu" aria-label={t('标签页操作')}
@@ -89,14 +114,16 @@ function TabMenu({ trigger, tab, previous, next, onDismiss, onMove, onSplit, onP
   </div>;
 }
 
-export default function ResearchWorkspaceTabStrip({ tabs, activeId, paneNumber, paneActive = true, onSelect, onClose, onPin, onMove, onSplit, canSplit }: StripProps & {
+export default function ResearchWorkspaceTabStrip({ tabs, activeId, paneNumber, paneActive = true, moveTargets, onTransfer, onSelect, onClose, onPin, onMove, onSplit, canSplit }: StripProps & {
   paneNumber?: number;
   paneActive?: boolean;
+  moveTargets: readonly PaneDestination[];
 }) {
   useLocale();
   const paneLabel = paneNumber === undefined ? undefined : t`第 ${paneNumber} 屏`;
   const strip = useRef<HTMLDivElement>(null);
   const drag = useRef<{ button: HTMLButtonElement; pointerId: number; x: number; y: number } | null>(null);
+  const panFrame = useRef(0);
   const dragged = useRef(false);
   const [drop, setDrop] = useState<Drop | null>(null);
   const [menu, setMenu] = useState<{ trigger: HTMLButtonElement; id: string } | null>(null);
@@ -106,6 +133,8 @@ export default function ResearchWorkspaceTabStrip({ tabs, activeId, paneNumber, 
     const state = drag.current;
     if (!state) return;
     drag.current = null;
+    cancelAnimationFrame(panFrame.current);
+    panFrame.current = 0;
     if (state.button.hasPointerCapture(state.pointerId)) state.button.releasePointerCapture(state.pointerId);
     setDrop(null);
   };
@@ -127,6 +156,7 @@ export default function ResearchWorkspaceTabStrip({ tabs, activeId, paneNumber, 
     window.addEventListener('keydown', cancel, true);
     window.addEventListener('blur', cancelDrag);
     return () => {
+      cancelAnimationFrame(panFrame.current);
       list.removeEventListener('wheel', wheel);
       window.removeEventListener('keydown', cancel, true);
       window.removeEventListener('blur', cancelDrag);
@@ -164,20 +194,36 @@ export default function ResearchWorkspaceTabStrip({ tabs, activeId, paneNumber, 
     const { clientX: x, clientY: y } = event;
     if (Math.hypot(x - state.x, y - state.y) >= 5) dragged.current = true;
     const list = strip.current!;
-    const target = dragged.current ? dropAt(list, tab, x, y, canSplit(tab.id)) : null;
+    const getTarget = () => dropAt(list, tab, x, y, canSplit(tab.id), moveTargets);
     if (end) {
+      const target = dragged.current ? getTarget() : null;
       cancelDrag();
       if (target && 'side' in target) onSplit(tab.id, target.side);
+      else if (target && 'paneId' in target) onTransfer(tab.id, target.paneId, target.target ? { target: target.target, after: target.after ?? true } : undefined);
       else if (target) onMove(tab.id, target.target, target.after);
       return;
     }
     if (!dragged.current) return;
+    cancelAnimationFrame(panFrame.current);
+    panFrame.current = 0;
     const bar = list.getBoundingClientRect();
     if (y >= bar.top && y <= bar.bottom) {
-      if (x <= bar.left + 14) list.scrollLeft -= 14;
-      else if (x >= bar.right - 14) list.scrollLeft += 14;
+      if (x >= bar.left && x <= bar.left + 14) list.scrollLeft -= 14;
+      else if (x <= bar.right && x >= bar.right - 14) list.scrollLeft += 14;
+      const rail = moveTargets.length ? list.closest<HTMLElement>('.research-reading-rail') : null;
+      const bounds = rail?.getBoundingClientRect();
+      if (rail && bounds && x >= bounds.left && x <= bounds.right) {
+        const speed = x <= bounds.left + 28 ? -10 : x >= bounds.right - 28 ? 10 : 0;
+        const pan = () => {
+          const previous = rail.scrollLeft;
+          rail.scrollLeft += speed;
+          setDrop(getTarget());
+          if (rail.scrollLeft !== previous) panFrame.current = requestAnimationFrame(pan);
+        };
+        if (speed) panFrame.current = requestAnimationFrame(pan);
+      }
     }
-    setDrop(target);
+    setDrop(getTarget());
   };
 
   return <>
@@ -246,7 +292,14 @@ export default function ResearchWorkspaceTabStrip({ tabs, activeId, paneNumber, 
     </div>
     {menu && menuIndex >= 0 && <TabMenu key={menu.id} trigger={menu.trigger} tab={tabs[menuIndex]}
       previous={tabs[menuIndex - 1]} next={tabs[menuIndex + 1]} onDismiss={() => setMenu(null)}
+      moveTargets={moveTargets} onTransfer={onTransfer}
       onMove={onMove} onPin={onPin} onClose={close} onSplit={onSplit} canSplit={canSplit} />}
+    {drop && 'paneId' in drop && <div className="research-strip-split-preview research-strip-move-preview" aria-hidden="true"
+      style={{ left: drop.left, top: drop.top, width: drop.width, height: drop.height }}>
+      <span>{t`移动到${drop.label}`}</span>
+    </div>}
+    {drop && 'paneId' in drop && drop.marker && <div className="research-strip-transfer-marker" aria-hidden="true"
+      style={{ left: drop.marker.left, top: drop.marker.top, height: drop.marker.height }} />}
     {drop && 'side' in drop && <div className="research-strip-split-preview" data-side={drop.side} aria-hidden="true"
       style={{ left: drop.left, top: drop.top, width: drop.width, height: drop.height }}>
       <span>{drop.side === 'left' ? t('向左分屏') : t('向右分屏')}</span>

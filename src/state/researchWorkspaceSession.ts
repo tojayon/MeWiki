@@ -1,6 +1,6 @@
 import { workspacePageKey, workspacePageTitle, type ResearchWorkspacePage } from './researchWorkspacePages.ts';
 import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
-import type { ResearchReadingPane } from './researchReadingPanes.ts';
+import { readingTabs, type ResearchReadingPane } from './researchReadingPanes.ts';
 import { t } from '../i18n/locale.ts';
 
 export interface WorkspaceSession {
@@ -61,10 +61,12 @@ export function workspaceTabList(session: WorkspaceSession, state: ResearchNoteb
   }
   for (const pane of panes) {
     if (pane.id === 'primary') continue;
-    const note = state.notes.find(item => item.id === pane.noteId);
-    if (!note) continue;
-    const formula = pane.blockId && workspacePageTitle(state, { kind: 'formula', id: pane.noteId, blockId: pane.blockId });
-    entries.set(pane.id, { title: formula || note.title.trim() || t('未命名笔记'), kind: formula ? 'formula' : 'note' });
+    for (const tab of readingTabs(pane)) {
+      const note = state.notes.find(item => item.id === tab.noteId);
+      if (!note) continue;
+      const formula = tab.blockId && workspacePageTitle(state, { kind: 'formula', id: tab.noteId, blockId: tab.blockId });
+      entries.set(tab.id, { title: formula || note.title.trim() || t('未命名笔记'), kind: formula ? 'formula' : 'note' });
+    }
   }
   const pinned = new Set(session.pinned.filter(id => entries.has(id)));
   const ids = [...new Set([...session.order.filter(id => entries.has(id)), ...entries.keys()])];

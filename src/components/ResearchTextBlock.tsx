@@ -1,7 +1,7 @@
 import { useLocale } from "../i18n/react.ts";
 import { Code2 } from "lucide-react";
 import { t } from "../i18n/locale.ts";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { isPlainResearchText } from "../domain/researchMarkdown.ts";
 import ResearchMarkdown from "./ResearchMarkdown.tsx";
 import ResearchMathText from "./ResearchMathText.tsx";
@@ -24,6 +24,7 @@ interface TextBlockProps {
   headings?: readonly ResearchOutlineHeading[];
   onChange: (text: string, focusOnCancel?: HTMLElement) => boolean | void;
   onComplete?: () => void;
+  beginEditRef?: Ref<() => void>;
 }
 
 export default function ResearchTextBlock(props: TextBlockProps) {
@@ -33,10 +34,14 @@ export default function ResearchTextBlock(props: TextBlockProps) {
   return table ? <ResearchTableBlock value={value} model={table} label={props.label} headings={props.headings} onChange={props.onChange} onComplete={props.onComplete} /> : <SourceTextBlock {...props} />;
 }
 
-function SourceTextBlock({ value, label, readOnly = false, kind = "paragraph", placeholder, headings, onChange, onComplete }: TextBlockProps) {
+function SourceTextBlock({ value, label, readOnly = false, kind = "paragraph", placeholder, headings, onChange, onComplete, beginEditRef }: TextBlockProps) {
   useLocale();
   const [editing, setEditing] = useState(false);
   const [startInSource, setStartInSource] = useState(false);
+  useImperativeHandle(readOnly || editing ? undefined : beginEditRef, () => () => {
+    setStartInSource(false);
+    setEditing(true);
+  }, []);
   const directSource = ["list", "orderedList", "taskList", "quote", "table", "image", "divider", "markdown"].includes(kind);
   const ref = useRef<ResearchReferenceEditorHandle>(null);
   const codeRef = useRef<HTMLTextAreaElement>(null);

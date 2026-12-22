@@ -49,9 +49,12 @@ export default function ResearchInlineFormula({ tex, markdownInline, onEdit, pop
   useLayoutEffect(() => {
     const element = root.current;
     if (!element || !matches.length) return;
-    const targets = inlineResearchSymbolTargets(element, markInlineResearchSymbols(tex, matches), matches.length);
+    let targets: ReturnType<typeof inlineResearchSymbolTargets> | undefined;
     let frame = 0, disposed = false;
     const measure = () => {
+      frame = 0;
+      if (element.checkVisibility?.({ contentVisibilityAuto: true }) === false) return;
+      targets ??= inlineResearchSymbolTargets(element, markInlineResearchSymbols(tex, matches), matches.length);
       const origin = element.getBoundingClientRect();
       const next = targets.flatMap((ranges, index): HitBox[] => {
         const rects = ranges.map(range => range.getBoundingClientRect()).filter(box => box.width > 0 && box.height > 0);
@@ -61,11 +64,12 @@ export default function ResearchInlineFormula({ tex, markdownInline, onEdit, pop
       });
       setBoxes(current => JSON.stringify(current) === JSON.stringify(next) ? current : next);
     };
-    const schedule = () => { if (!disposed) { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure); } };
+    const schedule = () => { if (!disposed && !frame) frame = requestAnimationFrame(measure); };
     const observer = new ResizeObserver(schedule);
     observer.observe(element);
-    measure();
-    document.fonts.ready.then(schedule);
+    schedule();
+    // Reading FontFaceSet.ready synchronously flushes layout in Chromium.
+    // The scheduled first measurement and loadingdone cover both font states.
     document.fonts.addEventListener("loadingdone", schedule);
     return () => { disposed = true; cancelAnimationFrame(frame); observer.disconnect(); document.fonts.removeEventListener("loadingdone", schedule); };
   }, [tex, matches]);

@@ -39,11 +39,19 @@ function measureConnections(rail: HTMLElement, panes: ResearchReadingPane[]): Ge
       const row = link.closest("p, li, td, th, h1, h2, h3, h4, h5, h6") ?? block!;
       const lineTop = Math.max(top + 4, y(Math.max(rect.top - 4, clipTop)));
       const lineBottom = Math.min(bottom - 4, y(Math.min(rect.bottom + 4, clipBottom)));
-      const lineLeft = x(Math.max(sourceBounds.left + 6, clipLeft, row.getBoundingClientRect().left - 6));
-      if (rect.bottom > clipTop && rect.top < clipBottom && rect.right > clipLeft && rect.left < clipRight && lineBottom > lineTop && lineLeft < left) {
-        connection.line = { x: lineLeft, y: lineTop, width: left - lineLeft, height: lineBottom - lineTop };
-        // One outer contour leaves the shared edge open at the reference row.
-        connection.path = `M ${lineLeft} ${lineTop} H ${left} V ${top} H ${right} V ${bottom} H ${left} V ${lineBottom} H ${lineLeft} Z`;
+      const rowBounds = row.getBoundingClientRect();
+      if (rect.bottom > clipTop && rect.top < clipBottom && rect.right > clipLeft && rect.left < clipRight && lineBottom > lineTop) {
+        const toLeft = bounds.left < sourceBounds.left;
+        const edge = toLeft ? right : left;
+        const farEdge = toLeft ? left : right;
+        const lineEnd = toLeft
+          ? x(Math.min(sourceBounds.right - 6, clipRight, rowBounds.right + 6))
+          : x(Math.max(sourceBounds.left + 6, clipLeft, rowBounds.left - 6));
+        if (toLeft ? lineEnd > edge : lineEnd < edge) {
+          connection.line = { x: Math.min(edge, lineEnd), y: lineTop, width: Math.abs(edge - lineEnd), height: lineBottom - lineTop };
+          // Leave the shared edge open at the reference row in either direction.
+          connection.path = `M ${lineEnd} ${lineTop} H ${edge} V ${top} H ${farEdge} V ${bottom} H ${edge} V ${lineBottom} H ${lineEnd} Z`;
+        }
       }
     }
     connections.push(connection);

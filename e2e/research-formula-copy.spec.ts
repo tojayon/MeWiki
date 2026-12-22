@@ -82,6 +82,8 @@ test("copies the displayed structured LaTeX in reading mode without changing the
     name: "复制公式 LaTeX",
     exact: true,
   });
+  await expect(copy).toHaveCSS("opacity", "0");
+  await formula.click({ position: { x: 5, y: 5 } });
   await expect(copy).toHaveCSS("opacity", "1");
   await copy.click();
   await expect(

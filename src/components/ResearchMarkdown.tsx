@@ -152,10 +152,9 @@ function ResearchSymbolReference({ href, source, entry, bindings }: { href?: str
   </>;
 }
 
-function NoteAnchor({ href, children, raw, ...props }: ComponentProps<"a"> & { raw: string }) {
-  useLocale();
-  const context = useContext(ResearchNoteLinkContext);
-  const citations = parseLiteratureReference(href);
+type AnchorProps = ComponentProps<"a"> & { raw: string };
+
+function NoteAnchor({ href, children, raw, ...props }: AnchorProps) {
   if (isLocationHref(href)) return <a {...props} href={href} data-reference-href={href} className="research-location-link"
     target="_blank" rel="noopener noreferrer" onClick={event => {
       event.stopPropagation();
@@ -164,8 +163,31 @@ function NoteAnchor({ href, children, raw, ...props }: ComponentProps<"a"> & { r
         window.open(href, "_blank", "noopener,noreferrer");
       }
     }}>{children}</a>;
-  if (citations) return <ResearchLiteratureReference href={href} items={citations} staticView={context?.staticCitations} />;
+  if (href?.startsWith("webbench-asset:")) return <ResearchMediaInlineLink href={href}>{children}</ResearchMediaInlineLink>;
+  // Ordinary URLs have no dependency on the current notebook snapshot.
+  const link = parseResearchNoteLink(href);
+  const citations = parseLiteratureReference(href);
   const moduleId = href && aiProductModuleId(href);
+  if (!link && !citations && !moduleId && !dictionaryReferenceKind(href)) {
+    return <a {...props} href={href} target={href?.startsWith("#") ? undefined : "_blank"} rel="noopener noreferrer">{children}</a>;
+  }
+  return <NotebookAnchor {...props} href={href} raw={raw} link={link} citations={citations} moduleId={moduleId}>{children}</NotebookAnchor>;
+}
+
+function NotebookAnchor({ href, children, raw, link, citations, moduleId, ...props }: AnchorProps & {
+  link: ReturnType<typeof parseResearchNoteLink>;
+  citations: ReturnType<typeof parseLiteratureReference>;
+  moduleId?: string | null;
+}) {
+  const locale = useLocale();
+  const context = useContext(ResearchNoteLinkContext);
+  const note = link && context?.notes.find(note => note.id === link.noteId);
+  const atom = useMemo(() => {
+    // resolveResearchNoteAtom translates fallback titles in the current locale.
+    void locale;
+    return note && link?.atom && resolveResearchNoteAtom(note.blocks, link.atom);
+  }, [note, link, locale]);
+  if (citations) return <ResearchLiteratureReference href={href} items={citations} staticView={context?.staticCitations} />;
   if (moduleId) return <a {...props} href={href} onClick={event => { event.preventDefault(); event.stopPropagation(); context?.openProductModule?.(moduleId); }} aria-disabled={!context?.openProductModule || undefined}>{children}</a>;
   const dictionary = resolveDictionaryReference(href, context?.symbols ?? [], context?.terms ?? []);
   if (dictionary.kind === "term") {
@@ -182,11 +204,7 @@ function NoteAnchor({ href, children, raw, ...props }: ComponentProps<"a"> & { r
     const source = standaloneResearchReferenceSource(raw, `$${resolveSymbolEntry(entry, bindings).tex}$`, href!);
     return <ResearchSymbolReference href={href} source={source} entry={entry} bindings={bindings} />;
   }
-  const link = parseResearchNoteLink(href);
-  if (href?.startsWith("webbench-asset:")) return <ResearchMediaInlineLink href={href}>{children}</ResearchMediaInlineLink>;
-  if (!link) return <a {...props} href={href} target={href?.startsWith("#") ? undefined : "_blank"} rel="noopener noreferrer">{children}</a>;
-  const note = context?.notes.find(note => note.id === link.noteId);
-  const atom = note && link.atom && resolveResearchNoteAtom(note.blocks, link.atom);
+  if (!link) return <>{children}</>;
   const enabled = !!note && (!link.atom || !!atom);
   const noteTitle = note?.title || t('未命名笔记');
   return <a {...props} href={href} data-reference-href={href} className="research-note-link" aria-disabled={!enabled || undefined}
@@ -241,7 +259,10 @@ const components: (text: string) => Components = text => ({
   img: ({ src, alt, title }) => typeof src === "string" && src.startsWith("webbench-asset:") ? <ResearchMediaInlineImage src={src} alt={alt} title={title} /> : src ? <img src={src} alt={alt ?? ""} title={title} loading="lazy" /> : <span className="research-markdown-image-placeholder">{alt || t("图片")}  {t("· 待填写图片路径")}</span>,
 });
 const remarkPlugins = [remarkGfm, remarkMath, remarkTableCellBreaks, remarkMarkdownHighlights];
-const rehypePlugins: ComponentProps<typeof Markdown>["rehypePlugins"] = [[rehypeHighlight, { detect: false, ignoreMissing: true }]];
+// Each Markdown component creates a processor. Reuse the language registry,
+// while passing each tree and file separately to the stateless transformer.
+const highlightCode = rehypeHighlight({ detect: false });
+const rehypePlugins: ComponentProps<typeof Markdown>["rehypePlugins"] = [() => highlightCode];
 const remarkRehypeOptions = () => ({ footnoteLabel: t("注释"), footnoteBackLabel: t("返回正文") });
 
 /** Parse prose and code separately; math plugins never process fenced or inline code. */
@@ -263,4 +284,10 @@ export default memo(function ResearchMarkdown({ text, inline = false, headings, 
     return { ...markdownComponents, h1: heading, h2: heading, h3: heading, h4: heading, h5: heading, h6: heading };
   }, [headings, inline, text]);
   return <Markdown remarkPlugins={activeRemarkPlugins} rehypePlugins={rehypePlugins} remarkRehypeOptions={remarkRehypeOptions()} components={numberedComponents} urlTransform={url => aiProductModuleId(url) || /^webbench-asset:[a-f0-9]{64}(#page=[1-9]\d*)?$/.test(url) || dictionaryReferenceKind(url) || parseLiteratureReference(url) ? url : defaultUrlTransform(url)} skipHtml>{text}</Markdown>;
+}, (previous, next) => {
+  if (previous.text !== next.text || previous.inline !== next.inline || previous.changes !== next.changes) return false;
+  const a = previous.headings, b = next.headings;
+  if (a === b || next.inline || !a?.length && !b?.length) return true;
+  return !!a && !!b && a.length === b.length && a.every((heading, i) =>
+    heading.offset === b[i].offset && heading.id === b[i].id && heading.number === b[i].number);
 });
