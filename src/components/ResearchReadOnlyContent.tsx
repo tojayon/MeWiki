@@ -14,6 +14,7 @@ import ResearchCallout from './ResearchCallout.tsx';
 import ResearchExamples from './ResearchExamples.tsx';
 import ResearchMediaBlock from './ResearchMediaBlock.tsx';
 import ResearchBookmarkBlock from './ResearchBookmarkBlock.tsx';
+import ResearchDecorationBlock from './ResearchDecorationBlock.tsx';
 import ResearchRichBlock from './ResearchRichBlock.tsx';
 import ExternalContentCard from '../integrations/ExternalContentCard.tsx';
 import './ResearchNoteEmbed.css';
@@ -31,11 +32,12 @@ export interface ReadOnlyContentProps {
   renderBlocks?: (blocks: ResearchNotebookBlock[]) => ReactNode;
   path?: string[];
   staticView?: boolean;
+  previewReferences?: boolean;
   allTabs?: boolean;
 }
 
 /** Read-only content keeps formula ownership and links tied to the original note. */
-export default function ResearchReadOnlyContent({ block, note, state, onOpenNote, headings, headingsByBlock, selectedTabs, onSelectTab, renderBlocks, path = [], staticView = false, allTabs = false }: ReadOnlyContentProps) {
+export default function ResearchReadOnlyContent({ block, note, state, onOpenNote, headings, headingsByBlock, selectedTabs, onSelectTab, renderBlocks, path = [], staticView = false, allTabs = false, previewReferences = false }: ReadOnlyContentProps) {
   useLocale();
   const [tabs, setTabs] = useState<Record<string, string>>({});
   const needsOutline = !renderBlocks && (block.type === 'examples' || block.type === 'callout' && !!block.blocks?.length);
@@ -44,14 +46,15 @@ export default function ResearchReadOnlyContent({ block, note, state, onOpenNote
   if (block.type === 'noteEmbed') return <ResearchNoteEmbedContent block={block} ownerNoteId={note.id} state={state} onOpenNote={onOpenNote} path={path} staticView={staticView} allTabs={allTabs} selectedTabs={selectedTabs} onSelectTab={onSelectTab} />;
   if (block.type === 'paragraph' || block.type === 'markdown' || block.type === 'heading') return <ResearchTextBlock readOnly label={t("引用内容正文")} value={block.type === 'heading' ? `${'#'.repeat(block.level)} ${block.text}` : block.text} kind={block.type === 'markdown' ? block.kind : block.type} headings={headings ?? outline?.get(block.id)} onChange={() => {}} />;
   if (block.type === 'list') return <ul className="research-note-read-list">{block.items.map((item, index) => <li key={index}><ResearchMathText text={item} /></li>)}</ul>;
-  if (block.type === 'formula') return <ResearchFormulaComposer block={block} state={state} owner={{ noteId: note.id, formulaId: block.id }} readOnly preview onPatch={() => {}} onOpenFormula={address => onOpenNote(address.noteId, address.formulaId)} />;
+  if (block.type === 'formula') return <ResearchFormulaComposer block={block} state={state} owner={{ noteId: note.id, formulaId: block.id }} readOnly preview previewReferences={previewReferences} onPatch={() => {}} onOpenFormula={address => onOpenNote(address.noteId, address.formulaId)} />;
   if (block.type === 'media') return <ResearchMediaBlock block={block} readOnly onPatch={() => {}} />;
   if (block.type === 'bookmark') return <ResearchBookmarkBlock block={block} readOnly onPatch={() => {}} />;
+  if (block.type === 'decoration') return <ResearchDecorationBlock block={block} readOnly />;
   if (isResearchRichBlock(block)) return <ResearchRichBlock block={block} readOnly staticView={staticView} onPatch={() => {}} />;
   if (block.type === 'external') return <ExternalContentCard block={block} readOnly />;
   if (block.type === 'evidence') return <article className="research-evidence-block"><strong>{block.runTitle}</strong><span>t = {block.time.toFixed(6)} s</span>{block.note && <ResearchMathText text={block.note} />}</article>;
   const renderChildren = renderBlocks ?? (blocks => <div className="research-reference-blocks">{blocks.map(child => <div className="research-reference-item" key={child.id} data-referenced-block-id={child.id}>
-    <ResearchReadOnlyContent block={child} note={note} state={state} onOpenNote={onOpenNote} headingsByBlock={outline} selectedTabs={selectedTabs} onSelectTab={onSelectTab} path={path} staticView={staticView} allTabs={allTabs} />
+    <ResearchReadOnlyContent block={child} note={note} state={state} onOpenNote={onOpenNote} headingsByBlock={outline} selectedTabs={selectedTabs} onSelectTab={onSelectTab} path={path} staticView={staticView} allTabs={allTabs} previewReferences={previewReferences} />
   </div>)}</div>);
   if (block.type === 'callout') return <ResearchCallout block={block} readOnly onPatch={() => {}} renderBlocks={blocks => blocks.length ? renderChildren(blocks) : null} />;
   if (staticView && allTabs) return <>{block.tabs.map(tab => <ResearchExamples key={tab.id} block={block} readOnly staticView selectedTabId={tab.id} renderBlocks={renderChildren} />)}</>;

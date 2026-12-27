@@ -57,7 +57,7 @@ describe("research media", () => {
   });
   it("validates supported images and the exact 1 GB upper bound", () => {
     expect(() => validateMediaFile({ name: "x.png", type: "image/png", size: 1_000_000_001 })).toThrow(/1 GB/);
-    expect(() => validateMediaFile({ name: "x.svg", type: "image/svg+xml", size: 100 }, "image")).toThrow();
+    expect(validateMediaFile({ name: "x.svg", type: "image/svg+xml", size: 100 }, "image")).toBe("image/svg+xml");
     expect(validateMediaFile({ name: "x.png", type: "image/png", size: 1_000_000_000 })).toBe("image/png");
   });
   it.each([

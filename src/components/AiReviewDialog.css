@@ -1,0 +1,37 @@
+.mewiki-review-dialog {
+  box-sizing: border-box;
+  margin: auto;
+  width: min(440px, calc(100vw - 24px));
+  padding: 16px;
+  max-height: calc(100dvh - 36px);
+  overflow: auto;
+  border: 1px solid var(--mewiki-ui-border);
+  border-radius: 4px;
+  color: var(--mewiki-ui-ink);
+  background: var(--mewiki-ui-surface);
+  box-shadow: 0 8px 32px var(--mewiki-ui-shadow);
+  font-size: calc(14 * var(--mewiki-interface-unit, 1px));
+  overflow-wrap: anywhere;
+}
+.mewiki-review-dialog::backdrop { background: var(--mewiki-ui-backdrop); }
+.mewiki-review-dialog > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.mewiki-review-dialog > header h2 { margin: 0; font-size: calc(16 * var(--mewiki-interface-unit, 1px)); }
+.mewiki-review-dialog > p { line-height: 1.6; margin: 8px 0; }
+.mewiki-review-dialog > ul { margin: 10px 0 16px; padding: 0; max-height: 40dvh; overflow: auto; list-style: none; }
+.mewiki-review-dialog > ul li { display: flex; flex-wrap: wrap; gap: 6px; padding: 7px 0; line-height: 1.5; }
+.mewiki-review-dialog > ul li + li { border-top: 1px solid var(--mewiki-ui-border); }
+.mewiki-review-dialog > ul li span { color: var(--mewiki-ui-muted); }
+.mewiki-review-dialog > footer { display: flex; justify-content: flex-end; gap: 8px; }
+.mewiki-review-dialog > footer button {
+  border: 1px solid var(--mewiki-ui-field-border);
+  border-radius: 4px;
+  min-height: 32px;
+  padding-inline: 12px;
+  font: inherit;
+  color: inherit;
+  background: var(--mewiki-ui-surface);
+  cursor: pointer;
+}
+.mewiki-review-dialog > footer button.is-primary { background: var(--mewiki-ui-accent); color: var(--mewiki-ui-on-accent); border-color: transparent; }
+.mewiki-review-dialog[data-testid="mewiki-review-reference"] { width: min(640px, calc(100vw - 24px)); }
+.mewiki-review-dialog > .research-reference-blocks { max-height: 64dvh; overflow: auto; font-size: var(--mewiki-document-font-size, 15px); }

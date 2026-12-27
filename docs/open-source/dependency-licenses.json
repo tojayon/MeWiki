@@ -5,11 +5,11 @@
   "collectedOnPlatform": "win32",
   "collectionScope": "lockfile metadata and locally installed notice texts",
   "counts": {
-    "packages": 422,
-    "noticeFiles": 358,
+    "packages": 549,
+    "noticeFiles": 471,
     "pendingLicenseFields": 1,
-    "uninstalled": 77,
-    "installedWithoutNoticeFiles": 5
+    "uninstalled": 87,
+    "installedWithoutNoticeFiles": 10
   },
   "entries": [
     {
@@ -23,6 +23,234 @@
         "LICENSE"
       ],
       "homepage": "https://github.com/antfu-collective/install-pkg#readme",
+      "optional": false
+    },
+    {
+      "name": "@aws-sdk/checksums",
+      "version": "3.1002.9",
+      "location": "node_modules/@aws-sdk/checksums",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/aws/aws-sdk-js-v3/tree/main/packages-internal/checksums",
+      "optional": false
+    },
+    {
+      "name": "@aws-sdk/client-s3",
+      "version": "3.1188.0",
+      "location": "node_modules/@aws-sdk/client-s3",
+      "scope": "runtime-direct",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/aws/aws-sdk-js-v3/tree/main/clients/client-s3",
+      "optional": false
+    },
+    {
+      "name": "@aws-sdk/core",
+      "version": "3.981.4",
+      "location": "node_modules/@aws-sdk/core",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/aws/aws-sdk-js-v3/tree/main/packages-internal/core",
+      "optional": false
+    },
+    {
+      "name": "@aws-sdk/credential-provider-env",
+      "version": "3.972.88",
+      "location": "node_modules/@aws-sdk/credential-provider-env",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/aws/aws-sdk-js-v3/tree/main/packages-internal/credential-provider-env",
+      "optional": false
+    },
+    {
+      "name": "@aws-sdk/credential-provider-http",
+      "version": "3.972.91",
+      "location": "node_modules/@aws-sdk/credential-provider-http",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [],
+      "homepage": "https://github.com/aws/aws-sdk-js-v3/tree/main/packages-internal/credential-provider-http",
+      "optional": false
+    },
+    {
+      "name": "@aws-sdk/credential-provider-ini",
+      "version": "3.973.35",
+      "location": "node_modules/@aws-sdk/credential-provider-ini",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/aws/aws-sdk-js-v3/tree/main/packages-internal/credential-provider-ini",
+      "optional": false
+    },
+    {
+      "name": "@aws-sdk/credential-provider-login",
+      "version": "3.972.96",
+      "location": "node_modules/@aws-sdk/credential-provider-login",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [],
+      "homepage": "https://github.com/aws/aws-sdk-js-v3/tree/main/packages-internal/credential-provider-login",
+      "optional": false
+    },
+    {
+      "name": "@aws-sdk/credential-provider-node",
+      "version": "3.972.102",
+      "location": "node_modules/@aws-sdk/credential-provider-node",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/aws/aws-sdk-js-v3/tree/main/packages-internal/credential-provider-node",
+      "optional": false
+    },
+    {
+      "name": "@aws-sdk/credential-provider-process",
+      "version": "3.972.88",
+      "location": "node_modules/@aws-sdk/credential-provider-process",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/aws/aws-sdk-js-v3/tree/main/packages-internal/credential-provider-process",
+      "optional": false
+    },
+    {
+      "name": "@aws-sdk/credential-provider-sso",
+      "version": "3.973.32",
+      "location": "node_modules/@aws-sdk/credential-provider-sso",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/aws/aws-sdk-js-v3/tree/main/packages-internal/credential-provider-sso",
+      "optional": false
+    },
+    {
+      "name": "@aws-sdk/credential-provider-web-identity",
+      "version": "3.972.94",
+      "location": "node_modules/@aws-sdk/credential-provider-web-identity",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/aws/aws-sdk-js-v3/tree/main/packages-internal/credential-provider-web-identity",
+      "optional": false
+    },
+    {
+      "name": "@aws-sdk/middleware-sdk-s3",
+      "version": "3.972.94",
+      "location": "node_modules/@aws-sdk/middleware-sdk-s3",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/aws/aws-sdk-js-v3/tree/main/packages-internal/middleware-sdk-s3",
+      "optional": false
+    },
+    {
+      "name": "@aws-sdk/nested-clients",
+      "version": "3.998.7",
+      "location": "node_modules/@aws-sdk/nested-clients",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [],
+      "homepage": "https://github.com/aws/aws-sdk-js-v3/tree/main/packages/nested-clients",
+      "optional": false
+    },
+    {
+      "name": "@aws-sdk/signature-v4-multi-region",
+      "version": "3.996.53",
+      "location": "node_modules/@aws-sdk/signature-v4-multi-region",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/aws/aws-sdk-js-v3/tree/main/packages/signature-v4-multi-region",
+      "optional": false
+    },
+    {
+      "name": "@aws-sdk/token-providers",
+      "version": "3.1188.0",
+      "location": "node_modules/@aws-sdk/token-providers",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/aws/aws-sdk-js-v3/tree/main/packages/token-providers",
+      "optional": false
+    },
+    {
+      "name": "@aws-sdk/types",
+      "version": "3.975.2",
+      "location": "node_modules/@aws-sdk/types",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/aws/aws-sdk-js-v3/tree/main/packages-internal/types",
+      "optional": false
+    },
+    {
+      "name": "@aws-sdk/xml-builder",
+      "version": "3.972.45",
+      "location": "node_modules/@aws-sdk/xml-builder",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/aws/aws-sdk-js-v3/tree/main/packages-internal/xml-builder",
+      "optional": false
+    },
+    {
+      "name": "@aws/lambda-invoke-store",
+      "version": "0.3.0",
+      "location": "node_modules/@aws/lambda-invoke-store",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/awslabs/aws-lambda-invoke-store",
       "optional": false
     },
     {
@@ -166,6 +394,19 @@
         "LICENSE"
       ],
       "homepage": "https://fontsource.org/fonts/noto-serif-sc",
+      "optional": false
+    },
+    {
+      "name": "@hono/node-server",
+      "version": "2.1.11",
+      "location": "node_modules/@hono/node-server",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/honojs/node-server",
       "optional": false
     },
     {
@@ -547,6 +788,19 @@
         "LICENSE"
       ],
       "homepage": "https://github.com/mermaid-js/mermaid/tree/develop/packages/mermaid/parser/#readme",
+      "optional": false
+    },
+    {
+      "name": "@modelcontextprotocol/sdk",
+      "version": "1.32.2",
+      "location": "node_modules/@modelcontextprotocol/sdk",
+      "scope": "runtime-direct",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://modelcontextprotocol.io/",
       "optional": false
     },
     {
@@ -1109,6 +1363,219 @@
       ],
       "homepage": "https://github.com/rolldown/plugins/tree/main/packages/pluginutils#readme",
       "optional": false
+    },
+    {
+      "name": "@smithy/core",
+      "version": "3.42.0",
+      "location": "node_modules/@smithy/core",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/smithy-lang/smithy-typescript/tree/main/packages/core",
+      "optional": false
+    },
+    {
+      "name": "@smithy/credential-provider-imds",
+      "version": "4.6.0",
+      "location": "node_modules/@smithy/credential-provider-imds",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/smithy-lang/smithy-typescript/tree/main/packages/credential-provider-imds",
+      "optional": false
+    },
+    {
+      "name": "@smithy/fetch-http-handler",
+      "version": "5.8.1",
+      "location": "node_modules/@smithy/fetch-http-handler",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/smithy-lang/smithy-typescript/tree/main/packages/fetch-http-handler",
+      "optional": false
+    },
+    {
+      "name": "@smithy/node-http-handler",
+      "version": "4.14.2",
+      "location": "node_modules/@smithy/node-http-handler",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/smithy-lang/smithy-typescript/tree/main/packages/node-http-handler",
+      "optional": false
+    },
+    {
+      "name": "@smithy/signature-v4",
+      "version": "5.7.6",
+      "location": "node_modules/@smithy/signature-v4",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/smithy-lang/smithy-typescript/tree/main/packages/signature-v4",
+      "optional": false
+    },
+    {
+      "name": "@smithy/types",
+      "version": "4.21.0",
+      "location": "node_modules/@smithy/types",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/smithy-lang/smithy-typescript/tree/main/packages/types",
+      "optional": false
+    },
+    {
+      "name": "@tauri-apps/cli",
+      "version": "2.12.6",
+      "location": "node_modules/@tauri-apps/cli",
+      "scope": "development-direct",
+      "license": "Apache-2.0 OR MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE-APACHE-2.0",
+        "LICENSE-MIT"
+      ],
+      "homepage": "https://github.com/tauri-apps/tauri#readme",
+      "optional": false
+    },
+    {
+      "name": "@tauri-apps/cli-darwin-arm64",
+      "version": "2.12.6",
+      "location": "node_modules/@tauri-apps/cli-darwin-arm64",
+      "scope": "development-transitive",
+      "license": "Apache-2.0 OR MIT",
+      "installed": false,
+      "noticeFiles": [],
+      "homepage": "",
+      "optional": true
+    },
+    {
+      "name": "@tauri-apps/cli-darwin-x64",
+      "version": "2.12.6",
+      "location": "node_modules/@tauri-apps/cli-darwin-x64",
+      "scope": "development-transitive",
+      "license": "Apache-2.0 OR MIT",
+      "installed": false,
+      "noticeFiles": [],
+      "homepage": "",
+      "optional": true
+    },
+    {
+      "name": "@tauri-apps/cli-linux-arm-gnueabihf",
+      "version": "2.12.6",
+      "location": "node_modules/@tauri-apps/cli-linux-arm-gnueabihf",
+      "scope": "development-transitive",
+      "license": "Apache-2.0 OR MIT",
+      "installed": false,
+      "noticeFiles": [],
+      "homepage": "",
+      "optional": true
+    },
+    {
+      "name": "@tauri-apps/cli-linux-arm64-gnu",
+      "version": "2.12.6",
+      "location": "node_modules/@tauri-apps/cli-linux-arm64-gnu",
+      "scope": "development-transitive",
+      "license": "Apache-2.0 OR MIT",
+      "installed": false,
+      "noticeFiles": [],
+      "homepage": "",
+      "optional": true
+    },
+    {
+      "name": "@tauri-apps/cli-linux-arm64-musl",
+      "version": "2.12.6",
+      "location": "node_modules/@tauri-apps/cli-linux-arm64-musl",
+      "scope": "development-transitive",
+      "license": "Apache-2.0 OR MIT",
+      "installed": false,
+      "noticeFiles": [],
+      "homepage": "",
+      "optional": true
+    },
+    {
+      "name": "@tauri-apps/cli-linux-riscv64-gnu",
+      "version": "2.12.6",
+      "location": "node_modules/@tauri-apps/cli-linux-riscv64-gnu",
+      "scope": "development-transitive",
+      "license": "Apache-2.0 OR MIT",
+      "installed": false,
+      "noticeFiles": [],
+      "homepage": "",
+      "optional": true
+    },
+    {
+      "name": "@tauri-apps/cli-linux-x64-gnu",
+      "version": "2.12.6",
+      "location": "node_modules/@tauri-apps/cli-linux-x64-gnu",
+      "scope": "development-transitive",
+      "license": "Apache-2.0 OR MIT",
+      "installed": false,
+      "noticeFiles": [],
+      "homepage": "",
+      "optional": true
+    },
+    {
+      "name": "@tauri-apps/cli-linux-x64-musl",
+      "version": "2.12.6",
+      "location": "node_modules/@tauri-apps/cli-linux-x64-musl",
+      "scope": "development-transitive",
+      "license": "Apache-2.0 OR MIT",
+      "installed": false,
+      "noticeFiles": [],
+      "homepage": "",
+      "optional": true
+    },
+    {
+      "name": "@tauri-apps/cli-win32-arm64-msvc",
+      "version": "2.12.6",
+      "location": "node_modules/@tauri-apps/cli-win32-arm64-msvc",
+      "scope": "development-transitive",
+      "license": "Apache-2.0 OR MIT",
+      "installed": false,
+      "noticeFiles": [],
+      "homepage": "",
+      "optional": true
+    },
+    {
+      "name": "@tauri-apps/cli-win32-ia32-msvc",
+      "version": "2.12.6",
+      "location": "node_modules/@tauri-apps/cli-win32-ia32-msvc",
+      "scope": "development-transitive",
+      "license": "Apache-2.0 OR MIT",
+      "installed": false,
+      "noticeFiles": [],
+      "homepage": "",
+      "optional": true
+    },
+    {
+      "name": "@tauri-apps/cli-win32-x64-msvc",
+      "version": "2.12.6",
+      "location": "node_modules/@tauri-apps/cli-win32-x64-msvc",
+      "scope": "development-transitive",
+      "license": "Apache-2.0 OR MIT",
+      "installed": true,
+      "noticeFiles": [],
+      "homepage": "https://github.com/tauri-apps/tauri#readme",
+      "optional": true
     },
     {
       "name": "@types/chai",
@@ -1891,6 +2358,19 @@
       "optional": false
     },
     {
+      "name": "accepts",
+      "version": "2.0.0",
+      "location": "node_modules/accepts",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
       "name": "ajv",
       "version": "8.20.0",
       "location": "node_modules/ajv",
@@ -1901,6 +2381,19 @@
         "LICENSE"
       ],
       "homepage": "https://ajv.js.org/",
+      "optional": false
+    },
+    {
+      "name": "ajv-formats",
+      "version": "3.0.1",
+      "location": "node_modules/ajv-formats",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/ajv-validator/ajv-formats#readme",
       "optional": false
     },
     {
@@ -1943,6 +2436,58 @@
       "optional": false
     },
     {
+      "name": "body-parser",
+      "version": "2.4.0",
+      "location": "node_modules/body-parser",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "content-type",
+      "version": "2.1.0",
+      "location": "node_modules/body-parser/node_modules/content-type",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "iconv-lite",
+      "version": "0.7.3",
+      "location": "node_modules/body-parser/node_modules/iconv-lite",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/pillarjs/iconv-lite",
+      "optional": false
+    },
+    {
+      "name": "bowser",
+      "version": "2.15.1",
+      "location": "node_modules/bowser",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/bowser-js/bowser",
+      "optional": false
+    },
+    {
       "name": "buffer-crc32",
       "version": "1.0.0",
       "location": "node_modules/buffer-crc32",
@@ -1953,6 +2498,45 @@
         "LICENSE"
       ],
       "homepage": "https://github.com/brianloveswords/buffer-crc32",
+      "optional": false
+    },
+    {
+      "name": "bytes",
+      "version": "3.1.2",
+      "location": "node_modules/bytes",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "call-bind-apply-helpers",
+      "version": "1.0.2",
+      "location": "node_modules/call-bind-apply-helpers",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/ljharb/call-bind-apply-helpers#readme",
+      "optional": false
+    },
+    {
+      "name": "call-bound",
+      "version": "1.0.4",
+      "location": "node_modules/call-bound",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/ljharb/call-bound#readme",
       "optional": false
     },
     {
@@ -2086,6 +2670,71 @@
       "optional": false
     },
     {
+      "name": "content-disposition",
+      "version": "2.0.1",
+      "location": "node_modules/content-disposition",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "content-type",
+      "version": "1.0.5",
+      "location": "node_modules/content-type",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "cookie",
+      "version": "0.7.2",
+      "location": "node_modules/cookie",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "cookie-signature",
+      "version": "1.2.2",
+      "location": "node_modules/cookie-signature",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/visionmedia/node-cookie-signature",
+      "optional": false
+    },
+    {
+      "name": "cors",
+      "version": "2.8.6",
+      "location": "node_modules/cors",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
       "name": "cose-base",
       "version": "1.0.3",
       "location": "node_modules/cose-base",
@@ -2096,6 +2745,19 @@
         "LICENSE"
       ],
       "homepage": "https://github.com/iVis-at-Bilkent/cose-base#readme",
+      "optional": false
+    },
+    {
+      "name": "cross-spawn",
+      "version": "7.1.2",
+      "location": "node_modules/cross-spawn",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/moxystudio/node-cross-spawn",
       "optional": false
     },
     {
@@ -2724,6 +3386,19 @@
       "optional": false
     },
     {
+      "name": "depd",
+      "version": "2.0.0",
+      "location": "node_modules/depd",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
       "name": "dequal",
       "version": "2.0.3",
       "location": "node_modules/dequal",
@@ -2777,6 +3452,32 @@
       "optional": false
     },
     {
+      "name": "dunder-proto",
+      "version": "1.0.1",
+      "location": "node_modules/dunder-proto",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/es-shims/dunder-proto#readme",
+      "optional": false
+    },
+    {
+      "name": "ee-first",
+      "version": "1.1.1",
+      "location": "node_modules/ee-first",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
       "name": "elkjs",
       "version": "0.12.1",
       "location": "node_modules/elkjs",
@@ -2787,6 +3488,19 @@
         "LICENSE.md"
       ],
       "homepage": "https://github.com/kieler/elkjs",
+      "optional": false
+    },
+    {
+      "name": "encodeurl",
+      "version": "2.0.3",
+      "location": "node_modules/encodeurl",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
       "optional": false
     },
     {
@@ -2803,6 +3517,32 @@
       "optional": false
     },
     {
+      "name": "es-define-property",
+      "version": "1.0.1",
+      "location": "node_modules/es-define-property",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/ljharb/es-define-property#readme",
+      "optional": false
+    },
+    {
+      "name": "es-errors",
+      "version": "1.3.0",
+      "location": "node_modules/es-errors",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/ljharb/es-errors#readme",
+      "optional": false
+    },
+    {
       "name": "es-module-lexer",
       "version": "2.3.2",
       "location": "node_modules/es-module-lexer",
@@ -2813,6 +3553,19 @@
         "LICENSE"
       ],
       "homepage": "https://github.com/guybedford/es-module-lexer#readme",
+      "optional": false
+    },
+    {
+      "name": "es-object-atoms",
+      "version": "1.1.2",
+      "location": "node_modules/es-object-atoms",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/ljharb/es-object-atoms#readme",
       "optional": false
     },
     {
@@ -2827,6 +3580,19 @@
         "NOTICE"
       ],
       "homepage": "https://es-toolkit.dev/",
+      "optional": false
+    },
+    {
+      "name": "escape-html",
+      "version": "1.0.3",
+      "location": "node_modules/escape-html",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
       "optional": false
     },
     {
@@ -2869,6 +3635,45 @@
       "optional": false
     },
     {
+      "name": "etag",
+      "version": "1.8.1",
+      "location": "node_modules/etag",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "eventsource",
+      "version": "3.0.7",
+      "location": "node_modules/eventsource",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/EventSource/eventsource#readme",
+      "optional": false
+    },
+    {
+      "name": "eventsource-parser",
+      "version": "3.1.1",
+      "location": "node_modules/eventsource-parser",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/rexxars/eventsource-parser#readme",
+      "optional": false
+    },
+    {
       "name": "expect-type",
       "version": "1.4.0",
       "location": "node_modules/expect-type",
@@ -2879,6 +3684,45 @@
         "LICENSE"
       ],
       "homepage": "https://github.com/mmkal/expect-type#readme",
+      "optional": false
+    },
+    {
+      "name": "express",
+      "version": "5.3.0",
+      "location": "node_modules/express",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://expressjs.com/",
+      "optional": false
+    },
+    {
+      "name": "express-rate-limit",
+      "version": "8.7.5",
+      "location": "node_modules/express-rate-limit",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "license"
+      ],
+      "homepage": "https://github.com/express-rate-limit/express-rate-limit",
+      "optional": false
+    },
+    {
+      "name": "content-type",
+      "version": "2.1.0",
+      "location": "node_modules/express/node_modules/content-type",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
       "optional": false
     },
     {
@@ -2960,6 +3804,45 @@
       "optional": false
     },
     {
+      "name": "finalhandler",
+      "version": "2.1.1",
+      "location": "node_modules/finalhandler",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "forwarded",
+      "version": "0.2.0",
+      "location": "node_modules/forwarded",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "fresh",
+      "version": "2.0.0",
+      "location": "node_modules/fresh",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
       "name": "fsevents",
       "version": "2.3.3",
       "location": "node_modules/fsevents",
@@ -2969,6 +3852,58 @@
       "noticeFiles": [],
       "homepage": "",
       "optional": true
+    },
+    {
+      "name": "function-bind",
+      "version": "1.1.2",
+      "location": "node_modules/function-bind",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/Raynos/function-bind",
+      "optional": false
+    },
+    {
+      "name": "get-intrinsic",
+      "version": "1.3.0",
+      "location": "node_modules/get-intrinsic",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/ljharb/get-intrinsic#readme",
+      "optional": false
+    },
+    {
+      "name": "get-proto",
+      "version": "1.0.1",
+      "location": "node_modules/get-proto",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/ljharb/get-proto#readme",
+      "optional": false
+    },
+    {
+      "name": "gopd",
+      "version": "1.2.0",
+      "location": "node_modules/gopd",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/ljharb/gopd#readme",
+      "optional": false
     },
     {
       "name": "graceful-fs",
@@ -2994,6 +3929,32 @@
         "LICENSE"
       ],
       "homepage": "https://github.com/pshihn/hachure-fill#readme",
+      "optional": false
+    },
+    {
+      "name": "has-symbols",
+      "version": "1.1.0",
+      "location": "node_modules/has-symbols",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/ljharb/has-symbols#readme",
+      "optional": false
+    },
+    {
+      "name": "hasown",
+      "version": "2.0.4",
+      "location": "node_modules/hasown",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/inspect-js/hasOwn#readme",
       "optional": false
     },
     {
@@ -3049,6 +4010,19 @@
       "optional": false
     },
     {
+      "name": "hono",
+      "version": "4.13.23",
+      "location": "node_modules/hono",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://hono.dev/",
+      "optional": false
+    },
+    {
       "name": "html-url-attributes",
       "version": "3.0.1",
       "location": "node_modules/html-url-attributes",
@@ -3059,6 +4033,19 @@
         "license"
       ],
       "homepage": "https://github.com/rehypejs/rehype-minify/tree/main/packages/html-url-attributes",
+      "optional": false
+    },
+    {
+      "name": "http-errors",
+      "version": "2.0.1",
+      "location": "node_modules/http-errors",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
       "optional": false
     },
     {
@@ -3088,6 +4075,19 @@
       "optional": false
     },
     {
+      "name": "inherits",
+      "version": "2.0.4",
+      "location": "node_modules/inherits",
+      "scope": "runtime-transitive",
+      "license": "ISC",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
       "name": "inline-style-parser",
       "version": "0.2.9",
       "location": "node_modules/inline-style-parser",
@@ -3111,6 +4111,32 @@
         "LICENSE"
       ],
       "homepage": "https://github.com/mbostock/internmap/",
+      "optional": false
+    },
+    {
+      "name": "ip-address",
+      "version": "10.7.7",
+      "location": "node_modules/ip-address",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/beaugunderson/ip-address",
+      "optional": false
+    },
+    {
+      "name": "ipaddr.js",
+      "version": "1.9.1",
+      "location": "node_modules/ipaddr.js",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
       "optional": false
     },
     {
@@ -3179,6 +4205,45 @@
       "optional": false
     },
     {
+      "name": "is-promise",
+      "version": "4.0.0",
+      "location": "node_modules/is-promise",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/then/is-promise",
+      "optional": false
+    },
+    {
+      "name": "isexe",
+      "version": "2.0.0",
+      "location": "node_modules/isexe",
+      "scope": "runtime-transitive",
+      "license": "ISC",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/isaacs/isexe#readme",
+      "optional": false
+    },
+    {
+      "name": "jose",
+      "version": "6.3.0",
+      "location": "node_modules/jose",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE.md"
+      ],
+      "homepage": "https://github.com/panva/jose",
+      "optional": false
+    },
+    {
       "name": "json-schema-traverse",
       "version": "1.0.0",
       "location": "node_modules/json-schema-traverse",
@@ -3189,6 +4254,19 @@
         "LICENSE"
       ],
       "homepage": "https://github.com/epoberezkin/json-schema-traverse#readme",
+      "optional": false
+    },
+    {
+      "name": "json-schema-typed",
+      "version": "8.0.2",
+      "location": "node_modules/json-schema-typed",
+      "scope": "runtime-transitive",
+      "license": "BSD-2-Clause",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE.md"
+      ],
+      "homepage": "https://github.com/RemyRylan/json-schema-typed/tree/main/dist/node",
       "optional": false
     },
     {
@@ -3510,6 +4588,19 @@
       "optional": false
     },
     {
+      "name": "math-intrinsics",
+      "version": "1.1.0",
+      "location": "node_modules/math-intrinsics",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/es-shims/math-intrinsics#readme",
+      "optional": false
+    },
+    {
       "name": "mdast-util-find-and-replace",
       "version": "3.0.4",
       "location": "node_modules/mdast-util-find-and-replace",
@@ -3728,6 +4819,32 @@
         "LICENSE"
       ],
       "homepage": "https://github.com/markdown-it/mdurl",
+      "optional": false
+    },
+    {
+      "name": "media-typer",
+      "version": "1.1.1",
+      "location": "node_modules/media-typer",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "merge-descriptors",
+      "version": "2.0.0",
+      "location": "node_modules/merge-descriptors",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "license"
+      ],
+      "homepage": "",
       "optional": false
     },
     {
@@ -4173,6 +5290,32 @@
       "optional": false
     },
     {
+      "name": "mime-db",
+      "version": "1.54.0",
+      "location": "node_modules/mime-db",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "mime-types",
+      "version": "3.0.2",
+      "location": "node_modules/mime-types",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
       "name": "ms",
       "version": "2.1.3",
       "location": "node_modules/ms",
@@ -4199,6 +5342,32 @@
       "optional": false
     },
     {
+      "name": "negotiator",
+      "version": "1.1.0",
+      "location": "node_modules/negotiator",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "content-type",
+      "version": "2.1.0",
+      "location": "node_modules/negotiator/node_modules/content-type",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
       "name": "node-int64",
       "version": "0.4.0",
       "location": "node_modules/node-int64",
@@ -4212,6 +5381,32 @@
       "optional": false
     },
     {
+      "name": "object-assign",
+      "version": "4.1.1",
+      "location": "node_modules/object-assign",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "license"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "object-inspect",
+      "version": "1.14.0",
+      "location": "node_modules/object-inspect",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/inspect-js/object-inspect",
+      "optional": false
+    },
+    {
       "name": "obug",
       "version": "3.0.0",
       "location": "node_modules/obug",
@@ -4222,6 +5417,32 @@
         "LICENSE"
       ],
       "homepage": "https://github.com/sxzz/obug#readme",
+      "optional": false
+    },
+    {
+      "name": "on-finished",
+      "version": "2.4.2",
+      "location": "node_modules/on-finished",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "once",
+      "version": "1.4.0",
+      "location": "node_modules/once",
+      "scope": "runtime-transitive",
+      "license": "ISC",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
       "optional": false
     },
     {
@@ -4303,6 +5524,19 @@
       "optional": false
     },
     {
+      "name": "parseurl",
+      "version": "1.3.3",
+      "location": "node_modules/parseurl",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
       "name": "path-data-parser",
       "version": "0.1.0",
       "location": "node_modules/path-data-parser",
@@ -4313,6 +5547,32 @@
         "LICENSE"
       ],
       "homepage": "https://github.com/pshihn/path-data-parser#readme",
+      "optional": false
+    },
+    {
+      "name": "path-key",
+      "version": "3.1.1",
+      "location": "node_modules/path-key",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "license"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "path-to-regexp",
+      "version": "8.4.2",
+      "location": "node_modules/path-to-regexp",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/pillarjs/path-to-regexp",
       "optional": false
     },
     {
@@ -4377,6 +5637,19 @@
         "LICENSE"
       ],
       "homepage": "https://github.com/micromatch/picomatch",
+      "optional": false
+    },
+    {
+      "name": "pkce-challenge",
+      "version": "5.0.2",
+      "location": "node_modules/pkce-challenge",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/crouchcd/pkce-challenge#readme",
       "optional": false
     },
     {
@@ -4603,6 +5876,19 @@
       "optional": false
     },
     {
+      "name": "proxy-addr",
+      "version": "2.0.8",
+      "location": "node_modules/proxy-addr",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
       "name": "punycode.js",
       "version": "2.3.1",
       "location": "node_modules/punycode.js",
@@ -4613,6 +5899,58 @@
         "LICENSE-MIT.txt"
       ],
       "homepage": "https://mths.be/punycode",
+      "optional": false
+    },
+    {
+      "name": "qs",
+      "version": "6.17.1",
+      "location": "node_modules/qs",
+      "scope": "runtime-transitive",
+      "license": "BSD-3-Clause",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE.md"
+      ],
+      "homepage": "https://github.com/ljharb/qs",
+      "optional": false
+    },
+    {
+      "name": "range-parser",
+      "version": "1.3.0",
+      "location": "node_modules/range-parser",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "raw-body",
+      "version": "3.0.2",
+      "location": "node_modules/raw-body",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "iconv-lite",
+      "version": "0.7.3",
+      "location": "node_modules/raw-body/node_modules/iconv-lite",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/pillarjs/iconv-lite",
       "optional": false
     },
     {
@@ -4809,6 +6147,19 @@
       "optional": false
     },
     {
+      "name": "router",
+      "version": "2.3.0",
+      "location": "node_modules/router",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
       "name": "rw",
       "version": "1.3.3",
       "location": "node_modules/rw",
@@ -4848,6 +6199,17 @@
       "optional": false
     },
     {
+      "name": "saxes",
+      "version": "6.0.0",
+      "location": "node_modules/saxes",
+      "scope": "runtime-direct",
+      "license": "ISC",
+      "installed": true,
+      "noticeFiles": [],
+      "homepage": "https://github.com/lddubeau/saxes",
+      "optional": false
+    },
+    {
       "name": "scheduler",
       "version": "0.28.0",
       "location": "node_modules/scheduler",
@@ -4874,6 +6236,45 @@
       "optional": false
     },
     {
+      "name": "send",
+      "version": "1.2.1",
+      "location": "node_modules/send",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "serve-static",
+      "version": "2.2.1",
+      "location": "node_modules/serve-static",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "setprototypeof",
+      "version": "1.2.0",
+      "location": "node_modules/setprototypeof",
+      "scope": "runtime-transitive",
+      "license": "ISC",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/wesleytodd/setprototypeof",
+      "optional": false
+    },
+    {
       "name": "sharp",
       "version": "0.35.5",
       "location": "node_modules/sharp",
@@ -4884,6 +6285,84 @@
         "LICENSE"
       ],
       "homepage": "https://sharp.pixelplumbing.com/",
+      "optional": false
+    },
+    {
+      "name": "shebang-command",
+      "version": "2.0.0",
+      "location": "node_modules/shebang-command",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "license"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "shebang-regex",
+      "version": "3.0.0",
+      "location": "node_modules/shebang-regex",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "license"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "side-channel",
+      "version": "1.1.1",
+      "location": "node_modules/side-channel",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/ljharb/side-channel#readme",
+      "optional": false
+    },
+    {
+      "name": "side-channel-list",
+      "version": "1.0.1",
+      "location": "node_modules/side-channel-list",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/ljharb/side-channel-list#readme",
+      "optional": false
+    },
+    {
+      "name": "side-channel-map",
+      "version": "1.0.1",
+      "location": "node_modules/side-channel-map",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/ljharb/side-channel-map#readme",
+      "optional": false
+    },
+    {
+      "name": "side-channel-weakmap",
+      "version": "1.0.2",
+      "location": "node_modules/side-channel-weakmap",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/ljharb/side-channel-weakmap#readme",
       "optional": false
     },
     {
@@ -4908,6 +6387,19 @@
       "installed": true,
       "noticeFiles": [
         "license"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "statuses",
+      "version": "2.0.2",
+      "location": "node_modules/statuses",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
       ],
       "homepage": "",
       "optional": false
@@ -5004,6 +6496,19 @@
       "optional": false
     },
     {
+      "name": "toidentifier",
+      "version": "1.0.1",
+      "location": "node_modules/toidentifier",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
       "name": "trim-lines",
       "version": "3.0.1",
       "location": "node_modules/trim-lines",
@@ -5053,7 +6558,33 @@
         "LICENSE.txt"
       ],
       "homepage": "https://www.typescriptlang.org/",
-      "optional": true
+      "optional": false
+    },
+    {
+      "name": "type-is",
+      "version": "2.1.0",
+      "location": "node_modules/type-is",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "content-type",
+      "version": "2.1.0",
+      "location": "node_modules/type-is/node_modules/content-type",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
     },
     {
       "name": "typescript",
@@ -5186,6 +6717,19 @@
       "optional": false
     },
     {
+      "name": "unpipe",
+      "version": "1.0.0",
+      "location": "node_modules/unpipe",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
       "name": "unzipper-esm",
       "version": "0.13.3",
       "location": "node_modules/unzipper-esm",
@@ -5209,6 +6753,19 @@
         "LICENSE"
       ],
       "homepage": "https://github.com/react/react",
+      "optional": false
+    },
+    {
+      "name": "vary",
+      "version": "1.1.2",
+      "location": "node_modules/vary",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
       "optional": false
     },
     {
@@ -5277,6 +6834,19 @@
       "optional": false
     },
     {
+      "name": "which",
+      "version": "2.0.2",
+      "location": "node_modules/which",
+      "scope": "runtime-transitive",
+      "license": "ISC",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
       "name": "why-is-node-running",
       "version": "3.2.1",
       "location": "node_modules/why-is-node-running",
@@ -5298,6 +6868,32 @@
       "installed": true,
       "noticeFiles": [],
       "homepage": "https://gitlab.com/catamphetamine/worker-f#readme",
+      "optional": false
+    },
+    {
+      "name": "wrappy",
+      "version": "1.0.2",
+      "location": "node_modules/wrappy",
+      "scope": "runtime-transitive",
+      "license": "ISC",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/npm/wrappy",
+      "optional": false
+    },
+    {
+      "name": "xmlchars",
+      "version": "2.2.0",
+      "location": "node_modules/xmlchars",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/lddubeau/xmlchars",
       "optional": false
     },
     {
@@ -5337,6 +6933,32 @@
         "LICENSE"
       ],
       "homepage": "https://github.com/thejoshwolfe/yazl",
+      "optional": false
+    },
+    {
+      "name": "zod",
+      "version": "4.6.7",
+      "location": "node_modules/zod",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://zod.dev/",
+      "optional": false
+    },
+    {
+      "name": "zod-to-json-schema",
+      "version": "3.25.2",
+      "location": "node_modules/zod-to-json-schema",
+      "scope": "runtime-transitive",
+      "license": "ISC",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/StefanTerdell/zod-to-json-schema",
       "optional": false
     },
     {

@@ -32,7 +32,7 @@ const unsupported = '选区包含附件、图片或外部内容，请选择仅�
 function fields<T extends object, K extends keyof T>(item: T, keys: readonly K[]) {
   return Object.fromEntries(keys.filter(k => Object.hasOwn(item,k)).map(k => [k,item[k]])) as Pick<T,K>;
 }
-const bibliography = ['id','title','authors','year','venue','doi','url','volume','issue','pages','articleNumber'] as const;
+const bibliography = ['id','itemType','title','authors','editors','year','venue','doi','url','volume','issue','pages','articleNumber','publisher','publisherPlace','edition','series','seriesNumber','isbn','issn','abstract','keywords','language','accessedDate','archive','archiveLocation','pmid','arxivId','shortTitle','rights'] as const;
 
 function inspectText(value: unknown, onLink: (url: string) => void) {
   if (value && typeof value === 'object') {
@@ -169,6 +169,7 @@ function portableBlock(block: ResearchNotebookBlock): ResearchNotebookBlock {
     };
     case 'formula': return fields(block,[...common,'tex','caption','conditions','showExplanation','derivationReferences','outputs','parts','layout']);
     case 'bookmark': return fields(block,[...common,'url','title','description','siteName']);
+    case 'decoration': return fields(block,[...common,'kind','height']);
     case 'flow': return fields(block,[...common,'title','steps','layout','groupHeight','layoutLocked','autoLayout','appearance','edges']);
     case 'diagram': return fields(block,[...common,'title','mode','code','strokes']);
     case 'dataset': return fields(block,[...common,'title','columns','rows','sheetName','chart']);

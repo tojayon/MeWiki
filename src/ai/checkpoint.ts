@@ -3,7 +3,7 @@ export interface AiTaskCheckpoint {
   reads: { name: string; arguments: Record<string, unknown> }[];
   proposalIds: string[]; summary: string;
 }
-export const checkpointReadTools = new Set(['read_note', 'read_block', 'read_dictionary_entry', 'read_theory_maps', 'read_material']);
+export const checkpointReadTools = new Set(['read_note', 'read_block', 'read_dictionary_entry', 'read_literature_entry', 'read_theory_maps', 'read_material']);
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const text = (value: unknown, max: number): value is string => typeof value === 'string' && value.length <= max;
 

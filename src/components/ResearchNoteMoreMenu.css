@@ -1,5 +1,26 @@
 .research-note-more-menu { position: fixed; inset: auto; display: flex; box-sizing: border-box; width: min(210px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); flex-direction: column; gap: 2px; overflow: auto; margin: 0; border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px; padding: 4px; background: var(--mewiki-ui-surface); color: var(--mewiki-ui-ink); box-shadow: 0 6px 24px var(--mewiki-ui-shadow); }
 .research-note-more-menu > button { display: flex; min-height: 34px; flex: 0 0 auto; align-items: center; gap: 9px; border: 0; border-radius: 4px; padding: 7px 10px; background: transparent; color: inherit; font: inherit; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); text-align: left; cursor: pointer; }
+.research-note-export-feedback {
+  position: absolute;
+  z-index: 45;
+  top: 50px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  max-width: min(420px, calc(100% - 24px));
+  padding: 6px 10px;
+  border: 1px solid var(--mewiki-ui-field-border);
+  border-radius: 4px;
+  background: var(--mewiki-ui-surface);
+  color: var(--mewiki-ui-ink);
+  box-shadow: 0 4px 14px var(--mewiki-ui-shadow);
+  font-size: calc(var(--mewiki-interface-unit, 1px) * 12);
+  overflow-wrap: anywhere;
+}
+.research-note-export-feedback > svg { flex: none; color: var(--mewiki-ui-accent); }
+.research-note-export-feedback[role="alert"] > svg { color: var(--mewiki-ui-danger); }
 .research-note-more-menu > button > svg { flex: 0 0 auto; }
 .research-note-more-menu > button:hover:not(:disabled), .research-note-more-menu > button:focus-visible { background: var(--mewiki-ui-selected); color: var(--mewiki-ui-accent); }
 .research-note-more-menu > button:disabled { opacity: 0.45; cursor: not-allowed; }

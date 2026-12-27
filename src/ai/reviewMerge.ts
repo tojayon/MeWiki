@@ -1,8 +1,11 @@
-import { findResearchBlock, getResearchBlockContainer, updateResearchBlockTree } from '../domain/researchBlockTree.ts';
-import { updateResearchNote, type ResearchNote, type ResearchNotebookBlock, type ResearchNotebookState } from '../domain/researchNotebook.ts';
+import { findResearchBlock, flattenResearchBlocks, getResearchBlockContainer, researchContainerId, updateResearchBlockTree } from '../domain/researchBlockTree.ts';
+import { applyResearchNoteMetadata, getResearchNoteMetadata } from '../domain/researchFrontmatter.ts';
+import { blockContentReferences, noteEmbedSelectionError } from '../domain/researchNoteEmbed.ts';
+import { restoreRemovedResearchBlock, updateResearchNote, type ResearchNote, type ResearchNotebookBlock, type ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { mergeIndependentAiText } from './diff.ts';
-import { noteEditDependenciesUnchanged } from './editDependencies.ts';
-import { checkedBlock, guardRemovedContent, insertedTab, nativeFingerprint, runNativeEdit, type AiNativeEdit } from './nativeEdits.ts';
+import { normalizeSpacerHeight } from '../domain/researchDecoration.ts';
+import { noteEditDependenciesUnchanged, retainedPosition } from './editDependencies.ts';
+import { checkedBlock, createdNote, guardRemovedContent, insertedTab, nativeEditTarget, nativeEntity, nativeFingerprint, runNativeEdit, type AiNativeEdit, type AiNativeEntity } from './nativeEdits.ts';
 import type { AiNativeProposal } from './nativeProposals.ts';
 import { applyAiProposal, undoAiChange, type AiChange } from './proposals.ts';
 import type { ReviewFields } from './reviewEvents.ts';
@@ -10,7 +13,13 @@ import type { ReviewFields } from './reviewEvents.ts';
 const same = (a: unknown, b: unknown) => nativeFingerprint(a) === nativeFingerprint(b);
 const asRecord = (value: unknown): ReviewFields => value && typeof value === 'object' ? value as ReviewFields : {};
 const expression = ['tex', 'parts', 'layout'];
-const freeText = new Set(['text','title','caption','conditions','description','notes']);
+const freeText = new Set(['abstract','text','title','caption','conditions','description','notes','meaning','scope']);
+const entryCollections = { literature: 'literature', symbol: 'symbols', term: 'terms' } as const;
+type EntryTarget = keyof typeof entryCollections;
+function entryTarget(edit: AiNativeEdit) {
+  const prefix = edit.action.split('-')[0];
+  return Object.hasOwn(entryCollections, prefix) ? prefix as EntryTarget : undefined;
+}
 export const missingTarget = '原笔记、内容行、标签页或步骤已移除，不能直接应用。';
 export const movedTarget = '内容类型、所属分区或位置已变化，请核对原位置。';
 export const overlap = '同一处内容有不同改动，请选择保留的版本。';
@@ -21,13 +30,21 @@ export function reviewBlockId(edit: AiNativeEdit) {
 
 /** Fields with coupled semantics must be reviewed together. Separate step and style fields remain independent. */
 export function reviewAddresses(edit: AiNativeEdit) {
-  if (edit.action === 'tab-insert' || edit.action === 'tab-update') {
+  if (edit.action === 'note-create') return [JSON.stringify([edit.generatedId, 'create'])];
+  const kind = entryTarget(edit);
+  if (kind) {
+    const target = edit.entryId ?? edit.generatedId;
+    const fields = edit.action.endsWith('-delete') ? ['delete'] : Object.keys(edit.fields);
+    return [...new Set(fields.map(field => JSON.stringify([kind, target, field === 'aliasEntries' ? 'aliases' : field])))];
+  }
+  if (edit.action.startsWith('tab-')) {
     const tabId = edit.action === 'tab-insert' ? edit.generatedId : edit.tabId;
-    return [JSON.stringify([edit.noteId, edit.blockId, 'tab', tabId])];
+    return [JSON.stringify([edit.noteId, edit.blockId, 'tab', tabId, edit.action])];
   }
   const root = [edit.noteId, reviewBlockId(edit), edit.stepId];
   const keys = edit.action === 'block-insert' ? ['insert'] : Object.keys(edit.fields).flatMap(key => {
     if (expression.includes(key)) return ['expression'];
+    if (key === 'height' || key === 'kind' && ['spacer', 'pageBreak'].includes(String(edit.fields.kind))) return ['decoration'];
     if (key === 'appearance') return Object.keys(asRecord(edit.fields.appearance)).map(field => 'appearance.' + field);
     return [key];
   });
@@ -35,7 +52,7 @@ export function reviewAddresses(edit: AiNativeEdit) {
 }
 
 function subject(block: ResearchNotebookBlock | undefined, edit: AiNativeEdit) {
-  if (edit.action === 'tab-update' || edit.action === 'tab-insert') {
+  if (edit.action.startsWith('tab-')) {
     const id = edit.action === 'tab-insert' ? edit.generatedId : edit.tabId;
     return block?.type === 'examples' ? block.tabs.find(tab => tab.id === id) : undefined;
   }
@@ -44,32 +61,69 @@ function subject(block: ResearchNotebookBlock | undefined, edit: AiNativeEdit) {
   return block;
 }
 
-export function versionFields(note: ResearchNote | undefined, edit: AiNativeEdit): ReviewFields {
-  const block = note && findResearchBlock(note.blocks, reviewBlockId(edit))?.block;
+function metadata(note: ResearchNote): ReviewFields {
+  return { ...getResearchNoteMetadata(note), frontmatter: note.frontmatter ?? {}, basisNoteIds: note.basisNoteIds ?? [] };
+}
+
+export function versionFields(note: ResearchNote | Record<string, unknown> | null | undefined, edit: AiNativeEdit): ReviewFields {
+  if (edit.action === 'note-create' || edit.action === 'note-delete') return note
+    ? { title: note.title, library: note.library, tags: note.tags ?? [], blocks: note.blocks } : {};
+  if (entryTarget(edit)) return note ? Object.fromEntries(Object.entries(note).filter(([key]) => key !== 'id')) : {};
+  if (!note || !Array.isArray(note.blocks)) return {};
+  if (edit.action === 'note-update') {
+    const values = metadata(note as ResearchNote);
+    return Object.fromEntries(Object.keys(edit.fields).map(key => [key, values[key] ?? null]));
+  }
+  const location = findResearchBlock(note.blocks, reviewBlockId(edit));
+  const block = location?.block;
   const value = subject(block, edit);
   if (!value) return {};
   if (edit.action === 'tab-update') return { title: asRecord(value).title };
-  if (edit.action === 'tab-insert') return { tab: value };
-  if (edit.action === 'block-insert') return { block: value };
+  if (edit.action === 'tab-insert' || edit.action === 'tab-delete') return { tab: value };
+  if (edit.action === 'block-insert' || edit.action === 'block-delete') return { block: value };
+  if (edit.action === 'block-move' && location)
+    return { container: location.container ?? null, beforeBlockId: location.siblings[location.index + 1]?.id ?? null };
+  if (edit.action === 'tab-move' && block?.type === 'examples')
+    return { beforeTabId: block.tabs[block.tabs.findIndex(tab => tab.id === edit.tabId) + 1]?.id ?? null };
   const keys = new Set(Object.keys(edit.fields));
   if (block?.type === 'formula' && expression.some(key => keys.has(key))) expression.forEach(key => keys.add(key));
+  if (block?.type === 'decoration' && (keys.has('kind') || keys.has('height'))) { keys.add('kind'); keys.add('height'); }
   return Object.fromEntries([...keys].map(key => [key, asRecord(value)[key] ?? null]));
 }
 
 export function versionPair(change: AiChange, edit: AiNativeEdit) {
-  const effect = change.effects?.find(item => 'id' in item && item.collection === 'notes' && item.id === change.targetId);
+  const kind = entryTarget(edit);
+  const collection = kind ? entryCollections[kind] : 'notes';
+  const effect = change.effects?.find(item => 'id' in item && item.collection === collection && item.id === change.targetId);
   return { before: versionFields(change.before as ResearchNote, edit),
-    after: versionFields((effect?.after ?? JSON.parse(change.after)) as ResearchNote, edit) };
+    after: versionFields((effect ? effect.after : JSON.parse(change.after)) as ResearchNote, edit) };
 }
 
 export function canMergeField(key: string, value: unknown) {
   return freeText.has(key) && typeof value === 'string';
 }
 
+// Changing a spacer into a break removes its height. Treat them as one value
+// so a concurrent resize is never lost, and undo restores the original size.
+function decorationFields(base: ReviewFields, patch: ReviewFields) {
+  const kind = patch.kind ?? base.kind;
+  return { kind, height: kind === 'spacer' ? normalizeSpacerHeight(patch.height ?? base.height) : undefined };
+}
+
 /** Preserve current fields absent from the patch, even if the writer sent a complete form. */
 function reconcile(base: ReviewFields, current: ReviewFields, proposed: ReviewFields,
   allowOverlap: boolean, text?: Record<string, string>, formula = false) {
   const result: ReviewFields = {};
+  if (base.type === 'decoration' && ('kind' in proposed || 'height' in proposed)) {
+    const requested = decorationFields(base, proposed), original = decorationFields(base, {}), active = decorationFields(current, {});
+    if (!same(requested, original) && !same(requested, active)) {
+      if (!allowOverlap && !same(original, active)) throw new Error(overlap);
+      if (requested.kind !== active.kind) result.kind = requested.kind;
+      if (requested.height !== undefined) result.height = requested.height;
+    }
+    const { kind: _kind, height: _height, ...other } = proposed;
+    proposed = other;
+  }
   const hasExpression = formula && expression.some(key => key in proposed);
   if (hasExpression) {
     const supplied = proposed;
@@ -107,11 +161,17 @@ function reconcile(base: ReviewFields, current: ReviewFields, proposed: ReviewFi
 
 export function suggestedFields(proposal: AiNativeProposal): ReviewFields {
   const { edit } = proposal;
+  if (edit.action === 'note-create') return versionFields(createdNote(edit), edit);
+  if (edit.action.endsWith('-delete')) return {};
+  if (edit.action === 'block-move') return { container: edit.container ?? null, beforeBlockId: edit.beforeBlockId ?? null };
+  if (edit.action === 'tab-move') return { beforeTabId: edit.beforeTabId ?? null };
+  if (entryTarget(edit)) return { ...versionFields(asRecord(proposal.before), edit), ...edit.fields };
   if (edit.action === 'tab-update') return { title: edit.title };
   if (edit.action === 'tab-insert') return { tab: insertedTab(edit) };
   if (edit.action === 'block-insert') return { block: edit.block };
   const base = versionFields(proposal.before as ResearchNote, edit);
   return { ...base, ...edit.fields,
+    ...((base.kind === 'spacer' || base.kind === 'pageBreak') && 'height' in base ? decorationFields(base, edit.fields) : {}),
     ...(edit.fields.appearance ? { appearance: { ...asRecord(base.appearance), ...asRecord(edit.fields.appearance) } } : {}) };
 }
 
@@ -139,11 +199,7 @@ function tabRename(before: ResearchNote, current: ResearchNote, edit: AiNativeEd
 
 /** Extra siblings shift indices. Only crossing a surviving sibling means the insertion was moved. */
 function checkPosition(previous: { id: string }[], from: number, current: { id: string }[], to: number) {
-  const positions = new Map(previous.map((item, index) => [item.id, index]));
-  if (current.some((item, index) => {
-    const at = positions.get(item.id);
-    return index !== to && at !== undefined && (at < from) !== (index < to);
-  })) throw new Error(movedTarget);
+  if (!retainedPosition(previous, from, current, to)) throw new Error(movedTarget);
 }
 
 function checkedLocation(before: ResearchNote, current: ResearchNote, edit: AiNativeEdit) {
@@ -154,14 +210,94 @@ function checkedLocation(before: ResearchNote, current: ResearchNote, edit: AiNa
   return { left: asRecord(subject(left, edit)), right: asRecord(subject(right, edit)), block: right! };
 }
 
+function reconcileMetadata(before: ResearchNote, current: ResearchNote, fields: ReviewFields, resolve: boolean, text?: Record<string, string>) {
+  const base = metadata(before), now = metadata(current);
+  // Two competing names should not be spliced together by the paragraph merge.
+  if (!resolve && 'title' in fields && now.title !== base.title && fields.title !== base.title && now.title !== fields.title)
+    throw new Error(overlap);
+  return reconcile(base, now, fields, resolve, text);
+}
+
+function structuralChangeRequired(before: ResearchNote, current: ResearchNote, edit: AiNativeEdit) {
+  const left = findResearchBlock(before.blocks, edit.blockId!)?.block;
+  const right = findResearchBlock(current.blocks, edit.blockId!)?.block;
+  const original = subject(left, edit), active = subject(right, edit);
+  if (!original) throw new Error(missingTarget);
+  if (!active) {
+    if (edit.action !== 'block-delete' && edit.action !== 'tab-delete') throw new Error(missingTarget);
+    // A missing parent is not the same as deleting the requested tab. Descendants
+    // moved outside a deleted subtree must not silently count as deleted either.
+    if (edit.action === 'tab-delete') tabGroups(before, current, edit);
+    const children = 'type' in original ? [original] : 'blocks' in original ? original.blocks : [];
+    if (flattenResearchBlocks(children).some(child => findResearchBlock(current.blocks, child.id))) throw new Error(movedTarget);
+    return false;
+  }
+  if (edit.action.endsWith('-move') && same(versionFields(current, edit),
+      edit.action === 'tab-move' ? { beforeTabId: edit.beforeTabId ?? null }
+        : { container: edit.container ?? null, beforeBlockId: edit.beforeBlockId ?? null })) return false;
+  if (!noteEditDependenciesUnchanged(before, current, edit)) {
+    if (edit.action.endsWith('-delete') && !same(original, active)) throw new Error(overlap);
+    throw new Error(movedTarget);
+  }
+  return true;
+}
+
 export function applyExternalEdit(state: ResearchNotebookState, proposal: AiNativeProposal, libraryId: string,
-  allowOverlap = false, text?: Record<string, string>) {
+  allowOverlap = false, text?: Record<string, string>): { state: ResearchNotebookState; change?: AiChange } {
   const { edit, targetId } = proposal;
-  const before = proposal.before as ResearchNote;
+  if (proposal.libraryId !== libraryId) throw new Error('AI 建议属于其他资料库。');
+  const kind = entryTarget(edit);
+  if (kind) {
+    if (proposal.target !== kind || nativeEditTarget(edit).id !== targetId || !!edit.entryId !== !!proposal.before)
+      throw new Error(missingTarget);
+    const collection = entryCollections[kind];
+    const currentEntity = nativeEntity(state, kind, targetId);
+    const deleting = edit.action.endsWith('-delete');
+    const label = { symbol: '符号', term: '术语', literature: '文献' }[kind];
+    if (deleting && (!proposal.before || !currentEntity || !same(currentEntity, proposal.before)))
+      throw new Error('目标' + label + '已变化，请重新读取后再删除。');
+    if (proposal.before && !currentEntity) throw new Error('目标' + label + '已不存在。');
+    if (!proposal.before && currentEntity) {
+      const withoutTarget = { ...state, [collection]: (state[collection] ?? []).filter(entry => entry.id !== targetId) };
+      const expected = nativeEntity(runNativeEdit(withoutTarget, edit), kind, targetId);
+      if (same(currentEntity, expected)) return { state };
+      throw new Error('相同编号的' + label + '已存在且内容不同。');
+    }
+    let fields = { ...edit.fields };
+    if (!deleting && proposal.before) {
+      fields = reconcile(asRecord(proposal.before), asRecord(currentEntity), fields, allowOverlap, text);
+      if (!Object.keys(fields).length) return { state };
+    }
+    const actual = { ...proposal, before: currentEntity, edit: { ...edit, fields } };
+    const result = applyAiProposal(state, actual, libraryId);
+    return { state: result.state, change: { ...result.change, baseline: nativeFingerprint(proposal.before) } };
+  }
+  const before = proposal.before as ResearchNote | null;
   const current = state.notes.find(note => note.id === targetId);
-  if (!current || !before || before.id !== targetId || !('blocks' in before)) throw new Error(missingTarget);
+  if (edit.action === 'note-create') {
+    if (proposal.libraryId !== libraryId || before !== null || edit.generatedId !== targetId) throw new Error(missingTarget);
+    if (current) {
+      if (!same(current, createdNote(edit))) throw new Error('相同编号的笔记已存在，无法新建。');
+      return { state };
+    }
+    return applyAiProposal(state, proposal, libraryId);
+  }
+  if (!before || before.id !== targetId || !('blocks' in before) || proposal.target !== 'note' || edit.noteId !== targetId)
+    throw new Error(missingTarget);
+  if (edit.action === 'note-delete') {
+    if (!current) return { state };
+    if (!same(before, current)) throw new Error(overlap);
+    return applyAiProposal(state, proposal, libraryId);
+  }
+  if (!current) throw new Error(missingTarget);
   let actualEdit = edit;
-  if (edit.action === 'tab-insert') {
+  if (edit.action === 'note-update') {
+    const fields = reconcileMetadata(before, current, edit.fields, allowOverlap, text);
+    if (!Object.keys(fields).length) return { state };
+    actualEdit = { ...edit, fields };
+  } else if (['block-delete', 'block-move', 'tab-delete', 'tab-move'].includes(edit.action)) {
+    if (!structuralChangeRequired(before, current, edit)) return { state };
+  } else if (edit.action === 'tab-insert') {
     const { original, active } = tabGroups(before, current, edit);
     const previous = active.tabs.findIndex(item => item.id === edit.generatedId);
     const position = edit.beforeTabId ? original.tabs.findIndex(item => item.id === edit.beforeTabId) : original.tabs.length;
@@ -199,18 +335,153 @@ export function applyExternalEdit(state: ResearchNotebookState, proposal: AiNati
   return { state: result.state, change: { ...result.change, baseline: nativeFingerprint(before) } };
 }
 
+/** Invert only the accepted entry fields. Use the native restore path to recheck names,
+ * linked symbols, citations and DOI uniqueness, including for deleted entries. */
+function undoEntry(state: ResearchNotebookState, kind: EntryTarget, change: AiChange, libraryId: string,
+  resolution?: { text?: Record<string, string> }) {
+  const collection = entryCollections[kind];
+  const effect = change.effects?.find(item => item.collection === collection && item.id === change.targetId);
+  if (!effect || !('id' in effect) || !same(effect.before, change.before) || !same(effect.after, JSON.parse(change.after)))
+    throw new Error(missingTarget);
+  if (!effect.before || !effect.after) return undoAiChange(state, change, libraryId);
+  const current = nativeEntity(state, kind, effect.id);
+  if (!current) throw new Error(missingTarget);
+  const prior = asRecord(effect.before), saved = asRecord(effect.after);
+  const keys = [...new Set([...Object.keys(prior), ...Object.keys(saved)])].filter(key => !same(prior[key], saved[key]));
+  const inverse = reconcile(saved, asRecord(current), Object.fromEntries(keys.map(key => [key, prior[key]])), !!resolution, resolution?.text);
+  if (!Object.keys(inverse).length) return state;
+  const restored = { ...current, ...inverse } as AiNativeEntity;
+  for (const key of Object.keys(inverse)) if (inverse[key] === undefined) delete asRecord(restored)[key];
+  // An edited note must keep its content and review state. Unchanged dependent notes can regain their prior status.
+  const effects = change.effects!.flatMap(item => {
+    if (item.collection !== 'notes' || !same(nativeEntity(state, 'note', item.id), item.after)) return [];
+    return [{ ...item, index: state.notes.findIndex(note => note.id === item.id) }];
+  });
+  const primary = { ...effect, before: restored, after: current, index: state[collection]!.findIndex(item => item.id === effect.id) };
+  return undoAiChange(state, { ...change, effects: [...effects, primary] }, libraryId);
+}
+
+/** Recover an original slot by stable identity, even after another sibling was deleted. */
+function restoreAnchor(original: { id: string }[], index: number, current: { id: string }[]) {
+  const ids = new Set(current.map(item => item.id));
+  const next = original.slice(index + 1).find(item => ids.has(item.id));
+  const previous = original.slice(0, index).findLast(item => ids.has(item.id));
+  const position = next ? current.findIndex(item => item.id === next.id)
+    : previous ? current.findIndex(item => item.id === previous.id) + 1 : Math.min(index, current.length);
+  checkPosition(original, index, [...current.slice(0, position), original[index], ...current.slice(position)], position);
+  return { position, beforeId: current[position]?.id };
+}
+
+function undoBlockStructure(state: ResearchNotebookState, before: ResearchNote, saved: ResearchNote, current: ResearchNote, edit: AiNativeEdit) {
+  const original = findResearchBlock(before.blocks, edit.blockId!);
+  const active = findResearchBlock(current.blocks, edit.blockId!);
+  if (!original) throw new Error(missingTarget);
+  const { container, block, siblings, index } = original;
+  if (container && !noteEditDependenciesUnchanged(before, current,
+    { action: 'block-update', blockId: researchContainerId(container), fields: {} })) throw new Error(movedTarget);
+  const destination = getResearchBlockContainer(current.blocks, container);
+  if (!destination) throw new Error(missingTarget);
+  if (active && same(active.path, original.path) && retainedPosition(siblings, index, active.siblings, active.index)) {
+    if (edit.action === 'block-delete' && !same(block, active.block)) throw new Error(overlap);
+    return state;
+  }
+  const { position, beforeId } = restoreAnchor(siblings, index, destination.filter(item => item.id !== block.id));
+  if (edit.action === 'block-delete') {
+    if (active || findResearchBlock(saved.blocks, block.id)) throw new Error(movedTarget);
+    const next = restoreRemovedResearchBlock(state, current.id, { block, container, index: position, nextId: beforeId });
+    if (next === state) throw new Error(movedTarget);
+    return next;
+  }
+  if (!active || !noteEditDependenciesUnchanged(saved, current,
+    { ...edit, container, beforeBlockId: undefined })) throw new Error(movedTarget);
+  const moved = runNativeEdit(state, { ...edit, container, beforeBlockId: beforeId });
+  // Moving a root block into a container clears its section.
+  if (block.section === active.block.section) return moved;
+  const note = moved.notes.find(item => item.id === current.id)!;
+  return updateResearchNote(moved, current.id, {
+    blocks: updateResearchBlockTree(note.blocks, block.id, item => ({ ...item, section: block.section })),
+  });
+}
+
+function undoTabStructure(state: ResearchNotebookState, before: ResearchNote, saved: ResearchNote, current: ResearchNote, edit: AiNativeEdit) {
+  const { original, active } = tabGroups(before, current, edit);
+  const index = original.tabs.findIndex(item => item.id === edit.tabId);
+  const position = active.tabs.findIndex(item => item.id === edit.tabId);
+  if (index < 0) throw new Error(missingTarget);
+  const tab = original.tabs[index];
+  if (position >= 0 && retainedPosition(original.tabs, index, active.tabs, position)) {
+    if (edit.action === 'tab-delete' && !same(active.tabs[position], tab)) throw new Error(overlap);
+    return state;
+  }
+  const tabs = active.tabs.filter(item => item.id !== tab.id);
+  const anchor = restoreAnchor(original.tabs, index, tabs);
+  if (edit.action === 'tab-move') {
+    if (!noteEditDependenciesUnchanged(saved, current, { ...edit, beforeTabId: undefined })) throw new Error(movedTarget);
+    return runNativeEdit(state, { ...edit, beforeTabId: anchor.beforeId });
+  }
+  if (position >= 0 || subject(findResearchBlock(saved.blocks, active.id)?.block, edit)) throw new Error(movedTarget);
+  const contents = flattenResearchBlocks(tab.blocks);
+  const ids = new Set(flattenResearchBlocks(current.blocks).map(item => item.id));
+  if (contents.some(item => ids.has(item.id))) throw new Error(overlap);
+  tabs.splice(anchor.position, 0, tab);
+  const next = updateResearchNote(state, current.id, { blocks: updateResearchBlockTree(current.blocks, active.id, () => ({ ...active, tabs })) });
+  for (const item of contents) for (const reference of blockContentReferences(item)) {
+    const problem = noteEmbedSelectionError(next.notes, { noteId: current.id, blockId: item.id }, reference, false);
+    if (problem) throw new Error(problem);
+  }
+  return next;
+}
+
 /** Reverse only the accepted delta. Never replace an entire note containing later edits. */
 export function undoExternalEdit(state: ResearchNotebookState, proposal: AiNativeProposal, change: AiChange, libraryId: string,
   resolution?: { text?: Record<string, string> }) {
   if (proposal.id !== change.proposalId || proposal.targetId !== change.targetId || change.libraryId !== libraryId ||
-      change.target !== 'note' || !change.before || !('blocks' in change.before)) throw new Error(missingTarget);
+      proposal.libraryId !== libraryId || change.target !== proposal.target || nativeEditTarget(proposal.edit).id !== change.targetId)
+    throw new Error(missingTarget);
+  const kind = entryTarget(proposal.edit);
+  if (kind) {
+    if (proposal.target !== kind || proposal.libraryId !== libraryId || nativeEditTarget(proposal.edit).id !== change.targetId) throw new Error(missingTarget);
+    return undoEntry(state, kind, change, libraryId, resolution);
+  }
+  if (proposal.edit.action === 'note-create') {
+    const effect = change.effects?.[0];
+    if (proposal.before !== null || change.before !== null || change.effects?.length !== 1 ||
+        effect?.collection !== 'notes' || effect.id !== proposal.targetId || effect.before !== null ||
+        !same(effect.after, createdNote(proposal.edit))) throw new Error(missingTarget);
+    return undoAiChange(state, change, libraryId);
+  }
+  if (!change.before || !('blocks' in change.before)) throw new Error(missingTarget);
   const before = change.before;
   const current = state.notes.find(note => note.id === proposal.targetId);
   const saved = JSON.parse(change.after) as ResearchNote;
+  if (proposal.edit.action === 'note-delete') {
+    const effect = change.effects?.find(item => item.collection === 'notes' && item.id === proposal.targetId);
+    if (saved !== null || !effect || effect.after !== null || !same(effect.before, before) || !same(before, proposal.before))
+      throw new Error(missingTarget);
+    if (current && same(current, before)) return state;
+    return undoAiChange(state, change, libraryId);
+  }
   if (!current || !saved || saved.id !== current.id) throw new Error(missingTarget);
   if (!resolution && same(current, saved) && change.effects?.length === 1 &&
       'index' in change.effects[0] && state.notes.indexOf(current) === change.effects[0].index) return undoAiChange(state, change, libraryId);
   const edit = proposal.edit;
+  if (edit.action === 'note-update') {
+    const previous = metadata(before);
+    const patch = Object.fromEntries(Object.keys(edit.fields).map(key => [key, previous[key]]));
+    const inverse = reconcileMetadata(saved, current, patch, !!resolution, resolution?.text);
+    if (!Object.keys(inverse).length) return state;
+    // Unset optional fields are absent from snapshots. The metadata editor accepts
+    // an empty research type when clearing it; AI writes only accept named types.
+    const clearType = 'researchType' in inverse && inverse.researchType === undefined;
+    if (clearType) delete inverse.researchType;
+    if ('reviewedAt' in inverse && inverse.reviewedAt === undefined) inverse.reviewedAt = '';
+    const next = Object.keys(inverse).length ? runNativeEdit(state, { ...edit, fields: inverse }) : state;
+    if (!clearType) return next;
+    const note = next.notes.find(item => item.id === current.id)!;
+    return applyResearchNoteMetadata(next, current.id, { ...getResearchNoteMetadata(note), researchType: '' });
+  }
+  if (edit.action === 'block-delete' || edit.action === 'block-move') return undoBlockStructure(state, before, saved, current, edit);
+  if (edit.action === 'tab-delete' || edit.action === 'tab-move') return undoTabStructure(state, before, saved, current, edit);
   if (edit.action === 'tab-update') {
     const title = versionFields(before, edit).title;
     if (typeof title !== 'string') throw new Error(missingTarget);

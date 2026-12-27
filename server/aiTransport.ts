@@ -3,7 +3,7 @@ import type { AiCompletion, AiConnectionTest, AiMessage, AiProtocol, AiToolCall,
 import { checkedResponsesReasoning } from '../src/ai/types.ts';
 import { AiServiceError, type AiProviderSecret } from './aiProviderStore.ts';
 import { aiHttpFailure } from '../src/ai/failures.ts';
-import { AI_MAX_CONTEXT_MESSAGES, AI_MAX_TOOL_CALLS } from '../src/ai/limits.ts';
+import { AI_MAX_CONTEXT_MESSAGES, AI_MAX_TOOL_CALLS, AI_MAX_TOOL_DEFINITIONS } from '../src/ai/limits.ts';
 import { aiImageSize, aiImageUrl, AI_IMAGE_COUNT_LIMIT, AI_IMAGE_TOTAL_LIMIT, restoreAiImages } from '../src/ai/images.ts';
 
 export interface AiChatInput { messages: AiMessage[]; tools?: AiToolDefinition[]; model?: string }
@@ -139,7 +139,7 @@ export function checkedAiChatInput(value: unknown): AiChatInput {
     result.model = body.model.trim();
   }
   if (body.tools !== undefined) {
-    if (!Array.isArray(body.tools) || body.tools.length > 25) throw new AiServiceError('AI 工具数量无效。');
+    if (!Array.isArray(body.tools) || body.tools.length > AI_MAX_TOOL_DEFINITIONS) throw new AiServiceError('AI 工具数量无效。');
     result.tools = body.tools.map((item): AiToolDefinition => {
       const tool = record(item);
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(str(tool.name)) || typeof tool.description !== 'string' || tool.description.length > 4096 || !tool.parameters || typeof tool.parameters !== 'object' || Array.isArray(tool.parameters) || JSON.stringify(tool.parameters).length > 65536) throw new AiServiceError('AI 工具定义无效。');

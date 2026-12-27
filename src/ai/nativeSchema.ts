@@ -3,6 +3,8 @@ import type { ResearchNotebookBlock } from '../domain/researchNotebook.ts';
 import { formulaOperators } from '../domain/researchDictionary.ts';
 import { flowGroupRegionMinHeight, flowStepExpansionLimit, flowLabelWidth, flowLimits, flowPorts, flowPortMin, flowPortMax, flowSplitMin, flowSplitMax, flowStepMinShare, flowWireAlignmentSides, flowWireAxes, flowWireOffsetLimit, flowWireSegmentLimit } from '../domain/researchFlow.ts';
 import { researchMarkdownKinds } from '../domain/researchMarkdown.ts';
+import { defaultSpacerHeight, maxSpacerHeight, minSpacerHeight } from '../domain/researchDecoration.ts';
+import { literatureItemTypes } from '../domain/researchCitation.ts';
 import { calloutSubtitleMaxLength } from '../domain/researchCallout.ts';
 import { NOTE_EMBED_MAX_SELECTION } from '../domain/researchNoteEmbed.ts';
 import { formulaDerivationInstructions, visualFormulaInstructions } from './contentCatalog.ts';
@@ -33,7 +35,7 @@ const formulaSource = aiObject({ noteId: short, formulaId: short, outputId: shor
 const formulaPart = { anyOf: [
   aiObject({ type: { const: 'symbol' }, entryId: short, bindings, source: formulaSource }, ['type', 'entryId', 'bindings']),
   aiObject({ type: { const: 'operator' }, operator: enumeration(formulaOperators.map(item => item.id)) }, ['type', 'operator']),
-  aiObject({ type: { const: 'latex' }, tex: aiString }, ['type', 'tex']),
+  aiObject({ type: { const: 'latex' }, tex: { ...aiString, description: '单个局部片段，如词典未收录的符号、矩阵或分段函数。换行和对齐用 lineBreak 和 alignmentPoint。' } }, ['type', 'tex']),
   aiObject({ type: enumeration(['lineBreak', 'alignmentPoint']) }, ['type']),
 ] };
 const colors = (keys: string[]) => Object.fromEntries(keys.map(key => [key, { type: 'string', pattern: '^#[a-fA-F0-9]{3}([a-fA-F0-9]{3})?$' }]));
@@ -53,21 +55,27 @@ export const aiFlowStepFields = { title: { ...short, maxLength: flowLimits.title
   number: { type: 'string', maxLength: flowLimits.stepNumber, description: '用户设定的步骤编号，如 2A 或 2.1。' },
   text: { ...aiString, maxLength: flowLimits.text },
   appearance: { ...calloutAppearance, description: '完整步骤外观。修改其中一项时，保留读取到的其他外观字段。' } };
+const citedText = { ...aiString, description: '完整 Markdown 源码。行内 @ 引用用 make_note_reference 返回的 referenceMarkdown，多块合引可传 refs 或 noteId 和 blockIds，自定义显示文字用 title。行内文献角标用 make_literature_reference 返回的 referenceMarkdown，保留已有引用。' };
 const section = enumeration(['given', 'conclusion']);
 
 /** Exhaustive against the native union: new content types must choose an AI contract. */
 export const aiBlockFields = {
-  paragraph: { text: aiString, section },
+  paragraph: { text: citedText, section },
   heading: { text: aiString, level: { type: 'integer', minimum: 1, maximum: 6 }, section },
-  markdown: { text: aiString, kind: enumeration(researchMarkdownKinds), section },
-  list: { items: array(aiString), section },
+  markdown: { text: citedText, kind: enumeration(researchMarkdownKinds), section },
+  list: { items: array(citedText), section },
+  decoration: {
+    kind: { ...enumeration(['spacer', 'pageBreak']), description: 'spacer 留出空白，pageBreak 在纸张视图中从下一页继续正文。分页符放在笔记顶层。' },
+    height: { type: 'integer', minimum: minSpacerHeight, maximum: maxSpacerHeight, description: '空白块的高度（像素），默认 ' + defaultSpacerHeight + '。分页符请省略此字段。' },
+    section,
+  },
   formula: {
-    tex: aiString, caption: aiString,
+    tex: { ...aiString, description: '由 parts 自动生成。新增或编辑可视化公式时只提供 tex 会尝试拆分，整式无法拆分时请改传 parts。旧纯源码公式只改 tex 会保留源码模式。' }, caption: aiString,
     conditions: {
       ...aiString,
       description: '公式的解释说明，使用与笔记正文相同的 Markdown，支持段落、加粗、列表及 $...$ 行内公式。' +
         '在正文中插入稳定引用时，符号用 read_dictionary_entry 返回的 entry.resolved.markdown，术语用该工具返回的 entry.referenceMarkdown，附带符号时用 entry.referenceWithSymbolMarkdown，笔记用 read_note 返回的 referenceMarkdown。' +
-        '把这些 Markdown 链接直接写入 conditions。需要在公式下方显示时，设置 showExplanation: true。',
+        '引用多个内容块时用 make_note_reference 传 refs 或 noteId 和 blockIds，可用 title 指定显示文字。文献角标用 make_literature_reference 返回的 referenceMarkdown。把这些 Markdown 链接直接写入 conditions。需要在公式下方显示时，设置 showExplanation: true。',
     },
     showExplanation: { ...boolean, description: '设为 true 时，非空的 conditions 会以笔记正文样式显示在公式下方。' },
     derivationReferences: {
@@ -80,7 +88,7 @@ export const aiBlockFields = {
     },
     parts: { ...array(formulaPart), description: visualFormulaInstructions }, outputs: array(aiObject({ id: short, entryId: short, bindings }, ['entryId', 'bindings'])), layout: enumeration(['centered', 'aligned']), section,
   },
-  callout: { title: short, text: aiString, subtitle: {
+  callout: { title: short, text: citedText, subtitle: {
     description: '完整的副标题标签。设置时提供文字、背景色和文字色，省略颜色采用默认配色。设为 null 清除。',
     anyOf: [aiObject({ text: { ...short, maxLength: calloutSubtitleMaxLength }, ...colors(['backgroundColor', 'color']) }, ['text']), { type: 'null' }],
   }, appearance: calloutAppearance, section },
@@ -123,6 +131,12 @@ export const aiNoteFields = {
   basisNoteIds: strings, reviewStatus: enumeration(['pending', 'reviewing', 'reviewed']), createdAt: short, reviewedAt: short,
   frontmatter: { type: 'object', maxProperties: 100 },
 };
+export const aiNoteCreateFields = {
+  title: { type: 'string', minLength: 1, maxLength: 300, description: '新笔记的标题。' },
+  library: { ...aiNoteFields.library, description: '研究记录 research（默认）或基础理论 foundation。' },
+  tags: aiNoteFields.tags,
+  content: { ...aiString, description: '可选 Markdown 正文。文献角标用 make_literature_reference 返回的 referenceMarkdown。独立公式会尝试拆分，复杂推导请用返回的 noteId 在同批通过 block-insert 插入 formula 的 parts。' },
+};
 export const aiNoteSnapshotFields = { ...aiNoteFields, updatedAt: short };
 export const aiSymbolFields = {
   name: short, aliases: strings, notation: aiString, meaning: aiString, category: enumeration(['time', 'index', 'state', 'control', 'communication', 'scheduler', 'evaluation', 'custom']), tags: strings, unit: short, scope: aiString,
@@ -132,13 +146,26 @@ export const aiSymbolFields = {
 export const aiSymbolSnapshotFields = { ...aiSymbolFields, slots: array(aiObject({ key: enumeration(['x1', 'x2', 'x3']), label: short, domain: enumeration(['packet', 'adoption', 'scheduler-event', 'loop', 'time', 'generic']), defaultValue: short, description: aiString, examples: strings, optional: boolean, placement: enumeration(['inline', 'parentheses', 'suffix-subscript']) }, ['key', 'label', 'domain', 'defaultValue']), 3) };
 export const aiTermFields = {
   name: short, meaning: aiString, englishName: short, englishAbbreviation: short, chineseAbbreviation: short, aliases: strings,
-  symbolId: { ...short, description: '关联符号的稳定 ID。先用 read_dictionary_entry 完整读取该符号。省略保留原关联，传空字符串解除关联。概念定义写在术语 meaning 中。' },
+  symbolId: { ...short, description: '关联符号的稳定 ID。先用 read_dictionary_entry 完整读取已有符号，也可使用本批 symbol-save 新建回执的 entryId。省略保留原关联，传空字符串解除关联。概念定义写在术语 meaning 中。' },
   aliasEntries: array(aiObject({ id: short, name: short }, ['name'])), atoms: array(aiObject({ id: short, text: short, meaning: aiString }, ['text', 'meaning'])),
   tags: strings, scope: aiString, status: enumeration(['active', 'deprecated']),
 };
+export const aiLiteratureFields = {
+  itemType: enumeration(literatureItemTypes), citationKey: short, title: short, authors: short, editors: short, year: short, venue: short,
+  volume: short, issue: short, pages: short, articleNumber: short, doi: short, url: short,
+  publisher: short, publisherPlace: short, edition: short, series: short, seriesNumber: short, version: short, isbn: short, issn: short,
+  abstract: aiString, keywords: strings, language: short, accessedDate: short, archive: short, archiveLocation: short,
+  pmid: short, arxivId: short, shortTitle: short, rights: short,
+};
+// Existing library records may exceed the write tool's per-field limits.
+export const aiLiteratureSnapshotFields = {
+  ...Object.fromEntries(Object.keys(aiLiteratureFields).map(key => [key, { type: 'string', maxLength: 16000 }])),
+  itemType: aiLiteratureFields.itemType, keywords: strings, abstract: { type: 'string', maxLength: 160000 },
+  pdf: source, pdfName: { type: 'string', maxLength: 16000 },
+};
 export const aiMapFields = { title: short, noteIds: strings, annotations: array(annotation), cards: array(mapCard), cardEdges: theoryMapCardEdgesSchema, view: aiObject({ expandedNoteIds: strings, showAllBlocks: boolean, selectedNodeId: short, layout }) };
 export const aiRelationFields = { source: reference, target: reference, kind: enumeration(['derivation', 'assumption', 'adaptation']), description: aiString };
-export const aiNativeActions = ['note-update', 'note-delete', 'block-insert', 'block-update', 'block-delete', 'block-move', 'flow-step-update', 'tab-insert', 'tab-update', 'tab-delete', 'tab-move', 'symbol-save', 'symbol-delete', 'term-save', 'term-delete', 'map-create', 'map-update', 'map-delete', 'relation-save', 'relation-delete'] as const;
+export const aiNativeActions = ['note-create', 'note-update', 'note-delete', 'block-insert', 'block-update', 'block-delete', 'block-move', 'flow-step-update', 'tab-insert', 'tab-update', 'tab-delete', 'tab-move', 'symbol-save', 'symbol-delete', 'term-save', 'term-delete', 'literature-save', 'literature-delete', 'map-create', 'map-update', 'map-delete', 'relation-save', 'relation-delete'] as const;
 export type AiNativeAction = typeof aiNativeActions[number];
 export const aiNativeEditSchema = aiObject({
   action: enumeration(aiNativeActions), noteId: short, blockId: short, blockType: enumeration(Object.keys(aiBlockFields)), tabId: short, stepId: short,
@@ -147,7 +174,7 @@ export const aiNativeEditSchema = aiObject({
     aiObject({ exampleBlockId: short, tabId: short }, ['exampleBlockId', 'tabId']),
     aiObject({ calloutBlockId: short }, ['calloutBlockId']),
   ] },
-  fields: { type: 'object', maxProperties: 30 },
+  fields: { type: 'object', maxProperties: Math.max(30, Object.keys(aiLiteratureFields).length) },
 }, ['action']);
 const validators = new Map<string, ReturnType<typeof compileAiFieldValidator>>();
 export function validateAiFields(value: unknown, properties: Record<string, unknown>, required: string[] = []): asserts value is Record<string, unknown> {
@@ -171,19 +198,25 @@ export function validateAiNativeInput(value: unknown): asserts value is Record<s
     : action === 'tab-move' ? ['noteId', 'blockId', 'tabId', 'beforeTabId']
     : action === 'tab-delete' ? ['noteId', 'blockId', 'tabId']
     : action.startsWith('symbol-') || action.startsWith('term-') ? ['entryId']
-    : action === 'map-create' ? [] : action.startsWith('map-') ? ['mapId']
+    : action.startsWith('literature-') ? ['entryId']
+    : action === 'map-create' || action === 'note-create' ? [] : action.startsWith('map-') ? ['mapId']
     : action.startsWith('relation-') ? ['mapId', 'noteId', 'relationId'] : ['noteId'];
   if (Object.keys(value).some(key => !['action', 'fields', ...allowed].includes(key))) throw new Error('AI 操作包含无关字段。');
-  const required = action.startsWith('note-') ? ['noteId']
+  const required = action === 'note-create' ? [] : action.startsWith('note-') ? ['noteId']
     : action === 'flow-step-update' ? ['noteId', 'blockId', 'stepId']
     : action === 'block-insert' ? ['noteId', 'blockType']
     : action.startsWith('block-') ? ['noteId', 'blockId']
     : action.startsWith('tab-') ? ['noteId', 'blockId', ...(action === 'tab-insert' ? [] : ['tabId']), ...(action === 'tab-update' ? ['title'] : [])]
-    : action === 'symbol-delete' || action === 'term-delete' ? ['entryId']
+    : action === 'symbol-delete' || action === 'term-delete' || action === 'literature-delete' ? ['entryId']
     : action === 'map-update' || action === 'map-delete' ? ['mapId']
     : action === 'relation-delete' ? ['relationId'] : [];
   if (required.some(key => typeof value[key] !== 'string' || !(value[key] as string).trim())) throw new Error('AI 操作缺少目标或必填字段。');
   if (action.startsWith('relation-') && !!value.noteId === !!value.mapId) throw new Error('请选择一个笔记或理论地图保存关系。');
-  if ((!action.endsWith('-save') && !['note-update', 'block-insert', 'block-update', 'flow-step-update', 'map-create', 'map-update'].includes(action)) && Object.keys(value.fields ?? {}).length) throw new Error('此操作不接受内容字段。');
+  if ((!action.endsWith('-save') && !['note-create', 'note-update', 'block-insert', 'block-update', 'flow-step-update', 'map-create', 'map-update'].includes(action)) && Object.keys(value.fields ?? {}).length) throw new Error('此操作不接受内容字段。');
+  if (action === 'note-create') {
+    validateAiFields(value.fields, aiNoteCreateFields, ['title']);
+    if (!(value.fields.title as string).trim()) throw new Error('请填写新笔记的标题。');
+  }
+  if (action === 'literature-save' && (!value.fields || typeof value.fields !== 'object' || Array.isArray(value.fields))) throw new Error('文献保存需要提供 fields。');
   if (action === 'flow-step-update') validateAiFields(value.fields ?? {}, aiFlowStepFields);
 }

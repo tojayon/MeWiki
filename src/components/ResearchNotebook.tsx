@@ -93,7 +93,6 @@ import {
   removeResearchBlock,
   restoreRemovedResearchBlock,
   researchContentType,
-  serializeResearchMarkdown,
   researchNoteCitationNumbers,
   updateResearchNote,
   type ResearchNotebookBlock,
@@ -122,12 +121,8 @@ import ResearchMediaBlock from "./ResearchMediaBlock.tsx";
 import ResearchBookmarkBlock from "./ResearchBookmarkBlock.tsx";
 import { importResearchMediaBlock } from "../state/importResearchMediaBlock.ts";
 import { mediaBlockFileKind } from "../domain/researchMediaFormats.ts";
-import { researchMediaClient } from "../state/researchMediaClient.ts";
+import { useNoteExport } from "./useNoteExport.tsx";
 import { readResearchImageDrag, researchImageDragType } from "../state/researchImageDrag.ts";
-import {
-  createBrowserMediaArchive,
-  releaseBrowserMediaArchive,
-} from "../state/researchMediaArchive.ts";
 import {
   researchLibraryImageSources,
   type ResearchLibraryImage,
@@ -165,6 +160,10 @@ import ResearchNoteMoreMenu, {
   type ResearchNoteMenuAction,
 } from "./ResearchNoteMoreMenu.tsx";
 import ResearchNoteWidth from "./ResearchNoteWidth.tsx";
+import ResearchNotePages from "./ResearchNotePages.tsx";
+import { useNotePageView } from "../state/useNotePageView.ts";
+import ResearchDecorationBlock from "./ResearchDecorationBlock.tsx";
+import { createResearchDecoration } from "../domain/researchDecoration.ts";
 import { useNoteWidth } from "../state/useNoteWidth.ts";
 import ResearchTheoryMap from "./ResearchTheoryMap.tsx";
 import ResearchTheoryDocuments from "./ResearchTheoryDocuments.tsx";
@@ -217,6 +216,7 @@ import {
   type ResearchOutlineHeading,
 } from "../domain/researchOutline.ts";
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
+import { ResearchWordCount, WordCountScope } from "./ResearchWordCount.tsx";
 import { resolveResearchNoteAtom, type ResearchNoteAtomAddress } from '../domain/researchNoteAtoms.ts';
 import ResearchReadingPane from './ResearchReadingPane.tsx';
 import { readingTargetElement, whenReadingTargetIsReady, type ReadingContentTarget } from './researchReadingTarget.ts';
@@ -653,6 +653,7 @@ export default function ResearchNotebook({
     notesInLibrary[0] ??
     state.notes[0] ?? emptyNote;
   const citationNumbers = useMemo(() => researchNoteCitationNumbers(note, state.notes), [note, state.notes]);
+  const [paged, setPaged] = useNotePageView(workspace.profile.id, note, scrollRef);
   useLayoutEffect(
     () => () => {
       externalInsertion.current?.abort();
@@ -1139,7 +1140,7 @@ export default function ResearchNotebook({
     if (!element) return;
     const row = blockInsertionMenus.current.get(insertedBlockRef.current);
     insertedBlockRef.current = null;
-    element.scrollIntoView({ block: "nearest" });
+    element.scrollIntoView({ block: element.closest(".research-sheet-boundary") ? "center" : "nearest" });
     // Let a text row focus its editor directly, avoiding a focus/blur cycle on the preview.
     if (row?.beginEdit()) return;
     const focusTarget = element.querySelector<HTMLElement>(
@@ -1445,7 +1446,7 @@ export default function ResearchNotebook({
     position: BlockInsertPosition = "above",
     targetArea?: TheoryContentArea,
     targetContainer?: ResearchBlockContainer,
-    { provider, calloutFormat, noteEmbed }: BlockInsertOptions & { noteEmbed?: ResearchNoteEmbedBlock } = {},
+    { provider, calloutFormat, noteEmbed, decorationKind }: BlockInsertOptions & { noteEmbed?: ResearchNoteEmbedBlock } = {},
   ) => {
     if (type === "evidence" && !citation) return;
     if (type === 'noteEmbed' && !noteEmbed) {
@@ -1484,7 +1485,9 @@ export default function ResearchNotebook({
     }
     if (!adjacentBlockId && targetArea && !container)
       beforeBlockId = sectionInsertionBefore(currentNote.blocks, targetArea);
-    const block: ResearchNotebookBlock | null = noteEmbed ?? (
+    const block: ResearchNotebookBlock | null = type === "decoration"
+      ? createResearchDecoration(crypto.randomUUID(), decorationKind)
+      : noteEmbed ?? (
       type === "external" && external
         ? { id: crypto.randomUUID(), type: "external" as const, ...external }
         : createResearchContentBlock(type, citation));
@@ -1601,7 +1604,9 @@ export default function ResearchNotebook({
     const location = owner && findResearchBlock(owner.blocks, adjacentBlockId);
     if (!owner || !location) return;
     const beforeId = position === "below" ? location.siblings[location.index + 1]?.id : adjacentBlockId;
-    let block: ResearchNotebookBlock | null = type === "external" && external
+    const block: ResearchNotebookBlock | null = type === "decoration"
+      ? createResearchDecoration(crypto.randomUUID(), options?.decorationKind)
+      : type === "external" && external
       ? { id: crypto.randomUUID(), type: "external", ...external }
       : createResearchContentBlock(type, citation);
     if (!block) return;
@@ -1787,8 +1792,9 @@ export default function ResearchNotebook({
       removeBlock();
       return;
     }
-    const summary =
-      block.type === "examples"
+    const summary = block.type === "decoration"
+      ? block.kind === "pageBreak" ? t("分页符") : t("空白块")
+      : block.type === "examples"
         ? t`标签页组及其中的 ${block.tabs.length} 个标签和全部内容`
         : block.type === "callout" && block.blocks?.length
           ? t`提示块及其中的 ${block.blocks.length} 个子内容块`
@@ -1883,49 +1889,7 @@ export default function ResearchNotebook({
     setPendingDeleteNoteId(note.id);
   };
 
-  const exportNote = () => {
-    const url = URL.createObjectURL(
-      new Blob([serializeResearchMarkdown(note, state.symbols, state.notes, state.terms, state.literature)], {
-        type: "text/markdown;charset=utf-8",
-      }),
-    );
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `${note.title.replace(/[\\/:*?"<>|]/g, "-") || "research-note"}.md`;
-    anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-  const exportNoteWithMedia = async () => {
-    try {
-      const current = library.controller.getSnapshot();
-      const snapshot = await controller.completeNotebook();
-      let archive: Blob | undefined;
-      const url = current.directory
-        ? await researchMediaClient.export(
-            current.directory,
-            snapshot,
-            "markdown",
-            note.id,
-          )
-        : ((archive = await createBrowserMediaArchive(
-            snapshot,
-            "markdown",
-            note.id,
-          )),
-          URL.createObjectURL(archive));
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `${note.title.replace(/[\\/:*?"<>|]/g, "-") || "research-note"}.zip`;
-      anchor.click();
-      if (archive)
-        setTimeout(() => {
-          URL.revokeObjectURL(url);
-          void releaseBrowserMediaArchive(archive!).catch(() => {});
-        }, 60000);
-    } catch (cause) {
-      setImportError(cause instanceof Error ? cause.message : "附件导出失败。");
-    }
-  };
+  const noteExport = useNoteExport(controller, note);
 
   const openInNewPage = () => {
     const url = new URL(window.location.href);
@@ -1991,6 +1955,7 @@ export default function ResearchNotebook({
       protectedFormula={!readOnly && containsReferencedFormula([block])}
     >
       {block.type !== "heading" && block.type !== "paragraph" && block.type !== "markdown" && block.type !== "list" && <>
+      {block.type === "decoration" && <ResearchDecorationBlock block={block} readOnly={readOnly} onPatch={patch => patchBlock(block.id, patch)} />}
       {block.type === "callout" && (
         <ResearchCallout
           block={block}
@@ -2451,9 +2416,10 @@ export default function ResearchNotebook({
             onChange(patchTheoryMapView(state, { open: !map.open }));
           }}
           onImport={() => importRef.current?.click()}
-          onExport={exportNote}
+          exporting={noteExport.busy}
+          onExport={() => void noteExport.run("md")}
           onCopyLink={() => copyNoteDestination({ libraryId: workspace.profile.id, noteId: note.id })}
-          onExportMedia={() => void exportNoteWithMedia()}
+          onExportMedia={() => void noteExport.run("zip")}
           onDelete={deleteNote}
           extraActions={[...integration.catalog.filter(plugin => integration.plugins[plugin.id] === 'enabled').flatMap(plugin => (plugin.exporters ?? []).map(exporter => ({
             id: `export:${plugin.id}:${exporter.id}`, label: t(exporter.label), icon: <ExternalLink size={15} />,
@@ -2919,6 +2885,7 @@ export default function ResearchNotebook({
       <ResearchVariableRecipeContext.Provider value={inspectRecipe}>
         <div ref={notebookShell} className="research-notebook-shell" hidden={settingsSection !== null}>
           <IntegrationNotice />
+          {noteExport.feedback}
           {publicationError && <p className="research-notebook-import-error" role="alert">{localizeError(publicationError)}</p>}
           <input
             ref={importRef}
@@ -3125,6 +3092,7 @@ export default function ResearchNotebook({
                       {readingPanes.map((pane, index) => {
                         if (pane.id === "primary") return wrapReadingPane(pane.id, index, primaryPane ? (
                         <ResearchNoteLinkContext.Provider value={primaryLinkContext}>
+                          <WordCountScope noteId={note.id}>
                           <section
                             ref={saveFocus}
                             tabIndex={-1}
@@ -3203,6 +3171,7 @@ export default function ResearchNotebook({
                                 {!compactHeader && noteActions}
                                 {windowActions}
                                 {widthTrigger && !settingsSection && <ResearchNoteWidth trigger={widthTrigger} width={noteWidth}
+                                  paged={paged} onLayout={setPaged}
                                   onChange={setNoteWidth} onClose={restore => {
                                     if (restore) widthTrigger.focus({ preventScroll: true });
                                     setWidthTrigger(null);
@@ -3367,7 +3336,7 @@ export default function ResearchNotebook({
                                     aria-hidden={derivationHidden}
                                   >
                                     <div
-                                      className="research-note-scroll"
+                                      className={`research-note-scroll${paged ? " is-paper-view" : ""}`}
                                       ref={scrollRef}
                                       data-research-drop-area={
                                         separateTheoryContent
@@ -3381,12 +3350,11 @@ export default function ResearchNotebook({
                                           : "full")
                                       }
                                     >
-                                      <div
-                                        className="research-note-blocks research-note-blocks-with-controls"
+                                      <ResearchNotePages
                                         key={`${note.id}:${readOnly ? "read" : "edit"}`}
-                                      >
-                                        {separateTheoryContent
-                                          ? theoryReadingFlow(note.blocks).map(
+                                        blocks={note.blocks} paged={paged} readOnly={readOnly} renderBlock={renderBlock}
+                                        renderFlow={separateTheoryContent
+                                          ? blocks => theoryReadingFlow(blocks).map(
                                               (item) => {
                                                 if (item.kind === "content")
                                                   return renderBlock(
@@ -3442,9 +3410,8 @@ export default function ResearchNotebook({
                                                 );
                                               },
                                             )
-                                          : note.blocks.map((block) =>
-                                              renderBlock(block),
-                                            )}
+                                          : undefined}
+                                      >
                                         {!readOnly && (
                                           <div
                                             key={note.id}
@@ -3482,7 +3449,7 @@ export default function ResearchNotebook({
                                               {t("这篇笔记暂无内容。")}</p>
                                           )}
                                         <ResearchBibliography numbers={citationNumbers} entries={state.literature ?? []} />
-                                      </div>
+                                      </ResearchNotePages>
                                     </div>
                                   </div>
                                   {isFoundation && (
@@ -3514,6 +3481,7 @@ export default function ResearchNotebook({
                               role="contentinfo"
                               aria-label={t("笔记信息")}
                             >
+                              <ResearchWordCount note={note} />
                               <ResearchNoteReviewStatus
                                 state={state}
                                 note={note}
@@ -3541,6 +3509,7 @@ export default function ResearchNotebook({
                               </span>
                             </footer>
                           </section>
+                          </WordCountScope>
                         </ResearchNoteLinkContext.Provider>
                       ) : (
                         <div className="research-reading-empty">

@@ -14,6 +14,7 @@ import { literatureReferencesInMarkdown, normalizeLiterature, registerLiterature
 import { deferredDependencies } from "./researchNoteCatalog.ts";
 import { containsReferencedFormula, createResearchFormulaConsumerIndex } from "./researchFormulaLinks.ts";
 import { createResearchFlow } from "./researchFlow.ts";
+import { createResearchDecoration, serializeDecorationMarkdown, type ResearchDecorationBlock } from "./researchDecoration.ts";
 import { isResearchRichBlock, normalizeResearchRichBlock, serializeResearchRichMarkdown, type ResearchRichContentBlock } from "./researchRichContent.ts";
 import { remapLocalResearchAtomLinks, researchNoteLinkMarkdown, researchNoteLinkUrl } from './researchNoteLinks.ts';
 import { formulaLatexError } from "./formulaLatex.ts";
@@ -123,6 +124,7 @@ export type ResearchNotebookBlock = (
   | ResearchCalloutBlock
   | ResearchExamplesBlock
   | ResearchFormulaBlock
+  | ResearchDecorationBlock
   | ResearchMediaBlock
   | ResearchBookmarkBlock
   | ResearchRichContentBlock
@@ -303,7 +305,8 @@ type ResearchEvidenceContext = Omit<
   "id" | "type" | "note"
 >;
 
-function researchBlockText(block: ResearchNotebookBlock) {
+export function researchBlockText(block: ResearchNotebookBlock) {
+  if (block.type === "decoration") return "";
   if (block.type === 'noteEmbed') return noteEmbedBlockLabel(block);
   if (block.type === 'external') return externalContentText(block);
   if (block.type === "diagram" && block.code.trim() && block.strokes.length) return [serializeResearchRichMarkdown({ ...block, mode: "mermaid" }), serializeResearchRichMarkdown({ ...block, mode: "drawing" })].join("\n\n");
@@ -384,6 +387,7 @@ function convertResearchBlockContent(
   evidence?: ResearchEvidenceContext,
 ): ResearchNotebookBlock | null {
   if (researchContentType(block) === type) return block;
+  if (type === "decoration") return block.type === "paragraph" && isBlankResearchText(block.text) ? createResearchDecoration(block.id) : null;
   if (flattenResearchBlocks([block]).some(item => item.type === "callout" && item.blocks?.length)) return null;
   if (type === "flow") return createResearchFlow(block.id, id(), block.type === "callout" ? calloutTitleText(block) : "", block.type === "callout" ? block.text : researchBlockText(block), block.type === "callout" ? block.appearance : undefined);
   const text = researchBlockText(block);
@@ -456,6 +460,7 @@ export function createResearchContentBlock(
   evidence?: ResearchEvidenceContext,
 ): ResearchNotebookBlock | null {
   const blockId = id();
+  if (type === "decoration") return createResearchDecoration(blockId);
   if (type === 'external' || type === 'noteEmbed') return null;
   if (type === "image" || type === "audio" || type === "video" || type === "pdf" || type === "file") return { id: blockId, type: "media", kind: type };
   if (type === "flow") return createResearchFlow(blockId, id());
@@ -581,7 +586,7 @@ export function restoreRemovedResearchBlock(
   return hasInvalidReference ? state : next;
 }
 
-const isBlankResearchText = (text: string) => /^[\s\u200b]*$/u.test(text);
+export const isBlankResearchText = (text: string) => /^[\s\u200b]*$/u.test(text);
 
 /** Commit finished edits so selecting and replacing all text never removes the editor mid-input. */
 export function commitResearchTextBlock(
@@ -647,6 +652,10 @@ function validBlockContent(value: unknown): ResearchNotebookBlock | null {
   const block = value as Record<string, unknown>;
   if (typeof block.id !== "string" || typeof block.type !== "string")
     return null;
+  if (block.type === "decoration") {
+    if (block.kind !== "spacer" && block.kind !== "pageBreak") return null;
+    return createResearchDecoration(block.id, block.kind, typeof block.height === "number" ? block.height : undefined);
+  }
   if (block.type === 'noteEmbed') {
     try { return normalizeNoteEmbed(block); }
     catch { return { id: block.id, type: 'paragraph', text: JSON.stringify(block) }; }
@@ -1159,6 +1168,7 @@ export function serializeResearchMarkdown(
   const renderBlocks = (blocks: ResearchNotebookBlock[], ownerNoteId = note.id, path: string[] = []): string =>
     blocks.map(block => renderBlock(block, ownerNoteId, path)).join("\n\n");
   const renderBlock = (block: ResearchNotebookBlock, ownerNoteId = note.id, path: string[] = []): string => {
+    if (block.type === "decoration") return serializeDecorationMarkdown(block);
     if (block.type === 'noteEmbed') {
       const address = JSON.stringify([ownerNoteId, block.id]);
       const error = path.includes(address) ? '循环引用已停止展开。' : noteEmbedSelectionError(notes, { noteId: ownerNoteId, blockId: block.id }, block, false);
@@ -1257,8 +1267,8 @@ export function serializeResearchMarkdown(
     ? cleanResearchMarkdownReferences(originalReadable, { notes, symbols, terms }, "combined-terms")
     : originalReadable;
   const readable = renderLiteratureMarkdown(withTerms, literature);
-  const snapshot = readable !== originalReadable || readable.includes(`${researchNoteLinkUrl(note.id)}?atom=`) || flattenResearchBlocks(note.blocks).some(
-    (block) => block.type === "noteEmbed" || block.type === "external" || block.type === "examples" || block.type === "media" || block.type === "bookmark" || isResearchRichBlock(block)
+  const snapshot = readable !== originalReadable || readable.includes(`${researchNoteLinkUrl(note.id)}?`) || flattenResearchBlocks(note.blocks).some(
+    (block) => block.type === "noteEmbed" || block.type === "external" || block.type === "examples" || block.type === "media" || block.type === "bookmark" || block.type === "decoration" || isResearchRichBlock(block)
       || block.type === "callout" && !!block.blocks?.length
       || block.type === "formula" && (typeof block.showExplanation === "boolean" || !!block.conditions?.trim() || !!block.derivationReferences?.length),
   )

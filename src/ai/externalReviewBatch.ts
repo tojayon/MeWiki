@@ -1,13 +1,21 @@
 import type { LibraryDeltaWrite, LibraryWriteReceipt } from '../state/researchLibraryDelta.ts';
+import { findResearchBlock, researchContainerId } from '../domain/researchBlockTree.ts';
 import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
 import type { AiConversationSummary } from './conversations.ts';
 import { AI_SESSION_PROPOSAL_LIMIT } from './limits.ts';
 import type { AiNativeProposal } from './nativeProposals.ts';
-import { applyExternalEdit, reviewAddresses, undoExternalEdit, versionFields, versionPair } from './reviewMerge.ts';
+import { proposalDependencies, withProposalDependencies } from './proposalDependencies.ts';
+import { applyExternalEdit, reviewAddresses, suggestedFields, undoExternalEdit, versionFields, versionPair } from './reviewMerge.ts';
+import { nativeEditTarget, nativeEntity, type AiNativeTarget } from './nativeEdits.ts';
 import { externalEditActions, type ExternalReview, type ReviewEvent } from './reviewEvents.ts';
 import type { AiSession } from './session.ts';
 
-export interface ReviewTarget { noteId: string; title: string; ids: string[] }
+export type ReviewTargetType = 'note' | 'literature' | 'symbol' | 'term';
+export interface ReviewTarget { noteId: string; targetType?: ReviewTargetType; title: string; ids: string[]; createIn?: 'foundation' | 'research' }
+function reviewTargetType({ target }: AiNativeProposal): ReviewTargetType {
+  if (target === 'map') throw new Error(reviewChanged);
+  return target;
+}
 export interface ExternalReviewSummary { submittedAt: string; targets: ReviewTarget[] }
 export interface ReviewBatch extends ReviewTarget {
   conversationId: string; submittedAt: string; revision?: string;
@@ -34,10 +42,13 @@ export function isReviewSummary(value: ExternalReviewSummary | undefined): value
       !Array.isArray(value.targets) || value.targets.length > AI_SESSION_PROPOSAL_LIMIT) return false;
   const ids = new Set<string>(), notes = new Set<string>();
   for (const target of value.targets) {
-    if (!target || typeof target.noteId !== 'string' || !target.noteId || notes.has(target.noteId) ||
+    const groupKey = JSON.stringify([target?.targetType ?? 'note', target?.noteId]);
+    if (!target || typeof target.noteId !== 'string' || !target.noteId || notes.has(groupKey) ||
+        (target.targetType !== undefined && !['note', 'literature', 'symbol', 'term'].includes(target.targetType)) ||
+        (target.createIn !== undefined && target.createIn !== 'foundation' && target.createIn !== 'research') ||
         typeof target.title !== 'string' || !Array.isArray(target.ids) || !target.ids.length ||
         ids.size + target.ids.length > AI_SESSION_PROPOSAL_LIMIT) return false;
-    notes.add(target.noteId);
+    notes.add(groupKey);
     for (const id of target.ids) {
       if (typeof id !== 'string' || !id || ids.has(id)) return false;
       ids.add(id);
@@ -54,8 +65,8 @@ export function externalSubmission(session: AiSession) {
   const submitted = external && new Set(external.proposalIds);
   const ignored = new Set(session.history.flatMap(item => item.activity?.proposalIds ?? []));
   const proposals = session.proposals.filter((item): item is AiNativeProposal =>
-    item.kind === 'native' && item.libraryId === session.libraryId && item.target === 'note' && !!item.targetId &&
-    item.edit.noteId === item.targetId && externalEditActions.has(item.edit.action) &&
+    item.kind === 'native' && item.libraryId === session.libraryId && !!item.targetId &&
+    nativeEditTarget(item.edit).target === item.target && nativeEditTarget(item.edit).id === item.targetId && externalEditActions.has(item.edit.action) &&
     (!submitted || submitted.has(item.id)) && !ignored.has(item.id));
   return { submittedAt, proposals };
 }
@@ -64,7 +75,7 @@ export function submissionBatches(session: AiSession, ids: string[]): ReviewBatc
   if (!submission || !session.conversationId) throw new Error(reviewChanged);
   const selected = new Set(ids);
   const batches = submission.proposals.filter(item => selected.has(item.id)).map(item => ({
-    ids: [item.id], noteId: item.targetId, title: item.title,
+    ids: [item.id], noteId: item.targetId, targetType: reviewTargetType(item), title: item.title,
     conversationId: session.conversationId!, submittedAt: submission.submittedAt,
   }));
   if (!ids.length || batches.length !== ids.length) throw new Error(reviewChanged);
@@ -79,7 +90,9 @@ export function recordExternalAdjustment(session: AiSession, original: AiNativeP
   }] };
 }
 
-function adjustmentFields({ edit }: AiNativeProposal) {
+function adjustmentFields(proposal: AiNativeProposal) {
+  const { edit } = proposal;
+  if (edit.action === 'note-create') return suggestedFields(proposal);
   return edit.action === 'tab-update' || edit.action === 'tab-insert' ? { title: edit.title } : edit.fields;
 }
 
@@ -90,10 +103,13 @@ export function summarizeExternalReview(session: AiSession): ExternalReviewSumma
   for (const proposal of review.proposals) {
     if (reviewStatus(session, proposal.id) !== 'pending') continue;
     const noteId = proposal.targetId;
-    const title = proposal.before && 'title' in proposal.before ? proposal.before.title : proposal.title;
-    const target = targets.get(noteId) ?? { noteId, title, ids: [] };
+    const targetType = reviewTargetType(proposal);
+    const groupKey = JSON.stringify([targetType, noteId]);
+    const title = (proposal.before && 'title' in proposal.before ? proposal.before.title : proposal.title) || proposal.title;
+    const target: ReviewTarget = targets.get(groupKey) ?? { noteId, targetType, title, ids: [] };
+    if (proposal.edit.action === 'note-create') target.createIn = proposal.edit.fields.library === 'foundation' ? 'foundation' : 'research';
     target.ids.push(proposal.id);
-    targets.set(noteId, target);
+    targets.set(groupKey, target);
   }
   return { submittedAt: review.submittedAt, targets: [...targets.values()] };
 }
@@ -103,9 +119,10 @@ export function groupReviewBatches(sessions: AiConversationSummary[]) {
   for (const { conversationId, review, reviewRevision } of sessions) {
     if (!conversationId || !isReviewSummary(review)) continue;
     for (const target of review.targets) {
-      const batches = notes.get(target.noteId) ?? [];
+      const targetKey = JSON.stringify([target.targetType ?? 'note', target.noteId]);
+      const batches = notes.get(targetKey) ?? [];
       batches.push({ ...target, conversationId, submittedAt: review.submittedAt, revision: reviewRevision });
-      notes.set(target.noteId, batches);
+      notes.set(targetKey, batches);
     }
   }
   return [...notes.values()].map(batches => batches.sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)))
@@ -138,7 +155,7 @@ export function reviewMetadata(session: AiSession): ExternalReview {
 }
 
 export interface ReviewProblem {
-  conversationId: string; noteId: string; proposalId: string; message: string;
+  conversationId: string; noteId: string; targetType?: ReviewTargetType; proposalId: string; message: string;
 }
 export interface ReviewDecision {
   action: 'apply' | 'archive' | 'restore' | 'resolve' | 'undo';
@@ -198,6 +215,24 @@ function recordDecision(session: AiSession, proposal: AiNativeProposal, event: R
     externalReview: { ...external, events: [...external.events ?? [], event] } };
 }
 
+/** A deletion and a conflicting edit inside it must both stay out of the safe subset.
+ * Only link ancestor scopes that are actually being deleted in this selection. */
+function deletionScopes({ target, targetId, before, edit }: AiNativeProposal) {
+  if (target !== 'note' || !before || !('blocks' in before)) return [];
+  const key = (block?: string, tab?: string) => JSON.stringify(['deletion', targetId, block, tab]);
+  const scopes = [key()];
+  const id = edit.blockId ?? (edit.container && researchContainerId(edit.container));
+  if (!id) return scopes;
+  for (const parent of findResearchBlock(before.blocks, id)?.path ?? []) {
+    scopes.push(key(researchContainerId(parent)));
+    if ('tabId' in parent) scopes.push(key(parent.exampleBlockId, parent.tabId));
+  }
+  scopes.push(key(id));
+  const tab = edit.tabId ?? (edit.container && 'tabId' in edit.container ? edit.container.tabId : undefined);
+  if (tab) scopes.push(key(id, tab));
+  return scopes;
+}
+
 /** Preflight the full selection. A conflicting pair is excluded together from the optional safe subset. */
 export function planExternalApprovals(state: ResearchNotebookState, libraryId: string, selection: ReviewSelection[],
   snapshots: ReviewSnapshot[], decision: ReviewDecision = { action: 'apply' }) {
@@ -212,7 +247,35 @@ export function planExternalApprovals(state: ResearchNotebookState, libraryId: s
   const key = (item: ReviewProblem) => JSON.stringify([item.conversationId, item.proposalId]);
   const byId = new Map(tasks.map(item => [item.session.conversationId!, { revision: item.revision, session: item.session }]));
   let notebook = state, sameCount = 0;
-  const steps = tasks.flatMap(task => task.proposals.map(proposal => ({ proposal, row: byId.get(task.session.conversationId!)! })));
+  // Staged symbols can be linked from terms, and earlier note drafts can reference both.
+  const order = (proposal: AiNativeProposal) => {
+    // Apply inserts against the original order, then remove the requested
+    // siblings. A library change must not invalidate other edits to this note.
+    if (proposal.edit.action === 'block-delete' || proposal.edit.action === 'tab-delete') return 3;
+    if (proposal.edit.action === 'block-move' || proposal.edit.action === 'tab-move') return 4;
+    if (proposal.edit.action === 'note-update' && 'library' in proposal.edit.fields) return 5;
+    if (proposal.edit.action === 'note-delete') return 6;
+    if (proposal.before !== null) return 2;
+    if (proposal.target === 'symbol' || proposal.target === 'literature') return 0;
+    return proposal.target === 'term' ? 1 : 2;
+  };
+  const steps = tasks.flatMap(task => {
+    const conversationId = task.session.conversationId!;
+    let proposals = task.proposals;
+    const graph = proposalDependencies(proposals);
+    if (action === 'apply') {
+      proposals.sort((a, b) => order(a) - order(b));
+      try { proposals = withProposalDependencies(proposals, proposals, false, graph); }
+      catch (error) {
+        for (const proposal of proposals) {
+          const issue = { conversationId, proposalId: proposal.id, noteId: proposal.targetId, targetType: reviewTargetType(proposal),
+            message: error instanceof Error ? error.message : reviewChanged };
+          issues.set(key(issue), issue);
+        }
+      }
+    }
+    return proposals.map(proposal => ({ proposal, row: byId.get(conversationId)!, prerequisites: graph.get(proposal.id) ?? [] }));
+  });
   if (action === 'undo') {
     const order = ({ proposal, row }: typeof steps[number]) => row.session.externalReview?.events?.findLast(e =>
       e.proposalId === proposal.id && (e.action === 'apply' || e.action === 'resolve'))?.at ?? row.session.updatedAt ?? '';
@@ -220,13 +283,16 @@ export function planExternalApprovals(state: ResearchNotebookState, libraryId: s
       (a.row === b.row ? b.row.session.changes.findIndex(c => c.proposalId === b.proposal.id) -
         a.row.session.changes.findIndex(c => c.proposalId === a.proposal.id) : 0));
   }
+  const deleting = new Set(steps.flatMap(({ proposal }) =>
+    proposal.target === 'note' && proposal.edit.action.endsWith('-delete') ? deletionScopes(proposal).slice(-1) : []));
   for (const { proposal, row } of steps) {
     const { session } = row;
     const { id, targetId, edit } = proposal;
     const addresses = reviewAddresses(edit);
-    const problem: ReviewProblem = { conversationId: session.conversationId!, proposalId: id, noteId: targetId, message: '' };
+    if (deleting.size) addresses.push(...deletionScopes(proposal).filter(scope => deleting.has(scope)));
+    const problem: ReviewProblem = { conversationId: session.conversationId!, proposalId: id, noteId: targetId, targetType: reviewTargetType(proposal), message: '' };
     const event: ReviewEvent = { action, at, proposalId: id, group, baseRevision: decision.baseRevision };
-    const current = () => versionFields(notebook.notes.find(note => note.id === targetId), edit);
+    const current = () => versionFields(nativeEntity(notebook, proposal.target as AiNativeTarget, targetId) as Record<string, unknown> | null, edit);
     try {
       if (action === 'archive' || action === 'restore') {
         row.session = recordDecision(session, proposal, event);
@@ -262,6 +328,18 @@ export function planExternalApprovals(state: ResearchNotebookState, libraryId: s
         if (!peers.some(item => issues.has(key(item)))) continue;
         for (const item of peers) if (!issues.has(key(item)))
           issues.set(key(item), { ...item, message: '所选建议修改了同一处内容，请逐项核对。' });
+      }
+      // A failed source must not leave a link in the safe subset, even when its ID collided
+      // with unrelated existing content. Undo has the reverse dependency direction.
+      for (const { proposal, row, prerequisites } of steps) {
+        const conversationId = row.session.conversationId!;
+        for (const parent of prerequisites) {
+          const [first, next] = action === 'undo' ? [proposal.id, parent] : [parent, proposal.id];
+          if (!issues.has(JSON.stringify([conversationId, first])) || issues.has(JSON.stringify([conversationId, next]))) continue;
+          const affected = row.session.proposals.find(item => item.id === next)!;
+          const issue = { conversationId, proposalId: next, noteId: affected.targetId, message: '关联建议存在冲突，请先核对引用来源。' };
+          issues.set(key(issue), issue);
+        }
       }
     } while (issues.size !== previousSize);
     const safe = selection.map(request => ({ ...request,

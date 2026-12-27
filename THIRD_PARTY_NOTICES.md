@@ -6,10 +6,10 @@ MeWiki 自有源码和文档采用 [MIT](LICENSE)。依赖、字体、原生库�
 
 ## 范围
 
-- 锁定依赖安装位置：**422**；直接运行依赖：**37**；直接开发依赖：**15**。
-- 本机已安装位置：**345**；归档声明文件：**358**。
-- 锁定但本机未安装的位置：**77**，这些位置未收集声明原文。
-- 许可证字段需人工核对：**1**；已安装但未找到根目录声明文件的位置：**5**，均详见完整清单。
+- 锁定依赖安装位置：**549**；直接运行依赖：**40**；直接开发依赖：**16**。
+- 本机已安装位置：**462**；归档声明文件：**471**。
+- 锁定但本机未安装的位置：**87**，这些位置未收集声明原文。
+- 许可证字段需人工核对：**1**；已安装但未找到根目录声明文件的位置：**10**，均详见完整清单。
 
 [完整依赖清单](docs/open-source/dependency-licenses.json)记录精确版本、依赖位置、运行/开发范围、安装情况和声明文件名；[已收集的声明原文](docs/licenses/THIRD_PARTY_LICENSES.txt)逐份保留当前安装包的文本。这是发布审阅材料，尚未构成完整的二进制分发许可核验。
 
@@ -17,11 +17,14 @@ MeWiki 自有源码和文档采用 [MIT](LICENSE)。依赖、字体、原生库�
 
 | 包 | 锁定版本 | 用途范围 | 许可证字段 |
 | --- | --- | --- | --- |
+| @aws-sdk/client-s3 | 3.1188.0 | 运行 | Apache-2.0 |
 | @dagrejs/dagre | 3.1.3 | 运行 | MIT |
 | @fontsource-variable/noto-sans-sc | 5.3.1 | 运行 | OFL-1.1 |
 | @fontsource-variable/noto-serif-sc | 5.3.1 | 运行 | OFL-1.1 |
+| @modelcontextprotocol/sdk | 1.32.2 | 运行 | MIT |
 | @noble/hashes | 2.4.0 | 运行 | MIT |
 | @playwright/test | 1.64.1 | 开发 | Apache-2.0 |
+| @tauri-apps/cli | 2.12.6 | 开发 | Apache-2.0 OR MIT |
 | @types/katex | 0.16.8 | 开发 | MIT |
 | @types/mdast | 4.0.4 | 开发 | MIT |
 | @types/node | 24.19.2 | 开发 | MIT |
@@ -61,6 +64,7 @@ MeWiki 自有源码和文档采用 [MIT](LICENSE)。依赖、字体、原生库�
 | remark-gfm | 4.0.1 | 运行 | MIT |
 | remark-math | 6.0.0 | 运行 | MIT |
 | remark-parse | 11.0.0 | 运行 | MIT |
+| saxes | 6.0.0 | 运行 | ISC |
 | sharp | 0.35.5 | 运行 | Apache-2.0 |
 | typescript | 6.0.3 | 开发 | Apache-2.0 |
 | unified | 11.0.5 | 运行 | MIT |

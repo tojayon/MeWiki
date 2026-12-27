@@ -34,6 +34,20 @@ function expectConflict(operation: () => unknown) {
   throw new Error('Expected a conflict');
 }
 describe('external review version control', () => {
+  it('does not turn a concurrently resized spacer into a page break or undo a later resize', () => {
+    const spacer = (height: number) => updateResearchNote(base, noteId, { blocks: [{ id: blockId, type: 'decoration', kind: 'spacer', height }] });
+    const initial = spacer(52);
+    const replace = batch([createNativeProposal(initial, library, { action: 'block-update', noteId, blockId, fields: { kind: 'pageBreak' } })]);
+    const requested = selection([replace]);
+    expectConflict(() => planExternalApprovals(spacer(84), library, requested, [replace]));
+    const applied = planExternalApprovals(initial, library, requested, [replace]);
+    expectConflict(() => planExternalApprovals(spacer(84), library, requested, applied.updates, { action: 'undo' }));
+    const reverted = planExternalApprovals(applied.notebook, library, requested, applied.updates, { action: 'undo' });
+    expect(reverted.notebook.notes).toEqual(initial.notes);
+    const replayed = planExternalApprovals(reverted.notebook, library, requested, reverted.updates);
+    expect(replayed.notebook.notes.find(note => note.id === noteId)!.blocks).toEqual([{ id: blockId, type: 'decoration', kind: 'pageBreak' }]);
+  });
+
   it('composes independent changes to one paragraph and preserves the original submission on disk', () => {
     const a = batch([update('甲负责记录，乙负责归档。')], 1000);
     const b = batch([update('甲负责采集，乙负责分析。')]);

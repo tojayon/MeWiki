@@ -105,6 +105,7 @@ export function normalizeExampleTabs(
 
 export function examplesText(block: ResearchExamplesBlock): string {
   const text = (child: ResearchNotebookBlock): string => {
+    if (child.type === "decoration") return "";
     if (isResearchRichBlock(child)) return researchRichText(child);
     if (child.type === "bookmark") return [child.title, child.description, child.siteName, child.url].filter(Boolean).join("\n");
     if (child.type === "media") return [child.alt, child.caption, child.legacySource, child.source?.type === "asset" ? `webbench-asset:${child.source.assetId}` : child.source?.url].filter(Boolean).join("\n");

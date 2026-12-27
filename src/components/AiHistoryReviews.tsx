@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Archive, CheckCheck, ChevronRight, FileText, MessageSquare } from 'lucide-react';
+import { Archive, BookOpen, CheckCheck, ChevronRight, FileText, LibraryBig, MessageSquare, Sigma } from 'lucide-react';
 import type { ResearchNote } from '../domain/researchNotebook.ts';
 import type { AiConversationSummary } from '../ai/conversations.ts';
 import { groupReviewBatches, type ReviewBatch, type ReviewConflict, type ReviewDecision } from '../ai/externalReviewBatch.ts';
@@ -17,8 +17,10 @@ export interface HistoryReviewActions {
   open: (conversationId: string, proposalId?: string) => void;
 }
 
+const targetIcons = { note: FileText, literature: LibraryBig, symbol: Sigma, term: BookOpen };
+
 function key(batch: ReviewBatch) {
-  return JSON.stringify([batch.conversationId, batch.noteId, batch.ids]);
+  return JSON.stringify([batch.conversationId, batch.targetType ?? 'note', batch.noteId, batch.ids]);
 }
 
 function Selection({ name, items, selected, disabled, onToggle }: {
@@ -39,7 +41,12 @@ export function AiHistoryReviews({ sessions, actions, disabled }: {
   const [expanded, setExpanded] = useState(new Set<string>());
   const groups = groupReviewBatches(sessions);
   if (!groups.length) return null;
-  const labels = groups.map(([first]) => actions.notes.get(first.noteId)?.title || first.title || t('未命名笔记'));
+  const labels = groups.map(([first]) => {
+    if (first.targetType === 'literature') return `${t('文献')} · ${first.title || t('文献待填写')}`;
+    if (first.targetType === 'symbol') return `${t('符号')} · ${first.title || t('未命名')}`;
+    if (first.targetType === 'term') return `${t('术语')} · ${first.title || t('未命名')}`;
+    return actions.notes.get(first.noteId)?.title || first.title || t('未命名笔记');
+  });
   const counts = new Map<string, number>();
   for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
   const all = groups.flat(), selected = all.filter(item => selection.has(key(item)));
@@ -92,22 +99,26 @@ export function AiHistoryReviews({ sessions, actions, disabled }: {
       {groups.map((batches, groupIndex) => {
         const first = batches[0], id = first.noteId;
         const name = labels[groupIndex];
-        const note = actions.notes.get(id);
+        const kind = first.targetType ?? 'note', Icon = targetIcons[kind];
+        const note = kind === 'note' ? actions.notes.get(id) : undefined;
         const hint = counts.get(name)! > 1 ? [note?.tags?.[0], id.slice(-6)].filter(Boolean).join(' · ') : '';
         const title = hint ? name + ' · ' + hint : name;
         const size = batches.reduce((sum, batch) => sum + batch.ids.length, 0);
-        const open = expanded.has(id);
-        const problems = conflict?.problems.filter(item => item.noteId === id);
-        return <div key={id} className="mewiki-history-note" data-conflict={!!problems?.length || undefined}>
+        const targetKey = JSON.stringify([first.targetType ?? 'note', id]);
+        const open = expanded.has(targetKey);
+        const problems = conflict?.problems.filter(item => item.noteId === id && (item.targetType ?? 'note') === (first.targetType ?? 'note'));
+        return <div key={targetKey} className="mewiki-history-note" data-conflict={!!problems?.length || undefined}>
           <div className="mewiki-history-target">
             <Selection {...selectionProps} name={t`选择《${title}》的待审修改`} items={batches} />
             <button type="button" disabled={disabled} title={title} aria-expanded={open} onClick={() => {
               const next = new Set(expanded);
-              if (open) next.delete(id); else next.add(id);
+              if (open) next.delete(targetKey); else next.add(targetKey);
               setExpanded(next);
             }}>
-              <ChevronRight size={13} aria-hidden="true" /><FileText size={14} aria-hidden="true" />
-              <span>{name}</span>{hint && <span className="mewiki-history-distinction">{hint}</span>}<small>{t`${batches.length} 批 · ${size} 项`}</small>
+              <ChevronRight size={13} aria-hidden="true" /><Icon size={14} aria-hidden="true" />
+              <span>{name}</span>{hint && <span className="mewiki-history-distinction">{hint}</span>}<small>{first.createIn
+                ? <>{t('新建笔记')} · {first.createIn === 'foundation' ? t('基础理论') : t('研究记录')}</>
+                : t`${batches.length} 批 · ${size} 项`}</small>
             </button>
             {!!problems?.length && <button type="button" className="mewiki-history-fix" disabled={disabled}
               aria-label={t`核对《${title}》的冲突`} onClick={() => actions.versions(problems[0].conversationId, problems[0].proposalId)}>{t`${problems.length} 项冲突`}</button>}

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createNotebookFixture } from '../domain/testUtils/notebook.ts';
+import { defaultCalloutAppearance } from '../domain/researchCallout.ts';
 import { createNativeProposal, applyNativeProposal } from './nativeProposals.ts';
 import { nativeFingerprint } from './nativeEdits.ts';
-import { createAiSession, readAiSession, type AiSession } from './session.ts';
+import { createAiSession, readAiSession, restoreAiSessionSnapshot, type AiSession } from './session.ts';
 import { createTermEntry } from '../domain/researchTerms.ts';
 import { restoreNativeEffects } from './nativeEdits.ts';
 
@@ -15,6 +16,49 @@ function appliedSession() {
 }
 
 describe('native AI session recovery boundaries', () => {
+  it('keeps existing empty text rows at every depth through review, approval and undo', () => {
+    const state = createNotebookFixture(), noteId = 'fixture-definition';
+    const note = state.notes.find(item => item.id === noteId)!;
+    note.blocks.push(
+      { id: 'empty', type: 'paragraph', text: '' },
+      { id: 'heading', type: 'heading', level: 2, text: ' \u200b' },
+      { id: 'group', type: 'examples', tabs: [{ id: 'tab', title: '标签', blocks: [
+        { id: 'markdown', type: 'markdown', kind: 'markdown', text: '\n' },
+        { id: 'box', type: 'callout', title: '提示', text: '', appearance: { ...defaultCalloutAppearance }, blocks: [
+          { id: 'list', type: 'list', items: ['', ' '] },
+        ] },
+      ] }] },
+    );
+    for (const blockId of [noteId + ':text', 'empty']) {
+      const proposal = createNativeProposal(state, 'a', { action: 'block-update', noteId, blockId, fields: { text: '补充说明' } });
+      const draft = { ...createAiSession('a'), proposals: [proposal] };
+      expect(restoreAiSessionSnapshot('a', draft)).toEqual(draft);
+      const { state: next, change } = applyNativeProposal(state, proposal, 'a');
+      const approved = { ...draft, changes: [change], appliedIds: [proposal.id] };
+      const restored = restore(approved);
+      expect(restored).toEqual(approved);
+      expect(restoreNativeEffects(next, restored.changes[0].effects!).notes).toEqual(state.notes);
+    }
+  });
+
+  it('rejects malformed placeholders and empty inserted blocks even when the existing note has blanks', () => {
+    const state = createNotebookFixture(), noteId = 'fixture-definition';
+    const proposal = createNativeProposal(state, 'a', { action: 'block-insert', noteId, blockType: 'paragraph', fields: { text: '段落' } });
+    const session = { ...createAiSession('a'), proposals: [proposal] };
+    for (const invalid of [
+      { id: 'blank', type: 'paragraph', text: '', extra: true },
+      { id: 'blank', type: 'heading', text: '', level: 7 },
+      { id: 'blank', type: 'markdown', text: '' },
+      { id: 'blank', type: 'list', items: [1] },
+    ]) {
+      const bad = structuredClone(session);
+      (bad.proposals[0].before as { blocks: unknown[] }).blocks.push(invalid);
+      expect(restoreAiSessionSnapshot('a', bad)).toBeNull();
+    }
+    proposal.edit.block = { id: proposal.edit.generatedId, type: 'paragraph', text: '' };
+    expect(restoreAiSessionSnapshot('a', session)).toBeNull();
+  });
+
   it('restores valid reviewed edits and frozen map creations', () => {
     const session = appliedSession();
     expect(restore(session)).toEqual(session);

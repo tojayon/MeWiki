@@ -6,6 +6,8 @@ import * as localAiClient from '../ai/client.ts';
 import type { AiClient } from '../ai/client.ts';
 import { undoAiChange, type AiChange, type AiProposal } from '../ai/proposals.ts';
 import { aiProposalTargetKey, applyAiProposalGroup } from '../ai/proposalGroup.ts';
+import { withProposalDependencies } from '../ai/proposalDependencies.ts';
+import { useAiReviewConfirmation } from './useAiReviewConfirmation.tsx';
 import { rebaseAiReviewProposals, reviseAiProposal, type AiProposalAdjustment } from '../ai/reviewDecisions.ts';
 import { runAiTask, type AiRunProgress } from '../ai/runner.ts';
 import { createAiSession, isAiProposalApplied, readAiSession, type AiSession } from '../ai/session.ts';
@@ -95,7 +97,7 @@ function unavailableReason(snapshot: ResearchLibrarySnapshot, readOnly: boolean,
   return snapshot.cacheError;
 }
 function proposalLabel(proposal: AiProposal): string {
-  if (proposal.kind === 'native') return nativeOperationLabel(proposal.edit.action);
+  if (proposal.kind === 'native') return nativeOperationLabel(proposal.edit.action, proposal.before === null);
   if (proposal.kind === 'create') return t('创建笔记');
   if (proposal.kind === 'append') return t('追加内容');
   if (proposal.kind === 'replace-text') return t('修改文字块');
@@ -108,6 +110,7 @@ function toolLabel(tool: string): string {
   const labels: Record<string, string> = {
     get_capabilities: t('读取能力'), get_product_help: t('查阅功能帮助'), list_notes: t('浏览笔记'), search_notes: t('检索笔记'),
     read_note: t('阅读原文'), search_dictionary: t('查询词典'),
+    search_literature: t('搜索文献'), read_literature_entry: t('读取文献完整资料'), make_literature_reference: t('生成行内文献角标'),
     propose_note: t('准备笔记建议'), propose_term: t('准备术语建议'),
     read_block: t('读取内容块'), read_dictionary_entry: t('读取完整词条'), read_theory_maps: t('读取理论地图'),
     get_edit_schema: t('读取操作字段'), propose_edit: t('准备内容建议'),
@@ -193,6 +196,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
   const [historyConflict, setHistoryConflict] = useState<ReviewConflict>();
   const [applyingReviews, setApplyingReviews] = useState(false);
   const [historyReviewsEnabled, setHistoryReviewsEnabled] = useState(false);
+  const { confirmRelated, confirmation } = useAiReviewConfirmation(library.notebook.notes);
   const [actionError, setActionError] = useState('');
   const [imagePasteError, setImagePasteError] = useState('');
   const [imagePastePending, setImagePastePending] = useState(false);
@@ -790,7 +794,20 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
       else if (ok && previewSelection && !previewSelection.versions) continueReview(sessionRef.current, proposal);
       return;
     }
-    const next: AiSession = { ...current, rejectedIds: restore ? (current.rejectedIds ?? []).filter(id => id !== proposal.id) : [...new Set([...(current.rejectedIds ?? []), proposal.id])] };
+    const candidates = current.proposals.filter(item => !submitted.has(item.id) && !isAiProposalApplied(current, item.id) &&
+      !!current.rejectedIds?.includes(item.id) === restore);
+    let related: AiProposal[];
+    try {
+      related = withProposalDependencies(candidates, [proposal], !restore);
+    } catch (cause) { setActionError(errorMessage(cause)); return; }
+    if (related.some(item => adjustingIds.includes(item.id))) return;
+    if (related.length > 1) {
+      if (!await confirmRelated(restore ? 'restore' : 'reject', related.filter(item => item.id !== proposal.id), related.length)) return;
+      if (!mounted.current || mutatingRef.current || sessionRef.current !== current ||
+          unavailableReason(controller.getSnapshot(), access.current.readOnly, access.current.switching)) return;
+    }
+    const ids = new Set(related.map(item => item.id));
+    const next: AiSession = { ...current, rejectedIds: restore ? (current.rejectedIds ?? []).filter(id => !ids.has(id)) : [...new Set([...(current.rejectedIds ?? []), ...ids])] };
     if (!await saveBeforeChanging(next)) return;
     setActionError(''); setNotice('');
     if (restore) selectReview(proposal.id);
@@ -807,7 +824,18 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     const source = external && proposal.before && 'blocks' in proposal.before
       ? { ...snapshot.notebook, notes: snapshot.notebook.notes.map(note => note.id === proposal.targetId ? proposal.before as typeof note : note) }
       : snapshot.notebook;
-    const adjusted = reviseAiProposal(source, proposal, adjustment, libraryId, current.changes);
+    const pending = current.proposals.filter(item => submitted.has(item.id) === external && !isAiProposalApplied(current, item.id) && !current.rejectedIds?.includes(item.id));
+    const dependencies = withProposalDependencies(pending, [proposal]).filter(item => item.id !== proposal.id);
+    const base = dependencies.length ? applyAiProposalGroup(source, dependencies, libraryId, current.changes).state : source;
+    // The adjustment form replays against the captured note. Temporarily include its
+    // same-note prerequisites, then keep the original baseline for actual approval.
+    const materialized = proposal.kind === 'native' && proposal.target === 'note' &&
+      dependencies.some(item => item.targetId === proposal.targetId)
+      ? base.notes.find(note => note.id === proposal.targetId) : undefined;
+    const editable = materialized && proposal.kind === 'native' ? { ...proposal, before: materialized } : proposal;
+    const revised = reviseAiProposal(base, editable, adjustment, libraryId, current.changes);
+    const adjusted = materialized && revised.kind === 'native' && proposal.kind === 'native'
+      ? { ...revised, before: proposal.before } : revised;
     const next: AiSession = { ...current, proposals: current.proposals.map(item => item.id === proposal.id ? adjusted : item) };
     if (external && proposal.kind === 'native' && adjusted.kind === 'native') {
       next.externalReview = recordExternalAdjustment(current, proposal, adjusted, snapshot.revision);
@@ -838,6 +866,16 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
     const token = generation.current;
     mutatingRef.current = true; setMutating(true); setActionError(''); setNotice('');
     try {
+      if (!undo) {
+        const requested = group ?? [proposal];
+        const available = original.proposals.filter(item => !submitted.has(item.id) && !isAiProposalApplied(original, item.id) && !original.rejectedIds?.includes(item.id));
+        const expanded = withProposalDependencies(available, requested);
+        if (expanded.some(item => adjustingIds.includes(item.id))) return;
+        const additional = expanded.filter(item => !requested.includes(item));
+        if (additional.length && !await confirmRelated('apply', additional, expanded.length)) return;
+        if (!mounted.current || generation.current !== token || sessionRef.current !== original) return;
+        group = expanded;
+      }
       await controller.flush();
       if (!mounted.current || token !== generation.current) return;
       const snapshot = controller.getSnapshot();
@@ -937,6 +975,22 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
       }
       checkAccess();
       const originals = await store.reviews.read(selection);
+      if (decision.action === 'apply' || decision.action === 'archive' || decision.action === 'restore') {
+        const additional: AiProposal[] = [];
+        for (const { session: snapshot } of originals) {
+          const request = selection.find(item => item.conversationId === snapshot.conversationId);
+          if (!request) continue;
+          const available = (externalSubmission(snapshot)?.proposals ?? []).filter(item =>
+            !isAiProposalApplied(snapshot, item.id) && !!snapshot.rejectedIds?.includes(item.id) === (decision.action === 'restore'));
+          const selected = available.filter(item => request.ids.includes(item.id));
+          if (selected.length !== request.ids.length) continue; // Keep the original request for version checks.
+          const expanded = withProposalDependencies(available, selected, decision.action === 'archive');
+          additional.push(...expanded.filter(item => !request.ids.includes(item.id)));
+          request.ids = expanded.map(item => item.id);
+        }
+        const total = selection.reduce((sum, item) => sum + item.ids.length, 0);
+        if (additional.length && !await confirmRelated(decision.action, additional, total)) return false;
+      }
       const snapshot = checkAccess();
       if (expected && expected !== snapshot.notebook) throw new Error('笔记在保存建议时已变化，请重新核对后再试。');
       const { notebook, updates, sameCount } = planExternalApprovals(snapshot.notebook, libraryId, selection, originals,
@@ -961,7 +1015,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
         if (saved.status === 'error' || saved.status === 'conflict') throw new Error(saved.error || '请先处理资料库的保存错误或冲突。');
       }
       if (mounted.current && generation.current === token) {
-        const count = batches.reduce((sum, item) => sum + item.ids.length, 0);
+        const count = selection.reduce((sum, item) => sum + item.ids.length, 0);
         setNotice(decision.action === 'archive' ? t`已移出待审 ${count} 项，可从版本记录恢复。`
           : decision.action === 'restore' ? t`已恢复待审 ${count} 项。`
           : decision.action === 'undo' ? count === 1 ? t('此项修改已撤回并保存。') : t`已撤回并保存 ${count} 项修改。`
@@ -1522,6 +1576,7 @@ export default function AiWorkspace({ client = localAiClient, readOnly, reviewHo
         if (snapshot.busy || snapshot.status === 'loading' || access.current.switching || mutatingRef.current || !snapshot.notebook.notes.some(note => note.id === noteId)) return;
         closeReview(); controller.setState({ ...openLibraryNote(snapshot.notebook, noteId, false), open: true });
       }} />, reviewHost)}
+    {confirmation}
     <AiMaterialPreview material={materialPreview} onClose={() => setMaterialPreview(null)} />
   </section></ResearchNoteLinkContext.Provider>;
 }

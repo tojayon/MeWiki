@@ -6,6 +6,7 @@ describe('AI product module catalog', () => {
     expect(aiProductModules.map(({ id, name }) => ({ id, name }))).toEqual([
       { id: 'symbols', name: '符号词典' },
       { id: 'terms', name: '术语词典' },
+      { id: 'literature', name: '文献库' },
       { id: 'foundations', name: '基础理论' },
       { id: 'notes', name: '研究记录' },
       { id: 'maps', name: '理论地图' },
@@ -14,6 +15,7 @@ describe('AI product module catalog', () => {
     ]);
     for (const [query, id] of [
       ['符号库', 'symbols'], ['符号表', 'symbols'], ['术语库', 'terms'], ['术语表', 'terms'],
+      ['参考文献库', 'literature'], ['Bibliography', 'literature'],
       ['理论笔记', 'foundations'], ['研究笔记', 'notes'], ['知识地图', 'maps'], ['关系图', 'maps'],
     ]) expect(findAiProductModules(query)[0]?.id).toBe(id);
     expect(aiProductModules.find(module => module.id === 'symbols')?.view).toBe('dictionary');

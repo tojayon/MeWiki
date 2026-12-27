@@ -11,6 +11,7 @@ import { addTheoryMapDocument } from '../domain/researchTheoryMap.ts';
 import { createTermEntry } from '../domain/researchTerms.ts';
 import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { applyNativeProposal, createNativeProposal } from './nativeProposals.ts';
+import { reviseAiProposal } from './reviewDecisions.ts';
 import { nativeEntity } from './nativeEdits.ts';
 import { applyAiProposalGroup } from './proposalGroup.ts';
 
@@ -45,6 +46,24 @@ function nestedFixture() {
 }
 
 describe('native operation review', () => {
+  it('drops the frozen spacer height when a reviewer switches an insertion to a break', () => {
+    const state = createNotebookFixture();
+    const proposal = createNativeProposal(state, 'a', { action: 'block-insert', noteId: 'fixture-definition', blockType: 'decoration', fields: { kind: 'spacer', height: 100 } });
+    const revised = reviseAiProposal(state, proposal, { fields: { kind: 'pageBreak' } }, 'a');
+    if (revised.kind !== 'native') throw new Error('expected native proposal');
+    expect(revised.edit.fields).toEqual({ kind: 'pageBreak' });
+    expect(revised.edit.block).toEqual({ type: 'decoration', id: proposal.edit.generatedId, kind: 'pageBreak' });
+    expect(proposal.edit.block).toMatchObject({ kind: 'spacer', height: 100 });
+  });
+
+  it('identifies a spacer and its original height when proposing a page break', () => {
+    const state = createNotebookFixture();
+    state.notes.find(note => note.id === 'fixture-definition')!.blocks = [{ id: 'gap', type: 'decoration', kind: 'spacer', height: 72 }];
+    const { html } = renderReview(state, { action: 'block-update', noteId: 'fixture-definition', blockId: 'gap', fields: { kind: 'pageBreak' } });
+    expect(html).toContain('空白块 · 72 px');
+    expect(html).toContain('分页符');
+  });
+
   it('compares a complete note projection without requiring an individual operation', () => {
     const state = nestedFixture(), note = state.notes.find(note => note.id === 'fixture-definition')!;
     const after = structuredClone(note), tabs = after.blocks[1];

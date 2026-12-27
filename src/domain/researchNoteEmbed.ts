@@ -54,12 +54,12 @@ export function blockContentReferences(block: ResearchNotebookBlock): Pick<Resea
 }
 
 /** Bound the actual expanded graph, not just the number of unique nodes. */
-export function noteEmbedSelectionError(notes: readonly ResearchNote[], owner: { noteId: string; blockId: string }, reference: Pick<ResearchNoteEmbedBlock, 'sourceNoteId' | 'blockIds'>, requireExisting = true): string | null {
+export function noteEmbedSelectionError(notes: readonly ResearchNote[], owner: { noteId: string; blockId: string } | undefined, reference: Pick<ResearchNoteEmbedBlock, 'sourceNoteId' | 'blockIds'>, requireExisting = true): string | null {
   const index = new Map(notes.map(note => [note.id, note]));
   const selectedNote = index.get(reference.sourceNoteId);
   if (requireExisting && (!selectedNote || reference.blockIds.some(id => !findResearchBlock(selectedNote.blocks, id)))) return '来源笔记或所选内容已删除，请重新选择。';
   if (!reference.blockIds.length || reference.blockIds.length > NOTE_EMBED_MAX_SELECTION) return `请选择 1 至 ${NOTE_EMBED_MAX_SELECTION} 个内容块。`;
-  const stack = new Set([JSON.stringify([owner.noteId, owner.blockId])]);
+  const stack = new Set(owner ? [JSON.stringify([owner.noteId, owner.blockId])] : []);
   let remaining = MAX_EXPANDED_BLOCKS;
   const visit = (noteId: string, block: ResearchNotebookBlock, depth: number): string | null => {
     if (--remaining < 0) return '引用展开的内容过多，请缩小引用范围。';
@@ -68,10 +68,14 @@ export function noteEmbedSelectionError(notes: readonly ResearchNote[], owner: {
     if (depth > NOTE_EMBED_MAX_DEPTH) return '引用层数过多，请直接选择原始内容。';
     stack.add(address);
     let error: string | null = null;
-    if (block.type === 'noteEmbed') {
-      const source = index.get(block.sourceNoteId);
-      if (source) for (const id of orderedNoteEmbedIds(source, block.blockIds)) {
-        error = visit(source.id, findResearchBlock(source.blocks, id)!.block, depth + 1);
+    if (block.type === 'noteEmbed' || block.type === 'formula') {
+      for (const ref of blockContentReferences(block)) {
+        const source = index.get(ref.sourceNoteId);
+        if (!source) continue;
+        for (const id of orderedNoteEmbedIds(source, ref.blockIds)) {
+          error = visit(source.id, findResearchBlock(source.blocks, id)!.block, depth + 1);
+          if (error) break;
+        }
         if (error) break;
       }
     } else if (block.type === 'examples' || block.type === 'callout') {
@@ -103,6 +107,7 @@ export function expandNoteEmbedBlocks(notes: readonly ResearchNote[], blocks: Re
 }
 
 export function noteEmbedBlockLabel(block: ResearchNotebookBlock): string {
+  if (block.type === 'decoration') return block.kind === 'pageBreak' ? '分页符' : '空白块';
   if (block.type === 'paragraph' || block.type === 'heading' || block.type === 'markdown') return block.text;
   if (block.type === 'list') return block.items.join('\n');
   if (block.type === 'formula') return [block.caption, block.tex].filter(Boolean).join(' · ');

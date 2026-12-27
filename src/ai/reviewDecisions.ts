@@ -26,7 +26,7 @@ export function aiReviewLocation(proposal: AiProposal, change?: AiChange): AiRev
   if (edit.action === 'flow-step-update') return { kind: 'flow-step', blockId: edit.blockId, stepId: edit.stepId };
   if (edit.action.startsWith('tab-')) return { kind: 'tab', blockId: edit.blockId, tabId: edit.action === 'tab-insert' ? edit.generatedId : edit.tabId };
   if (edit.action.startsWith('block-')) return { kind: 'block', blockId: edit.action === 'block-insert' ? edit.generatedId : edit.blockId };
-  if (edit.action.endsWith('-delete')) return { kind: 'page' };
+  if (edit.action === 'note-create' || edit.action.endsWith('-delete')) return { kind: 'page' };
   const field = edit.action.startsWith('relation-') ? 'relations' : Object.keys(edit.fields)[0];
   return field ? { kind: 'field', field } : { kind: 'page' };
 }
@@ -42,6 +42,7 @@ function capturedState(state: ResearchNotebookState, proposal: AiProposal): Rese
   if (target === 'note') return { ...state, notes: replace(state.notes) };
   if (target === 'term') return { ...state, terms: replace(state.terms ?? []) };
   if (target === 'symbol') return { ...state, symbols: replace(state.symbols) };
+  if (target === 'literature') return { ...state, literature: replace(state.literature ?? []) };
   const maps = ensureTheoryMaps(state).theoryMaps!;
   return { ...state, theoryMaps: { ...maps, documents: replace(maps.documents) } };
 }
@@ -53,8 +54,12 @@ export function reviseAiProposal(state: ResearchNotebookState, proposal: AiPropo
   const base = capturedState(state, proposal);
   let adjusted: AiProposal;
   if (proposal.kind === 'native') {
-    const { generatedId, generatedAt, block, tabBlocks, ...input } = proposal.edit;
+    const { generatedId, generatedAt, block, tabBlocks, noteBlocks, ...input } = proposal.edit;
     const fields = { ...input.fields, ...adjustment.fields };
+    // A revision merges form fields into the original proposal. A break must
+    // not retain a spacer height from the previous form or frozen insert.
+    if (adjustment.fields?.kind === 'pageBreak') delete fields.height;
+    if (input.action === 'note-create' && fields.content !== undefined) throw new Error('新建笔记建议无效。');
     const originalParts = input.fields.parts;
     const knownSymbols = new Set<string>();
     if (Array.isArray(originalParts) && fields.tex !== input.fields.tex && nativeFingerprint(fields.parts) === nativeFingerprint(originalParts)) {
@@ -66,10 +71,12 @@ export function reviseAiProposal(state: ResearchNotebookState, proposal: AiPropo
     }
     const edit = prepareNativeEdit(base, { ...input, ...(adjustment.title !== undefined ? { title: adjustment.title } : {}), fields }, knownSymbols);
     edit.generatedId = generatedId; edit.generatedAt = generatedAt;
+    if (noteBlocks) edit.noteBlocks = noteBlocks;
     if (tabBlocks) edit.tabBlocks = tabBlocks;
-    if (block) edit.block = { ...block, ...edit.fields, id: generatedId } as typeof block;
+    if (block?.type === 'decoration' && edit.block?.type === 'decoration') edit.block.id = generatedId;
+    else if (block) edit.block = { ...block, ...edit.fields, id: generatedId } as typeof block;
     runNativeEdit(base, edit);
-    adjusted = { ...proposal, edit };
+    adjusted = { ...proposal, edit, ...(edit.action === 'note-create' ? { title: edit.fields.title as string } : {}) };
   } else if (proposal.kind === 'term') {
     const next = createTermProposal(base, libraryId, { termId: proposal.before ? proposal.targetId : undefined,
       name: typeof adjustment.fields?.name === 'string' ? adjustment.fields.name : proposal.term.name,

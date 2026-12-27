@@ -6,10 +6,11 @@ import { findResearchBlock, flattenResearchBlocks } from '../domain/researchBloc
 import { aiDiffRanges, diffAiText } from '../ai/diff.ts';
 import { isTextBlock } from '../ai/reviewContent.ts';
 import { nativeFingerprint, type AiNativeEntity } from '../ai/nativeEdits.ts';
-import { aiFlowStepFields, aiMapFields, aiNoteFields, aiSymbolFields, aiTermFields } from '../ai/nativeSchema.ts';
+import { aiFlowStepFields, aiLiteratureFields, aiMapFields, aiNoteFields, aiSymbolFields, aiTermFields } from '../ai/nativeSchema.ts';
 import type { ResearchNote, ResearchNotebookBlock, ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { flowStepName, type ResearchFlowBlock, type ResearchFlowStep } from '../domain/researchFlow.ts';
 import { defaultCalloutAppearance } from '../domain/researchCallout.ts';
+import { normalizeSpacerHeight } from '../domain/researchDecoration.ts';
 import { getResearchNoteMetadata } from '../domain/researchFrontmatter.ts';
 import { getNoteLibrary, noteLibraries } from '../domain/researchNoteLibraries.ts';
 import { resolveSymbolEntry, type ResearchSymbolEntry } from '../domain/researchDictionary.ts';
@@ -34,6 +35,7 @@ const ResearchFlowBlockView = lazy(() => import('./ResearchFlowBlock.tsx'));
 function fieldLabel(field: string) {
   const labels: Record<string, string> = { title: t('标题'), subtitle: t('副标题'), name: t('名称'), meaning: t('定义'), englishName: t('英文名称'), englishAbbreviation: t('英文缩写'), chineseAbbreviation: t('中文缩写'),
     aliases: t('别名'), aliasEntries: t('别名'), atoms: t('原子词汇'), tags: t('标签'), scope: t('适用范围'), unit: t('单位'), status: t('状态'), symbolId: t('关联符号'),
+    itemType: t('文献类型'), citationKey: t('引用键'), editors: t('编辑者'), publisher: t('出版社'), publisherPlace: t('出版地'), edition: t('版次'), series: t('丛书'), seriesNumber: t('丛书编号'), version: t('版本'), isbn: 'ISBN', issn: 'ISSN', abstract: t('摘要'), keywords: t('关键词'), language: t('语言'), accessedDate: t('访问日期'), archive: t('存档库'), archiveLocation: t('存档编号'), pmid: 'PMID', arxivId: 'arXiv ID', shortTitle: t('短标题'), rights: t('版权'),
     notation: t('符号模板'), slots: t('索引槽位'), category: t('分类'), library: t('笔记分区'), researchType: t('研究类型'), basisNoteIds: t('依据笔记'), reviewStatus: t('核对状态'),
     createdAt: t('创建时间'), updatedAt: t('修改时间'), reviewedAt: t('核对时间'), frontmatter: t('自定义属性'), noteIds: t('笔记'), annotations: t('角色标记'), relations: t('理论关系'), view: t('地图布局'),
     id: t('标识'), key: t('位置'), text: t('内容'), label: t('名称'), domain: t('索引域'), defaultValue: t('默认值'), description: t('说明'), examples: t('示例'), optional: t('可选'), placement: t('位置'),
@@ -45,6 +47,7 @@ function fieldLabel(field: string) {
 function valueLabel(field: string, value: string) {
   const labels: Record<string, Record<string, string>> = {
     status: { active: t('使用中'), deprecated: t('已停用') }, reviewStatus: { reviewed: t('已核对'), reviewing: t('核对中'), pending: t('待核对') },
+    itemType: { 'article-journal': t('期刊论文'), 'article-magazine': t('杂志文章'), 'article-newspaper': t('报纸文章'), book: t('图书'), chapter: t('书籍章节'), 'paper-conference': t('会议论文'), report: t('报告'), thesis: t('学位论文'), webpage: t('网页'), dataset: t('数据集'), patent: t('专利'), preprint: t('预印本'), document: t('文档'), other: t('其他') },
     library: { foundation: t('基础理论'), research: t('研究记录') }, researchType: { application: t('应用'), derivation: t('推导') },
     category: { time: t('时间'), index: t('索引'), state: t('状态'), control: t('控制'), communication: t('通信'), scheduler: t('调度'), evaluation: t('评估'), custom: t('自定义') },
     domain: { packet: t('数据包'), adoption: t('采用事件'), 'scheduler-event': t('调度事件'), loop: t('控制回路'), time: t('时间'), generic: t('通用') },
@@ -245,9 +248,11 @@ export default function AiNativeProposalReview({ proposal, before, after, state,
     {content}
   </ResearchNoteLinkContext.Provider>;
   const renderBlock = (block: ResearchNotebookBlock, note: ResearchNote, viewState: ResearchNotebookState) => inNote(
-    block.type === 'flow'
+    block.type === 'decoration'
+      ? <span>{block.kind === 'pageBreak' ? t('分页符') : t('空白块') + ' · ' + normalizeSpacerHeight(block.height) + ' px'}</span>
+      : block.type === 'flow'
       ? <Suspense fallback={null}><ResearchFlowBlockView block={block} readOnly staticView={false} onPatch={() => {}} /></Suspense>
-      : <ResearchReadOnlyContent block={block} note={note} state={viewState} onOpenNote={onOpenNote} staticView selectedTabs={selectedTabs} onSelectTab={onSelectTab} />, note, viewState);
+      : <ResearchReadOnlyContent block={block} note={note} state={viewState} onOpenNote={onOpenNote} staticView previewReferences selectedTabs={selectedTabs} onSelectTab={onSelectTab} />, note, viewState);
   const renderBlocks = (left: ResearchNotebookBlock[], right: ResearchNotebookBlock[], previous: ResearchNote | null, current: ResearchNote | null, viewState = state, showMoves = true): ReactNode => pairEntries(left, right, block => block.id, showMoves ? movedBlocks : undefined).map(pair => {
     const a = pair.before, b = pair.after;
     const nested = (a?.type === 'examples' && (!b || b.type === 'examples')) || (!a && b?.type === 'examples');
@@ -372,6 +377,7 @@ export default function AiNativeProposalReview({ proposal, before, after, state,
       const page = (note: ResearchNote, viewState: ResearchNotebookState, kind: 'remove' | 'add') => <RenderedChange kind={kind}>
         <h1>{note.title}</h1>
         {!previous && <p>{t('笔记分区')} · {t(noteLibraries.find(item => item.value === getNoteLibrary(note))!.label)}</p>}
+        {!previous && !!note.tags?.length && <p>{t('标签')} · {note.tags.join('、')}</p>}
         <div className="mewiki-ai-review-blocks">{note.blocks.map(block => <div key={block.id} data-review-block-id={block.id}>{renderBlock(block, note, viewState)}</div>)}</div>
       </RenderedChange>;
       return <div className="mewiki-ai-native-review" data-native-review="note">{renderComparison({ kind: 'page' }, previous && page(previous, originalState, 'remove'), current && page(current, state, 'add'))}</div>;
@@ -383,7 +389,7 @@ export default function AiNativeProposalReview({ proposal, before, after, state,
       <div className="mewiki-ai-review-blocks">{renderBlocks(previous?.blocks ?? [], current?.blocks ?? [], previous, current)}</div>
     </div>;
   }
-  const keys = proposal.target === 'symbol' ? Object.keys(aiSymbolFields) : proposal.target === 'term' ? Object.keys(aiTermFields).filter(key => key !== 'aliases' || !(before && 'aliasEntries' in before) && !(after && 'aliasEntries' in after)) : [...Object.keys(aiMapFields), 'relations'];
+  const keys = proposal.target === 'symbol' ? Object.keys(aiSymbolFields) : proposal.target === 'term' ? Object.keys(aiTermFields).filter(key => key !== 'aliases' || !(before && 'aliasEntries' in before) && !(after && 'aliasEntries' in after)) : proposal.target === 'literature' ? Object.keys(aiLiteratureFields) : [...Object.keys(aiMapFields), 'relations'];
   return <div className="mewiki-ai-native-review" data-native-review={proposal.target}><h1>{proposal.title}</h1>
     {renderActions?.({ kind: 'page' })}
     <Fields before={record(before) ?? {}} after={record(after) ?? {}} keys={keys} {...fieldProps}

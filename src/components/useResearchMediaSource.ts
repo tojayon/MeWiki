@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ResearchMediaAsset, ResearchMediaSource } from "../domain/researchMedia.ts";
 import { researchMediaClient } from "../state/researchMediaClient.ts";
 import { browserMediaStore } from "../state/researchMediaStorage.ts";
+import { SVG_MIME } from "../domain/researchSvgImage.ts";
 import { useResearchContentLibrary } from "../state/ResearchContentLibraryContext.ts";
 import type { LibrarySaveStatus } from "../state/researchLibraryController.ts";
 
@@ -33,13 +34,18 @@ export function useResearchMediaSource(source: ResearchMediaSource | undefined):
       try {
         if (directory) {
           const asset = await researchMediaClient.metadata(directory, assetId, abort.signal);
-          if (!abort.signal.aborted) setView({ key, asset, originalUrl: researchMediaClient.contentUrl(directory, assetId), playbackUrl: researchMediaClient.contentUrl(directory, assetId, false, true) + `&refresh=${revision}`, ...(asset.preview ? { previewUrl: researchMediaClient.contentUrl(directory, assetId, true) + `&refresh=${revision}` } : {}) });
+          const originalUrl = researchMediaClient.contentUrl(directory, assetId);
+          const playbackUrl = researchMediaClient.contentUrl(directory, assetId, false, true) + `&refresh=${revision}`;
+          const previewUrl = asset.mimeType === SVG_MIME ? playbackUrl
+            : asset.preview ? researchMediaClient.contentUrl(directory, assetId, true) + `&refresh=${revision}` : undefined;
+          if (!abort.signal.aborted) setView({ key, asset, originalUrl, playbackUrl, previewUrl });
         } else {
           const stored = await browserMediaStore.get(assetId);
           if (abort.signal.aborted) return;
           if (!stored) throw new Error("媒体原件未找到，请恢复含附件备份或重新选择文件。");
           const originalUrl = createUrl(stored.blob);
-          setView({ key, asset: stored.asset, originalUrl, playbackUrl: originalUrl, ...(stored.previewBlob ? { previewUrl: createUrl(stored.previewBlob) } : {}) });
+          const previewUrl = stored.asset.mimeType === SVG_MIME ? originalUrl : stored.previewBlob ? createUrl(stored.previewBlob) : undefined;
+          setView({ key, asset: stored.asset, originalUrl, playbackUrl: originalUrl, previewUrl });
         }
       } catch (cause) {
         if (!abort.signal.aborted) setView({ key, error: cause instanceof Error ? cause.message : "媒体读取失败。" });

@@ -98,12 +98,13 @@ function FormulaSettingsPopover({ block, state, owner, triggerRef, onCancel, onS
   );
 }
 
-export default function ResearchFormulaComposer({ block, state, owner, readOnly = false, preview = false, onPatch, onOpenFormula, onComplete }: {
+export default function ResearchFormulaComposer({ block, state, owner, readOnly = false, preview = false, previewReferences = false, onPatch, onOpenFormula, onComplete }: {
   block: FormulaBlock;
   state: ResearchNotebookState;
   owner: FormulaAddress;
   readOnly?: boolean;
   preview?: boolean;
+  previewReferences?: boolean;
   onPatch: (patch: Partial<FormulaBlock>) => void;
   onOpenFormula: (address: FormulaAddress) => void;
   onComplete?: () => void;
@@ -383,7 +384,7 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
   };
   return (
     <div className="research-formula-composer">
-      {!!block.derivationReferences?.length && (preview
+      {!!block.derivationReferences?.length && (preview && !previewReferences
         ? <div className="formula-derivation-links">{block.derivationReferences.map((item, index) => <span key={index}>{item.title}</span>)}</div>
         : <FormulaDerivationReferences state={state} owner={owner} references={block.derivationReferences} />)}
       <div className="research-formula-inline-expression" aria-label={t("公式预览")}

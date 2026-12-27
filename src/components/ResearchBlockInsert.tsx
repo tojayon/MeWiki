@@ -1,9 +1,10 @@
 import { useLocale } from "../i18n/react.ts";
-import { Link2 } from "lucide-react";
+import { Link2, SeparatorHorizontal, UnfoldVertical } from "lucide-react";
 import { t } from "../i18n/locale.ts";
 import { useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import { ArrowDown, ArrowUp, AudioLines, BookOpen, BookmarkPlus, ChartNoAxesCombined, Check, CheckSquare2, ClipboardPaste, Code2, Copy, File, FileText, Film, Globe, Heading2, Image, List, ListChecks, ListOrdered, MessageSquare, Minus, MoreVertical, PanelsTopLeft, PencilRuler, Plus, Quote, RefreshCw, Search, Workflow, Sigma, Sparkles, Square, Table2, Trash2, Type, X } from "lucide-react";
 import type { ResearchContentType } from "../domain/researchNotebook.ts";
+import type { ResearchDecorationKind } from "../domain/researchDecoration.ts";
 import { theoryAreaLabels, type TheoryContentArea } from "../domain/researchTheorySections.ts";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
 import type { ResearchBlockDragHandle } from "./useResearchBlockDrag.ts";
@@ -14,7 +15,8 @@ import { useCalloutFormats, type CalloutFormat } from "../state/calloutFormats.t
 
 type BlockType = ResearchContentType;
 export type BlockInsertPosition = "above" | "below";
-export type BlockInsertOptions = { provider?: string; calloutFormat?: CalloutFormat };
+export type BlockInsertOptions = { provider?: string; calloutFormat?: CalloutFormat; decorationKind?: ResearchDecorationKind };
+type InsertItem = { type: BlockType; label: string; description: string; icon: typeof Type; provider?: string; decorationKind?: ResearchDecorationKind };
 export interface ResearchBlockInsertHandle { insertBelow: () => void }
 type PickerMode = "actions" | "insert" | "change";
 
@@ -32,6 +34,10 @@ const insertionGroups = () => ([
     { type: "callout", label: "Callout 提示框", description: "嵌入标签并自定义颜色与边框", icon: MessageSquare },
     { type: "code", label: "代码块", description: "保留缩进并按语言高亮", icon: Code2 },
     { type: "table", label: "表格", description: "按列整理数据与对齐方式", icon: Table2 },
+  ] },
+  { name: "修饰块", items: [
+    { type: "decoration", decorationKind: "spacer", label: "空白块", description: "插入可调高度的留白", icon: UnfoldVertical },
+    { type: "decoration", decorationKind: "pageBreak", label: "分页符", description: "在纸张视图中另起一页", icon: SeparatorHorizontal },
     { type: "divider", label: "分隔线", description: "分隔笔记内容", icon: Minus },
   ] },
   { name: "媒体", items: [
@@ -59,7 +65,7 @@ const insertionGroups = () => ([
   { name: "研究证据", items: [
     { type: "evidence", label: "插入回放位置", description: "记录当前实验、时间与数据包", icon: BookmarkPlus },
   ] },
-] satisfies { name: string; items: { type: BlockType; label: string; description: string; icon: typeof Type }[] }[]).map(group => ({ ...group, id: group.name, name: t(group.name), items: group.items.map(item => ({ ...item, label: t(item.label), description: t(item.description) })) }));
+] satisfies { name: string; items: InsertItem[] }[]).map(group => ({ ...group, id: group.name, name: t(group.name), items: group.items.map(item => ({ ...item, label: t(item.label), description: t(item.description) })) }));
 
 function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence, conversionIssue, onModeChange, onInsert, onChangeType, onCopyMarkdown, onCopyLink, onCopyBlock, onPasteBlock, canPasteBlock, onCopied, onPasted, onSendToAi, onClose, contentArea, chapter, onAreaChange }: {
   trigger: HTMLButtonElement;
@@ -99,9 +105,15 @@ function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence
   const collectionName = t("收藏格式");
   const matchingFormats = mode === "insert" ? formats.filter(format =>
     [collectionName, format.name, format.title, format.subtitle?.text].join(" ").toLocaleLowerCase().includes(matches)) : [];
-  const allGroups: { id: string; name: string; items: { type: BlockType; label: string; description: string; icon: typeof Type; provider?: string }[] }[] = [...insertionGroups(),
+  const allGroups: { id: string; name: string; items: InsertItem[] }[] = [...insertionGroups(),
     ...(mode !== 'change' && integration.insertions.length ? [{ id: 'external', name: t('外部程序'), items: integration.insertions.map(item => ({ type: 'external' as const, ...item, icon: BookmarkPlus })) }] : [])];
-  const groups = allGroups.map((group) => ({ ...group, items: group.items.filter((item) => (mode !== 'change' || item.type !== 'noteEmbed') && (item.type !== "evidence" || canInsertEvidence) && (group.name + item.label).toLocaleLowerCase().includes(matches)) })).filter((group) => group.items.length);
+  const nested = trigger.closest(".research-callout-body, .research-example-body, .research-theory-drawer-body");
+  const groups = allGroups.map(group => ({ ...group, items: group.items.filter(item =>
+    (mode !== "change" || (item.type !== "noteEmbed" && item.type !== "decoration")) &&
+    (!nested || item.decorationKind !== "pageBreak") &&
+    (item.type !== "evidence" || canInsertEvidence) &&
+    (group.name + item.label).toLocaleLowerCase().includes(matches),
+  ) })).filter(group => group.items.length);
   useFormulaPopover({ ref, triggerRef, getAnchor: () => trigger.getBoundingClientRect(), onCancel: onClose, side: "right" });
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>("input, button[data-menu-action]")?.focus({ preventScroll: true });
@@ -120,9 +132,9 @@ function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence
     buttons[position].focus();
   };
 
-  const chooseType = (type: BlockType, provider?: string) => {
+  const chooseType = ({ type, provider, decorationKind }: InsertItem) => {
     if (mode === "change") onChangeType(type);
-    else onInsert(type, position, provider ? { provider } : undefined);
+    else onInsert(type, position, provider ? { provider } : decorationKind ? { decorationKind } : undefined);
     onClose();
   };
   const removeFormat = (format: CalloutFormat) => {
@@ -208,8 +220,8 @@ function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence
             const unchanged = mode === "change" && item.type === currentType;
             const disabled = unavailable || unchanged;
             const title = unchanged ? t("当前内容已经是此类型") : unavailable ? t("载入回放后可插入当前回放位置") : item.description;
-            return <button key={item.provider ?? item.type} type="button" data-insert-type={item.type} data-provider={item.provider} aria-label={item.label} disabled={disabled}
-              title={title} onClick={() => chooseType(item.type, item.provider)}>
+            return <button key={item.provider ?? item.decorationKind ?? item.type} type="button" data-insert-type={item.type} data-decoration-kind={item.decorationKind} data-provider={item.provider} aria-label={item.label} disabled={disabled}
+              title={title} onClick={() => chooseType(item)}>
               <span className="research-block-insert-icon"><item.icon size={17} /></span>
               <span><strong>{item.label}</strong><small>{unchanged ? t("当前类型") : unavailable ? t("载入回放后可使用") : item.description}</small></span>
             </button>;

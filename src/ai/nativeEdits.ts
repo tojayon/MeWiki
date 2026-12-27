@@ -1,4 +1,9 @@
-import { createResearchContentBlock, deleteResearchNote, insertResearchBlock, normalizeResearchBlock, removeResearchBlock, updateResearchNote, type FormulaDerivationReference, type ResearchNote, type ResearchNotebookBlock, type ResearchNotebookState } from '../domain/researchNotebook.ts';
+import { checkLiteratureReferences } from './literatureReferences.ts';
+import { checkDraftNoteReferences } from './proposalDependencies.ts';
+import { parseMarkdownBlocks } from '../domain/researchMarkdown.ts';
+import { normalizeResearchTags } from '../domain/researchTags.ts';
+import { getNoteLibrary } from '../domain/researchNoteLibraries.ts';
+import { createResearchNote, createResearchContentBlock, deleteResearchNote, insertResearchBlock, normalizeResearchBlock, removeResearchBlock, researchBlockText, updateResearchNote, type FormulaDerivationReference, type ResearchNote, type ResearchNotebookBlock, type ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { findResearchBlock, flattenResearchBlocks, getResearchBlockContainer, updateResearchBlockTree, type ResearchBlockContainer } from '../domain/researchBlockTree.ts';
 import { moveResearchBlock } from '../domain/researchBlockMovement.ts';
 import type { ResearchExampleTab } from '../domain/researchExamples.ts';
@@ -8,33 +13,37 @@ import { applyResearchNoteMetadata, getResearchNoteMetadata, noteMetadataKeys, t
 import { addTheoryMapDocument, deleteTheoryMapDocument, ensureTheoryMaps, removeTheoryRelation, saveTheoryRelation, theoryRelationError, updateTheoryMapDocument, type ResearchTheoryMapState, type TheoryDocumentView, type TheoryMapDocument, type TheoryMapWorkspace, type TheoryRelation } from '../domain/researchTheoryMap.ts';
 import { formulaLatexError } from '../domain/formulaLatex.ts';
 import { convertFormulaTex, formulaTransferError } from '../domain/formulaTransfer.ts';
+import { assertEditableFormulaParts } from './formulaWriting.ts';
 import { formulaMetadataError, formulaSourceError, resolveFormulaSource } from '../domain/researchFormulaLinks.ts';
 import { isResearchRichBlock, normalizeResearchRichBlock } from '../domain/researchRichContent.ts';
 import { normalizeMediaBlock } from '../domain/researchMedia.ts';
 import { normalizeBookmarkBlock } from '../domain/researchBookmark.ts';
 import { blockContentReferences, normalizeNoteEmbed, noteEmbedSelectionError } from '../domain/researchNoteEmbed.ts';
 import { normalizeTheoryMapCardEdges } from '../domain/theoryMapCardEdges.ts';
-import { aiBlockFields, aiFlowStepFields, aiMapFields, aiNoteFields, aiRelationFields, aiSymbolFields, aiTermFields, validateAiFields, validateAiNativeInput, type AiNativeAction } from './nativeSchema.ts';
+import { aiBlockFields, aiFlowStepFields, aiLiteratureFields, aiMapFields, aiNoteFields, aiRelationFields, aiSymbolFields, aiTermFields, validateAiFields, validateAiNativeInput, type AiNativeAction } from './nativeSchema.ts';
+import { literatureCitationKey, literatureDoiKey, literatureEntryInUse, normalizeLiteratureEntry, type ResearchLiteratureEntry } from '../domain/researchCitation.ts';
 import { researchTextNoteLinks } from '../domain/researchNoteLinks.ts';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
-import { AI_SNAPSHOT_BLOCK_LIMIT, AI_SNAPSHOT_DEPTH_LIMIT } from './limits.ts';
+import { AI_SNAPSHOT_BLOCK_LIMIT, AI_SNAPSHOT_CHAR_LIMIT, AI_SNAPSHOT_DEPTH_LIMIT } from './limits.ts';
 
-export type AiNativeTarget = 'note' | 'symbol' | 'term' | 'map';
-export type AiNativeEntity = ResearchNote | ResearchSymbolEntry | ResearchTermEntry | TheoryMapDocument;
+export type AiNativeTarget = 'note' | 'symbol' | 'term' | 'literature' | 'map';
+export type AiNativeEntity = ResearchNote | ResearchSymbolEntry | ResearchTermEntry | ResearchLiteratureEntry | TheoryMapDocument;
 export interface AiNativeEdit {
   action: AiNativeAction; noteId?: string; blockId?: string; blockType?: ResearchNotebookBlock['type']; tabId?: string; stepId?: string;
   entryId?: string; mapId?: string; relationId?: string; title?: string; beforeBlockId?: string; beforeTabId?: string;
   container?: ResearchBlockContainer; fields: Record<string, unknown>; generatedId: string; generatedAt?: string; block?: ResearchNotebookBlock;
   /** Generated only by combining validated block insertions into a pending tab. Never a tool input. */
   tabBlocks?: ResearchNotebookBlock[];
+  /** Frozen Markdown and composed native blocks. Never accepted from the tool caller. */
+  noteBlocks?: ResearchNotebookBlock[];
 }
 export function insertedTab(edit: AiNativeEdit): ResearchExampleTab {
   return { id: edit.generatedId, title: edit.title?.trim() || '标签页', blocks: edit.tabBlocks ?? [] };
 }
-export type AiNativeEffect = { collection: 'notes' | 'symbols' | 'terms'; id: string; before: AiNativeEntity | null; after: AiNativeEntity | null; index: number }
+export type AiNativeEffect = { collection: 'notes' | 'symbols' | 'terms' | 'literature'; id: string; before: AiNativeEntity | null; after: AiNativeEntity | null; index: number }
   | { collection: 'theoryMaps' | 'theoryMap'; before: ResearchNotebookState['theoryMaps'] | ResearchNotebookState['theoryMap'] | null; after: ResearchNotebookState['theoryMaps'] | ResearchNotebookState['theoryMap'] | null };
 const clone = <T>(value: T): T => structuredClone(value);
 function fail(message: string): never { throw new Error(message); }
@@ -70,11 +79,12 @@ export function nativeStoredSnapshotMatches(serialized: string | undefined, valu
 export function nativeEditTarget(edit: AiNativeEdit): { target: AiNativeTarget; id: string } {
   if (edit.action.startsWith('symbol-')) return { target: 'symbol', id: edit.entryId ?? edit.generatedId };
   if (edit.action.startsWith('term-')) return { target: 'term', id: edit.entryId ?? edit.generatedId };
+  if (edit.action.startsWith('literature-')) return { target: 'literature', id: edit.entryId ?? edit.generatedId };
   if (edit.action.startsWith('map-') || (edit.action.startsWith('relation-') && edit.mapId)) return { target: 'map', id: edit.mapId ?? edit.generatedId };
-  return { target: 'note', id: requiredId(edit.noteId) };
+  return { target: 'note', id: requiredId(edit.action === 'note-create' ? edit.generatedId : edit.noteId) };
 }
 export function nativeEntity(state: ResearchNotebookState, target: AiNativeTarget, id: string): AiNativeEntity | null {
-  return (target === 'note' ? state.notes : target === 'symbol' ? state.symbols : target === 'term' ? state.terms : ensureAiTheoryMaps(state).theoryMaps?.documents)?.find(item => item.id === id) ?? null;
+  return (target === 'note' ? state.notes : target === 'symbol' ? state.symbols : target === 'term' ? state.terms : target === 'literature' ? state.literature : ensureAiTheoryMaps(state).theoryMaps?.documents)?.find(item => item.id === id) ?? null;
 }
 /** AI projections and approval share deterministic system-map initialization. */
 export function ensureAiTheoryMaps(state: ResearchNotebookState): ResearchNotebookState {
@@ -110,10 +120,18 @@ function blockReferences(block: ResearchNotebookBlock, id: string, target: AiNat
   return visit(block);
 }
 function referenceGuard(state: ResearchNotebookState, id: string, target: AiNativeTarget) {
+  if (target === 'literature') {
+    if (literatureEntryInUse(state, id)) fail('文献仍被笔记引用，请先处理正文中的引用。');
+    return;
+  }
   if (target === 'symbol' && state.terms?.some(term => term.symbolId === id)) fail('符号仍有关联术语，请先解除关联。');
+  if ((target === 'symbol' || target === 'term') && state.theoryMaps?.documents.some(map => map.cards?.some(card =>
+    card.type === 'symbol' && target === 'symbol' && card.symbolId === id ||
+    card.type === 'term' && target === 'term' && card.termId === id)))
+    fail('目标词条仍有地图引用，请先处理引用。');
   const references = state.notes.filter(note => target !== 'note' || note.id !== id);
   if (references.some(note => target === 'note' && note.basisNoteIds?.includes(id) || flattenResearchBlocks(note.blocks).some(block => blockReferences(block, id, target)))) fail('目标内容仍有引用，请先处理引用。');
-  if (target === 'note' && (state.theoryMaps?.documents.some(map => map.noteIds.includes(id)) || theoryReferences(state, id))) fail('目标内容仍有地图引用，请先处理引用。');
+  if (target === 'note' && (state.theoryMaps?.documents.some(map => map.noteIds.includes(id) || map.cards?.some(card => 'noteId' in card && card.noteId === id)) || theoryReferences(state, id))) fail('目标内容仍有地图引用，请先处理引用。');
 }
 function theoryReferences(state: ResearchNotebookState, noteId: string, blockIds?: Set<string>): boolean {
   const matches = (ref: { noteId: string; blockId?: string }) => ref.noteId === noteId && (!blockIds || !!ref.blockId && blockIds.has(ref.blockId));
@@ -121,9 +139,11 @@ function theoryReferences(state: ResearchNotebookState, noteId: string, blockIds
   return knowledge.some(value => value?.annotations.some(item => matches(item.ref)) || value?.relations.some(item => matches(item.source) || matches(item.target)));
 }
 export function guardRemovedContent(before: ResearchNotebookState, after: ResearchNotebookState) {
+  checkDraftNoteReferences(before, after);
   for (const note of before.notes) {
     const current = after.notes.find(item => item.id === note.id);
     if (!current) { referenceGuard(after, note.id, 'note'); continue; }
+    if (current.blocks === note.blocks) continue;
     const removed = new Set(flattenResearchBlocks(note.blocks).filter(block => !findResearchBlock(current.blocks, block.id)).map(block => block.id));
     if (removed.size && (theoryReferences(after, note.id, removed) || after.notes.some(owner => flattenResearchBlocks(owner.blocks).some(block =>
       blockContentReferences(block).some(reference => reference.sourceNoteId === note.id && reference.blockIds.some(id => removed.has(id))) ||
@@ -138,7 +158,7 @@ export function guardRemovedContent(before: ResearchNotebookState, after: Resear
     }
   }
 }
-export function checkedBlock(state: ResearchNotebookState, value: ResearchNotebookBlock, ownerNoteId?: string): ResearchNotebookBlock {
+export function checkedBlock(state: ResearchNotebookState, value: ResearchNotebookBlock, ownerNoteId?: string, referenceState = state): ResearchNotebookBlock {
   if (value.type === 'external' || value.type === 'evidence') return value;
   let result: ResearchNotebookBlock = value;
   if (isResearchRichBlock(value)) result = normalizeResearchRichBlock(value);
@@ -146,7 +166,7 @@ export function checkedBlock(state: ResearchNotebookState, value: ResearchNotebo
   else if (value.type === 'bookmark') result = normalizeBookmarkBlock(value);
   else if (value.type === 'noteEmbed') {
     result = normalizeNoteEmbed(value);
-    const error = noteEmbedSelectionError(state.notes, { noteId: ownerNoteId ?? '', blockId: value.id }, result);
+    const error = noteEmbedSelectionError(referenceState.notes, { noteId: ownerNoteId ?? '', blockId: value.id }, result);
     if (error) fail(error);
   } else {
     const normalized = normalizeResearchBlock(value);
@@ -154,6 +174,12 @@ export function checkedBlock(state: ResearchNotebookState, value: ResearchNotebo
     result = normalized;
   }
   if (value.section) result = { ...result, section: value.section };
+  // Match the notebook's numbering projection. Nested blocks are checked separately.
+  if (result.type !== 'examples') checkLiteratureReferences(state, researchBlockText(result), () => {
+    const owner = state.notes.find(note => note.id === ownerNoteId);
+    const previous = owner && findResearchBlock(owner.blocks, value.id)?.block;
+    return previous ? researchBlockText(previous) : '';
+  });
   if (result.type === 'formula') {
     const error = formulaLatexError(result.tex);
     if (error) fail(error);
@@ -171,7 +197,7 @@ export function checkedBlock(state: ResearchNotebookState, value: ResearchNotebo
       const owner = state.notes.find(note => note.id === ownerNoteId);
       const previous = owner && findResearchBlock(owner.blocks, value.id)?.block;
       for (const reference of changedDerivationReferences(previous, result.derivationReferences)) {
-        const referenceError = noteEmbedSelectionError(state.notes, { noteId: address.noteId, blockId: value.id }, reference);
+        const referenceError = noteEmbedSelectionError(referenceState.notes, { noteId: address.noteId, blockId: value.id }, reference);
         if (referenceError) fail(referenceError);
       }
     }
@@ -197,11 +223,8 @@ function mapContext(state: ResearchNotebookState, mapId: string): ResearchNotebo
 
 // Freeze the actual visual items in the proposal. Approval and replay must not
 // resolve the same notation against a newer (or wider) dictionary.
-function prepareFormulaFields(state: ResearchNotebookState, edit: AiNativeEdit, readDictionaryIds?: ReadonlySet<string>) {
-  const current = edit.action === 'block-update' ? blockFor(state, edit) : undefined;
-  if (current ? current.type !== 'formula' : edit.blockType !== 'formula') return;
-  const previous = current?.type === 'formula' ? current : undefined;
-  const fields = edit.fields;
+function prepareFormulaFields(state: ResearchNotebookState, fields: Record<string, unknown>, readDictionaryIds?: ReadonlySet<string>,
+  previous?: Extract<ResearchNotebookBlock, { type: 'formula' }>) {
   validateAiFields(fields, aiBlockFields.formula);
   let parts = fields.parts as FormulaPart[] | undefined;
   if (!parts?.length) {
@@ -223,6 +246,7 @@ function prepareFormulaFields(state: ResearchNotebookState, edit: AiNativeEdit, 
     fields.parts = parts;
     fields.layout ??= previous?.layout ?? parsed.layout;
   }
+  assertEditableFormulaParts(parts, previous?.parts, aiBlockFields.formula.parts.maxItems);
   const layout = (fields.layout as FormulaLayout | undefined) ?? previous?.layout ?? 'aligned';
   const error = formulaTransferError(parts, state, undefined, layout);
   if (error) fail(error);
@@ -235,12 +259,34 @@ export function prepareNativeEdit(state: ResearchNotebookState, input: unknown, 
   validateAiNativeInput(input);
   if (JSON.stringify(input).length > 40000) fail('AI 内容为空或超过允许长度。');
   const edit: AiNativeEdit = { ...clone(input), fields: clone(input.fields ?? {}) as Record<string, unknown>, generatedId: crypto.randomUUID(), generatedAt: new Date().toISOString() } as unknown as AiNativeEdit;
+  if (edit.action === 'note-create') {
+    const { title, content, library, tags } = edit.fields;
+    edit.fields = { title: (title as string).trim(), library: library ?? 'research', tags: normalizeResearchTags(tags) };
+    edit.noteBlocks = typeof content === 'string' && content.trim()
+      ? parseMarkdownBlocks(content, '', () => crypto.randomUUID(), normalizeResearchBlock, false)
+        .map(block => {
+          if (block.type === 'formula') {
+            const fields = { tex: block.tex };
+            prepareFormulaFields(state, fields, readDictionaryIds);
+            block = { ...block, ...fields };
+          }
+          return checkedBlock(state, block, edit.generatedId);
+        }) : [];
+  }
   if (edit.fields.outputs && ['block-insert', 'block-update'].includes(edit.action)) {
     edit.fields.outputs = (edit.fields.outputs as { id?: string }[]).map(output => ({ ...output, id: output.id ?? crypto.randomUUID() }));
   }
-  if (edit.action === 'block-insert' || edit.action === 'block-update') prepareFormulaFields(state, edit, readDictionaryIds);
+  if (edit.action === 'block-update') {
+    const current = blockFor(state, edit);
+    if (current.type === 'formula') prepareFormulaFields(state, edit.fields, readDictionaryIds, current);
+    if (current.type === 'decoration' && (edit.fields.kind ?? current.kind) === 'pageBreak' && edit.fields.height !== undefined)
+      fail('分页符不设置高度。请省略 height，或将 kind 设为 spacer。');
+  }
   if (edit.action === 'block-insert') {
     const type = edit.blockType ?? fail('请选择要插入的内容类型。');
+    if (type === 'formula') prepareFormulaFields(state, edit.fields, readDictionaryIds);
+    if (type === 'decoration' && edit.fields.kind === 'pageBreak' && edit.fields.height !== undefined)
+      fail('分页符不设置高度。请省略 height，或将 kind 设为 spacer。');
     if (type === 'external' || type === 'evidence') fail('外部来源内容由用户通过对应插件插入。');
     validateAiFields(edit.fields, aiBlockFields[type]);
     const initial = type === 'noteEmbed' ? { id: edit.generatedId, type: 'noteEmbed' } : createResearchContentBlock(type === 'media' ? 'image' : type) ?? fail('不支持创建此内容类型。');
@@ -273,16 +319,23 @@ function checkInsertedTabs(state: ResearchNotebookState, next: ResearchNotebookS
   const ids = new Set(flattenResearchBlocks(note.blocks).map(block => block.id));
   ids.add(groupId);
   if (ids.size > AI_SNAPSHOT_BLOCK_LIMIT || group.block.tabs.length > AI_SNAPSHOT_BLOCK_LIMIT) fail('内容过多，无法保存修改记录。');
+  for (const tab of tabs) checkInsertedBlocks(state, next, note.id, tab.blocks, ids, group.path.length + 1);
+}
+
+function checkInsertedBlocks(state: ResearchNotebookState, next: ResearchNotebookState, noteId: string,
+  blocks: ResearchNotebookBlock[], ids = new Set<string>(), startDepth = 0) {
   function check(block: ResearchNotebookBlock, depth: number) {
     if (depth > AI_SNAPSHOT_DEPTH_LIMIT) fail('内容嵌套层数过多，无法保存修改记录。');
     if (ids.size >= AI_SNAPSHOT_BLOCK_LIMIT) fail('内容过多，无法保存修改记录。');
     if (!block.id || ids.has(block.id)) fail('插入位置无效或内容 ID 已存在。');
     ids.add(block.id);
     if (block.type === 'external' || block.type === 'evidence') fail('外部来源内容由用户通过对应插件插入。');
-    if (block.type === 'callout' && block.blocks?.length) fail('提示块子内容需要单独插入。');
-    checkedBlock(state, block, note.id);
+    if (block.type === 'callout' && block.blocks?.length) {
+      for (const child of block.blocks) check(child, depth + 1);
+    }
+    checkedBlock(state, block, noteId, next);
     for (const reference of blockContentReferences(block)) {
-      const error = noteEmbedSelectionError(next.notes, { noteId: note.id, blockId: block.id }, reference);
+      const error = noteEmbedSelectionError(next.notes, { noteId, blockId: block.id }, reference);
       if (error) fail(error);
     }
     if (block.type === 'examples') {
@@ -290,13 +343,31 @@ function checkInsertedTabs(state: ResearchNotebookState, next: ResearchNotebookS
       for (const tab of block.tabs) for (const child of tab.blocks) check(child, depth + 1);
     }
   }
-  for (const tab of tabs) for (const child of tab.blocks) check(child, group.path.length + 1);
+  for (const block of blocks) check(block, startDepth);
+}
+
+/** Reconstruct only the originally generated note, without reparsing Markdown or assigning new IDs. */
+export function createdNote(edit: AiNativeEdit): ResearchNote {
+  const { title, library, tags } = edit.fields;
+  if (edit.action !== 'note-create' || !edit.generatedAt || !edit.noteBlocks || !edit.generatedId ||
+      typeof title !== 'string' || !title.trim() || title.length > 300 ||
+      (library !== 'foundation' && library !== 'research')) fail('新建笔记建议无效。');
+  return { ...createResearchNote(title, edit.generatedAt), id: edit.generatedId, library,
+    tags: normalizeResearchTags(tags), blocks: edit.noteBlocks };
 }
 
 /** Uses the same domain operations as user editing; never saves or mutates its input. */
 export function runNativeEdit(state: ResearchNotebookState, edit: AiNativeEdit): ResearchNotebookState {
   const fields = edit.fields;
   switch (edit.action) {
+    case 'note-create': {
+      const note = createdNote(edit);
+      if (state.notes.some(item => item.id === note.id)) fail('相同编号的笔记已存在，无法新建。');
+      if (nativeFingerprint(note).length > AI_SNAPSHOT_CHAR_LIMIT) fail('内容过多，无法保存修改记录。');
+      const next = { ...state, notes: [...state.notes, note], activeNoteId: state.notes.length ? state.activeNoteId : note.id };
+      checkInsertedBlocks(state, next, note.id, note.blocks);
+      return next;
+    }
     case 'note-update': {
       validateAiFields(fields, aiNoteFields);
       const note = noteFor(state, edit), metadata = getResearchNoteMetadata(note);
@@ -319,10 +390,14 @@ export function runNativeEdit(state: ResearchNotebookState, edit: AiNativeEdit):
       const note = noteFor(state, edit);
       if (!edit.block || !getResearchBlockContainer(note.blocks, edit.container)) fail('目标内容容器或插入内容无效。');
       if (edit.block.id !== edit.generatedId || edit.block.type !== edit.blockType || ['external', 'evidence'].includes(edit.block.type)) fail('AI 插入内容标识无效。');
-      if (edit.block.type === 'callout' && edit.block.blocks?.length) fail('提示块子内容需要单独插入。');
       const next = insertResearchBlock(state, note.id, checkedBlock(state, edit.block, note.id), edit.beforeBlockId, edit.container);
       if (next === state) fail('插入位置无效或内容 ID 已存在。');
       if (edit.block.type === 'examples') checkInsertedTabs(state, next, note, edit.block.id, edit.block.tabs);
+      if (edit.block.type === 'callout' && edit.block.blocks?.length) {
+        const root = findResearchBlock(next.notes.find(n => n.id === note.id)!.blocks, edit.block.id)!;
+        const ids = new Set(flattenResearchBlocks(note.blocks).map(block => block.id));
+        checkInsertedBlocks(state, next, note.id, [edit.block], ids, root.path.length);
+      }
       return next;
     }
     case 'block-update': {
@@ -421,6 +496,25 @@ export function runNativeEdit(state: ResearchNotebookState, edit: AiNativeEdit):
       const next = deleteTermEntry(state, id);
       // The legacy domain guard matches URL prefixes; exact references were checked above.
       return next === state ? { ...state, terms: state.terms!.filter(entry => entry.id !== id) } : next;
+    }
+    case 'literature-save': {
+      validateAiFields(fields, aiLiteratureFields);
+      const before = edit.entryId ? state.literature?.find(item => item.id === edit.entryId) ?? fail('目标文献已不存在。') : null;
+      if (!before && state.literature?.some(item => item.id === edit.generatedId)) fail('相同编号的文献已存在，无法新建。');
+      const candidate = normalizeLiteratureEntry({ ...(before ?? {}), ...fields, id: before?.id ?? edit.generatedId });
+      if (!candidate.title?.trim() && !candidate.doi) fail('文献至少需要标题或 DOI。');
+      const doi = literatureDoiKey(candidate.doi);
+      if (doi && state.literature?.some(item => item.id !== candidate.id && literatureDoiKey(item.doi) === doi)) fail('文献库已有该 DOI。');
+      const citationKey = literatureCitationKey(candidate.citationKey);
+      if (citationKey && citationKey !== literatureCitationKey(before?.citationKey) && state.literature?.some(item => item.id !== candidate.id && literatureCitationKey(item.citationKey) === citationKey)) fail('文献库已有该引用键。');
+      const items = state.literature ?? [];
+      return { ...state, literature: before ? items.map(item => item.id === candidate.id ? candidate : item) : [...items, candidate] };
+    }
+    case 'literature-delete': {
+      const literatureId = requiredId(edit.entryId);
+      if (!state.literature?.some(item => item.id === literatureId)) fail('目标文献已不存在。');
+      referenceGuard(state, literatureId, 'literature');
+      return { ...state, literature: state.literature!.filter(item => item.id !== literatureId) };
     }
     case 'map-create': case 'map-update': {
       validateAiFields(fields, aiMapFields);
@@ -527,7 +621,7 @@ function restoreLegacyNavigation(value: ResearchTheoryMapState | null, current: 
 /** Full v1 snapshots retain content; workspace navigation does not create an edit effect. */
 export function nativeEditEffects(before: ResearchNotebookState, after: ResearchNotebookState): AiNativeEffect[] {
   const effects: AiNativeEffect[] = [];
-  for (const collection of ['notes', 'symbols', 'terms'] as const) {
+  for (const collection of ['notes', 'symbols', 'terms', 'literature'] as const) {
     const left = before[collection] ?? [], right = after[collection] ?? [];
     if (left === right) continue;
     const previous = new Map(left.map((item, index) => [item.id, { item, index }]));
@@ -578,6 +672,13 @@ function restoreFlowStepEffect(state: ResearchNotebookState, before: ResearchNot
 export function restoreNativeEffects(state: ResearchNotebookState, effects: AiNativeEffect[]): ResearchNotebookState {
   const restoredNotes = new Map<string, ResearchNote>();
   for (const effect of effects) {
+    if ('id' in effect && effect.collection === 'literature' && effect.before) {
+      const entry = effect.before as ResearchLiteratureEntry;
+      const others = (state.literature ?? []).filter(item => item.id !== effect.id);
+      const doi = literatureDoiKey(entry.doi), citationKey = literatureCitationKey(entry.citationKey);
+      if (doi && others.some(item => literatureDoiKey(item.doi) === doi)) fail('撤回会造成 DOI 重复，请先处理冲突文献。');
+      if (citationKey && others.some(item => literatureCitationKey(item.citationKey) === citationKey)) fail('撤回会造成引用键重复，请先处理冲突文献。');
+    }
     const current = 'id' in effect ? state[effect.collection]?.find(item => item.id === effect.id) ?? null : state[effect.collection] ?? null;
     if (changed('id' in effect ? current : mapEffectProjection(effect, current), 'id' in effect ? effect.after : mapEffectProjection(effect, effect.after))) {
       const restored = 'id' in effect && effect.collection === 'notes' && effect.before && 'blocks' in effect.before &&
@@ -608,7 +709,15 @@ export function restoreNativeEffects(state: ResearchNotebookState, effects: AiNa
     } else if (!next.theoryMaps) next = ensureAiTheoryMaps(next);
     if (state.theoryMaps) next = { ...next, theoryMaps: restoreMapNavigation(next.theoryMaps!, state.theoryMaps, maps.before as TheoryMapWorkspace | null, maps.after as TheoryMapWorkspace | null) };
   }
+  const removed = new Set(effects.flatMap(effect =>
+    effect.collection === 'notes' && effect.before === null ? [effect.id] : []));
+  if (removed.has(next.activeNoteId)) {
+    const previous = state.notes.find(note => note.id === state.activeNoteId);
+    next.activeNoteId = (previous && next.notes.find(note => getNoteLibrary(note) === getNoteLibrary(previous))?.id) || next.notes[0]?.id || '';
+  }
+  if (removed.size && next.librarySelections) next.librarySelections = Object.fromEntries(
+    Object.entries(next.librarySelections).filter(([, id]) => !removed.has(id)));
   guardRemovedContent(state, next);
-  for (const effect of effects) if ('id' in effect && effect.before === null) referenceGuard(next, effect.id, effect.collection === 'notes' ? 'note' : effect.collection === 'symbols' ? 'symbol' : 'term');
+  for (const effect of effects) if ('id' in effect && effect.before === null) referenceGuard(next, effect.id, effect.collection === 'notes' ? 'note' : effect.collection === 'symbols' ? 'symbol' : effect.collection === 'terms' ? 'term' : 'literature');
   return preserveView(state, next);
 }

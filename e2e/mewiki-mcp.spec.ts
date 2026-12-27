@@ -3,9 +3,363 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { expect, test } from '@playwright/test';
 import path from 'node:path';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
+import { defaultCalloutAppearance } from '../src/domain/researchCallout.ts';
 import { ResearchLibraryStore } from '../server/researchLibraryStore.ts';
 import { createExternalAiReview } from '../src/ai/externalReview.ts';
 import { expandAiProposalCards, openAiWorkspace } from './helpers/ai.ts';
+
+test('approves symbol and term edits together, reopens and undoes the batch including new linked entries', async ({ page, request }, info) => {
+  const settings = process.env.MEWIKI_RESEARCH_SETTINGS;
+  test.skip(!settings || !!process.env.MEWIKI_BASE_URL, 'Requires an isolated local store');
+  const notebook = createNotebookFixture();
+  notebook.view = 'notes';
+  notebook.terms = [{ id: 'term', name: '信号采集', meaning: '原术语定义', aliases: ['原别名'] },
+    { id: 'obsolete', name: '旧信号', meaning: '旧定义', aliases: [] }];
+  const directory = info.outputPath('library');
+  const response = await request.post('/api/research-library/catalog', { headers: { 'X-WebBench-Request': 'research-library' },
+    data: { name: '词典审阅', directory, mode: 'create', notebook } });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const { id } = await response.json();
+  const store = new ResearchLibraryStore({ settingsFile: path.resolve(settings!) });
+  const read = async () => (await store.read(id)).file!;
+  const saved = async () => {
+    const { symbols, terms } = (await read()).notebook;
+    return { symbols, terms };
+  };
+  const before = await saved();
+  const call = createExternalAiReview({ libraryId: id, read,
+    archive: (revision, session) => store.archiveExternalAiReview(id, directory, revision, session) });
+  for (const [kind, entryId] of [['symbol', 'example-matrix'], ['term', 'term'], ['symbol', 'example-alpha'], ['term', 'obsolete']])
+    await call('read_dictionary_entry', { kind, entryId });
+  await call('propose_edit', { action: 'symbol-save', entryId: 'example-matrix', fields: { meaning: '修订后的映射定义' } });
+  await call('propose_edit', { action: 'term-save', entryId: 'term', fields: { meaning: '采集观测值', symbolId: 'example-matrix' } });
+  await call('propose_edit', { action: 'symbol-delete', entryId: 'example-alpha' });
+  await call('propose_edit', { action: 'term-delete', entryId: 'obsolete' });
+  const symbol = await call('propose_edit', { action: 'symbol-save', fields: { name: '采集周期符号', notation: 'q', meaning: '间隔' } }) as { entryId: string };
+  const term = await call('propose_edit', { action: 'term-save', fields: { name: '采集周期', meaning: '相邻采集的间隔', symbolId: symbol.entryId } }) as { entryId: string };
+  expect(await call('submit_review')).toMatchObject({ count: 6 });
+  expect(await saved()).toEqual(before);
+  await page.addInitScript(() => {
+    localStorage.setItem('mewiki:locale', 'zh-CN');
+    localStorage.setItem('mewiki:research-notebook-mode', 'edit');
+  });
+  await page.goto('/?library=' + id);
+  const ai = await openAiWorkspace(page);
+  const history = ai.getByRole('dialog', { name: '对话历史' });
+  const trigger = ai.getByRole('button', { name: '对话历史', exact: true });
+  await trigger.click();
+  await expect(history.getByRole('button', { name: /符号 · 线性映射矩阵/ })).toBeVisible();
+  await expect(history.getByRole('button', { name: /术语 · 信号采集/ })).toBeVisible();
+  await history.getByRole('checkbox', { name: '全选待审修改' }).check();
+  await history.getByRole('button', { name: '同意 6 项' }).click();
+  await expect.poll(saved).toMatchObject({
+    symbols: expect.arrayContaining([
+      expect.objectContaining({ id: 'example-matrix', meaning: '修订后的映射定义' }),
+      expect.objectContaining({ id: symbol.entryId, name: '采集周期符号' }),
+    ]),
+    terms: expect.arrayContaining([
+      expect.objectContaining({ id: 'term', aliases: ['原别名'], meaning: '采集观测值', symbolId: 'example-matrix' }),
+      expect.objectContaining({ id: term.entryId, name: '采集周期', symbolId: symbol.entryId }),
+    ]),
+  });
+  const approved = await saved();
+  expect(approved.symbols.some(item => item.id === 'example-alpha')).toBe(false);
+  expect(approved.terms?.some(item => item.id === 'obsolete')).toBe(false);
+  await page.reload();
+  await openAiWorkspace(page);
+  await trigger.click();
+  await history.getByText('外部修改记录（1）').click();
+  await history.getByRole('button', { name: /^查看版本记录/ }).click();
+  const versions = page.getByTestId('mewiki-review-versions');
+  await expect(versions.locator('.mewiki-version-content > .mewiki-version-columns')).toContainText('修订后的映射定义');
+  await versions.getByRole('button', { name: '撤回本批同时应用的 6 项' }).click();
+  await expect.poll(saved).toEqual(before);
+});
+
+test('approves literature edits in history, preserves the PDF and undoes and reapplies after reload', async ({ page, request }, info) => {
+  const settings = process.env.MEWIKI_RESEARCH_SETTINGS;
+  test.skip(!settings || !!process.env.MEWIKI_BASE_URL, 'Requires an isolated local store');
+  const notebook = createNotebookFixture();
+  notebook.view = 'notes';
+  const entryId = notebook.notes[0].id;
+  const original = { id: entryId, title: '原始论文题名', doi: '10.1234/source', pdfName: '关联原文',
+    pdf: { type: 'url' as const, url: 'https://example.test/source.pdf' } };
+  notebook.literature = [original, { id: 'retired', title: '过时文献' }];
+  notebook.notes[1].blocks.push({ id: 'citation', type: 'paragraph', text: '[文献](mewiki-cite:ref=' + entryId + ')' });
+  const response = await request.post('/api/research-library/catalog', { headers: { 'X-WebBench-Request': 'research-library' },
+    data: { name: '题录审阅', directory: info.outputPath('library'), mode: 'create', notebook } });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const { id } = await response.json();
+  const store = new ResearchLibraryStore({ settingsFile: path.resolve(settings!) });
+  const saved = async () => (await store.read(id)).file!.notebook.literature;
+  const client = new Client({ name: 'literature-fixture', version: '1' });
+  try {
+    await client.connect(new StdioClientTransport({ command: process.execPath,
+      args: ['--experimental-strip-types', path.resolve('scripts/mewiki-mcp.mjs'), '--library', id, '--settings', path.resolve(settings!)] }));
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
+      return JSON.parse((result.content as { text: string }[])[0].text);
+    };
+    expect((await call('get_capabilities')).review.actions).toContain('literature-save');
+    await call('read_literature_entry', { entryId });
+    await call('propose_edit', { action: 'literature-save', entryId, fields: { title: '修订论文题名', year: '2025' } });
+    await call('propose_edit', { action: 'literature-save', fields: { title: '新增会议文章', itemType: 'paper-conference' } });
+    await call('read_literature_entry', { entryId: 'retired' });
+    await call('propose_edit', { action: 'literature-delete', entryId: 'retired' });
+    expect(await call('submit_review')).toMatchObject({ count: 3 });
+    expect(await saved()).toEqual(notebook.literature);
+    await page.addInitScript(() => {
+      localStorage.setItem('mewiki:locale', 'zh-CN');
+      localStorage.setItem('mewiki:research-notebook-mode', 'edit');
+    });
+    await page.goto('/?library=' + id);
+    const ai = await openAiWorkspace(page);
+    const history = ai.getByRole('dialog', { name: '对话历史' });
+    const trigger = ai.getByRole('button', { name: '对话历史', exact: true });
+    await trigger.click();
+    await expect(history.getByRole('button', { name: /文献 · 原始论文题名/ })).toBeVisible();
+    await history.getByRole('checkbox', { name: '全选待审修改' }).check();
+    await history.getByRole('button', { name: '同意 3 项' }).click();
+    await expect.poll(saved).toMatchObject([{ ...original, title: '修订论文题名', year: '2025' }, { title: '新增会议文章' }]);
+    const approved = await saved();
+    await page.reload();
+    await openAiWorkspace(page);
+    await trigger.click();
+    await history.getByText('外部修改记录（1）').click();
+    await history.getByRole('button', { name: /^查看版本记录/ }).click();
+    const versions = page.getByTestId('mewiki-review-versions');
+    const columns = versions.locator('.mewiki-version-content > .mewiki-version-columns');
+    await expect(columns.locator('section').nth(1)).toContainText('修订论文题名');
+    await expect(columns.locator('section').nth(2)).toContainText('原始论文题名');
+    await expect(columns.locator('section').nth(1)).toContainText('关联原文');
+    await expect(columns).not.toContainText('pdfName');
+    await expect(columns).not.toContainText('https://example.test/source.pdf');
+    await versions.getByRole('button', { name: '撤回此修改' }).click();
+    await expect.poll(async () => (await saved())?.[0]).toEqual(original);
+    await versions.getByRole('button', { name: '再次应用' }).click();
+    await expect.poll(saved).toEqual(approved);
+    await versions.screenshot({ path: info.outputPath('literature-versions.png') });
+  } finally { await client.close(); }
+});
+
+for (const addSource of [false, true]) test(`inserts a grouped MCP literature citation with ${addSource ? 'a new source in the same batch' : 'existing sources'} and a page locator`, async ({ page, request }, info) => {
+  const settings = process.env.MEWIKI_RESEARCH_SETTINGS;
+  test.skip(!settings || !!process.env.MEWIKI_BASE_URL, 'Requires an isolated local store');
+  const notebook = createNotebookFixture(), noteId = 'fixture-definition', blockId = noteId + ':text';
+  notebook.view = 'notes';
+  notebook.activeNoteId = noteId;
+  const secondSource = { title: '误差传播分析', authors: 'B. Lee', year: '2025' };
+  notebook.literature = [
+    ...(addSource ? [] : [{ id: 'source-b', ...secondSource }]),
+    { id: 'source-a', title: '采样误差估计', authors: 'A. Wang', year: '2024' },
+  ];
+  const claim = { id: blockId, type: 'paragraph' as const, text: '采样频率会影响误差估计。' };
+  notebook.notes.find(note => note.id === noteId)!.blocks = [claim];
+  const response = await request.post('/api/research-library/catalog', { headers: { 'X-WebBench-Request': 'research-library' },
+    data: { name: '文献角标审阅', directory: info.outputPath('library'), mode: 'create', notebook } });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const { id } = await response.json();
+  const store = new ResearchLibraryStore({ settingsFile: path.resolve(settings!) });
+  const saved = async () => (await store.read(id)).file!.notebook.notes.find(note => note.id === noteId)!.blocks;
+  const client = new Client({ name: 'inline-citation-fixture', version: '1' });
+  try {
+    await client.connect(new StdioClientTransport({ command: process.execPath,
+      args: ['--experimental-strip-types', path.resolve('scripts/mewiki-mcp.mjs'), '--library', id, '--settings', path.resolve(settings!)] }));
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
+      return JSON.parse((result.content as { text: string }[])[0].text);
+    };
+    const capabilities = await call('get_capabilities');
+    expect(capabilities.modules).toContainEqual(expect.objectContaining({
+      id: 'literature', tools: expect.arrayContaining(['make_literature_reference']),
+    }));
+    const { fields } = await call('read_block', { noteId, blockId });
+    expect(fields.text).toBe(claim.text);
+    const { entry: first } = await call('read_literature_entry', { entryId: 'source-a' });
+    const secondId = addSource ? (await call('propose_edit', { action: 'literature-save', fields: secondSource })).entryId
+      : (await call('read_literature_entry', { entryId: 'source-b' })).entry.id;
+    const items = [{ id: first.id, page: 12 }, { id: secondId }];
+    const { referenceMarkdown } = await call('make_literature_reference', { items });
+    const text = fields.text.replace(/。$/, referenceMarkdown + '。');
+    expect((await call('get_edit_schema', { action: 'block-update', blockType: 'paragraph' })).literatureReferences).toContain('make_literature_reference');
+    await call('propose_edit', { action: 'block-update', noteId, blockId, fields: { text } });
+    const count = addSource ? 2 : 1;
+    expect(await call('submit_review')).toMatchObject({ count });
+    expect(await saved()).toEqual([claim]);
+    await page.addInitScript(() => {
+      localStorage.setItem('mewiki:locale', 'zh-CN');
+      localStorage.setItem('mewiki:research-notebook-mode', 'edit');
+    });
+    await page.goto('/?library=' + id);
+    const ai = await openAiWorkspace(page);
+    await ai.getByRole('button', { name: '对话历史', exact: true }).click();
+    const history = ai.getByRole('dialog', { name: '对话历史' });
+    await history.getByLabel('全选待审修改').check();
+    await history.getByRole('button', { name: `同意 ${count} 项`, exact: true }).click();
+    await expect.poll(saved).toEqual([{ ...claim, text }]);
+    const updated = await call('read_block', { noteId, blockId });
+    expect(updated.literatureReferences).toEqual([{ start: claim.text.length - 1, end: text.length - 1, items }]);
+    expect(updated.fields.text).toBe(text);
+    await page.reload();
+    const paragraph = page.locator('[data-block-id="' + blockId + '"]');
+    await expect(paragraph).toContainText('采样频率会影响误差估计[1 第 12 页, 2]。');
+    const references = page.getByRole('region', { name: '参考文献', exact: true }).getByRole('listitem');
+    await expect(references).toHaveCount(2);
+    await expect(references.nth(0)).toContainText(/\[1\].*采样误差估计/);
+    await expect(references.nth(1)).toContainText(/\[2\].*误差传播分析/);
+    await page.screenshot({ path: info.outputPath('mcp-citation.png') });
+    await paragraph.getByRole('button', { name: '[1 第 12 页, 2]', exact: true }).click();
+    const details = page.getByRole('dialog', { name: '引用的文献' }).getByRole('listitem');
+    await expect(details.nth(0)).toContainText('1. 采样误差估计');
+    await expect(details.nth(0)).toContainText('页码 12');
+    await expect(details.nth(1)).toContainText('2. 误差传播分析');
+    await expect(details.nth(1)).not.toContainText('页码');
+  } finally { await client.close(); }
+});
+
+test('creates an entire note through MCP, previews it and can undo and reapply after a reload', async ({ page, request }, info) => {
+  const settings = process.env.MEWIKI_RESEARCH_SETTINGS;
+  test.skip(!settings || !!process.env.MEWIKI_BASE_URL, 'Requires an isolated local store');
+  const notebook = createNotebookFixture();
+  notebook.view = 'notes';
+  const response = await request.post('/api/research-library/catalog', { headers: { 'X-WebBench-Request': 'research-library' },
+    data: { name: '新建笔记审阅', directory: info.outputPath('library'), mode: 'create', notebook } });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const { id } = await response.json();
+  const store = new ResearchLibraryStore({ settingsFile: path.resolve(settings!) });
+  const client = new Client({ name: 'note-fixture', version: '1' });
+  try {
+    await client.connect(new StdioClientTransport({ command: process.execPath,
+      args: ['--experimental-strip-types', path.resolve('scripts/mewiki-mcp.mjs'), '--library', id, '--settings', path.resolve(settings!)] }));
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
+      return JSON.parse((result.content as { text: string }[])[0].text);
+    };
+    expect((await call('get_capabilities')).review.actions).toContain('note-create');
+    const fields = { title: '线性关系的适用条件', library: 'foundation', tags: ['示例/关系'], content: '## 基础定义\n\n变量满足线性关系。' };
+    const { noteId, proposalId } = await call('propose_edit', { action: 'note-create', fields });
+    const saved = async () => (await store.read(id)).file!.notebook.notes.find(note => note.id === noteId);
+    const insertion = { action: 'block-insert', blockType: 'formula' };
+    const { formulaExample } = await call('get_edit_schema', insertion);
+    expect(formulaExample.parts).toContainEqual({ type: 'lineBreak' });
+    const decoration = { action: 'block-insert', blockType: 'decoration' };
+    await call('get_edit_schema', decoration);
+    const spacer = await call('propose_edit', { ...decoration, noteId, fields: { kind: 'spacer', height: 64 } });
+    const pageBreak = await call('propose_edit', { ...decoration, noteId, fields: { kind: 'pageBreak' } });
+    const formula = await call('propose_edit', { ...insertion, noteId, fields: formulaExample });
+    expect(formula).toMatchObject({ combined: true, proposalId, staged: 1 });
+    expect(await call('submit_review')).toMatchObject({ count: 1 });
+    expect(await saved()).toBeUndefined();
+    await page.addInitScript(() => {
+      localStorage.setItem('mewiki:locale', 'zh-CN');
+      localStorage.setItem('mewiki:research-notebook-mode', 'edit');
+    });
+    await page.goto('/?library=' + id);
+    const ai = await openAiWorkspace(page);
+    const history = ai.getByRole('dialog', { name: '对话历史' });
+    const trigger = ai.getByRole('button', { name: '对话历史', exact: true });
+    await trigger.click();
+    const target = history.getByRole('button', { name: /线性关系的适用条件.*新建笔记/ });
+    await expect(target).toContainText('基础理论');
+    await target.click();
+    await history.getByRole('button', { name: /查看《线性关系的适用条件》第 .* 批修改/ }).click();
+    const preview = page.getByTestId('mewiki-ai-review');
+    await expect(preview).toContainText('示例/关系');
+    await expect(preview).toContainText('变量满足线性关系。');
+    await expect(preview.locator('.katex').first()).toBeVisible();
+    expect(await saved()).toBeUndefined();
+    await preview.screenshot({ path: info.outputPath('create-preview.png') });
+    await preview.getByRole('button', { name: '应用建议', exact: true }).first().click({ timeout: 6000 });
+    await expect.poll(saved).toMatchObject({ id: noteId, title: fields.title, library: 'foundation', tags: fields.tags,
+      blocks: [{ type: 'heading', text: '基础定义' }, { type: 'paragraph', text: '变量满足线性关系。' },
+        { id: spacer.blockId, type: 'decoration', kind: 'spacer', height: 64 },
+        { id: pageBreak.blockId, type: 'decoration', kind: 'pageBreak' },
+        { id: formula.blockId, type: 'formula', parts: formulaExample.parts, layout: 'aligned' }] });
+    const approved = await saved();
+    await page.reload();
+    await openAiWorkspace(page);
+    await trigger.click();
+    await history.getByText('外部修改记录（1）').click();
+    await history.getByRole('button', { name: /^查看版本记录/ }).click();
+    const versions = page.getByTestId('mewiki-review-versions');
+    await expect(versions.locator('.mewiki-version-content > .mewiki-version-columns')).toContainText('变量满足线性关系。');
+    await expect(versions.getByRole('button', { name: '手动合并' })).toHaveCount(0);
+    await versions.getByRole('button', { name: '撤回此修改' }).click({ timeout: 6000 });
+    await expect.poll(saved).toBeUndefined();
+    await versions.getByRole('button', { name: '再次应用' }).click();
+    await expect.poll(saved).toEqual(approved);
+    await versions.screenshot({ path: info.outputPath('create-versions.png') });
+    await page.reload();
+    expect((await call('read_note', { noteId })).title).toBe(fields.title);
+  } finally {
+    await client.close();
+  }
+});
+
+test('renames a note and deletes a whole nested block in one MCP batch, then restores both after reload', async ({ page, request }, info) => {
+  const settings = process.env.MEWIKI_RESEARCH_SETTINGS;
+  test.skip(!settings || !!process.env.MEWIKI_BASE_URL, 'Requires an isolated local store');
+  const notebook = createNotebookFixture(), noteId = 'fixture-definition';
+  notebook.activeNoteId = noteId;
+  notebook.view = 'notes';
+  const note = notebook.notes.find(item => item.id === noteId)!;
+  note.blocks.push(
+    { id: 'obsolete', type: 'callout', title: '待移除的推导', text: '', appearance: defaultCalloutAppearance, blocks: [
+      { id: 'premise', type: 'paragraph', text: '这里是原始前提。' },
+      { id: 'result', type: 'formula', tex: 'y=2x', caption: '原始推导结果' },
+    ] },
+    { id: 'after', type: 'paragraph', text: '保留这段分析。' },
+  );
+  const directory = info.outputPath('library');
+  const response = await request.post('/api/research-library/catalog', { headers: { 'X-WebBench-Request': 'research-library' },
+    data: { name: '标题与整块删除审阅', directory, mode: 'create', notebook } });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const { id } = await response.json();
+  const store = new ResearchLibraryStore({ settingsFile: path.resolve(settings!) });
+  const read = async () => (await store.read(id)).file!;
+  const saved = async () => {
+    const { id, title, blocks } = (await read()).notebook.notes.find(item => item.id === noteId)!;
+    return { id, title, blocks };
+  };
+  const before = await saved();
+  const call = createExternalAiReview({ libraryId: id, read,
+    archive: (revision, session) => store.archiveExternalAiReview(id, directory, revision, session) });
+  await call('read_note', { noteId });
+  const title = '关系定义与推导';
+  await call('propose_edit', { action: 'note-update', noteId, fields: { title } });
+  await call('read_block', { noteId, blockId: 'obsolete', includeDescendants: true });
+  await call('propose_edit', { action: 'block-delete', noteId, blockId: 'obsolete' });
+  expect(await call('submit_review')).toMatchObject({ count: 2 });
+  expect(await saved()).toEqual(before);
+  await page.addInitScript(() => {
+    localStorage.setItem('mewiki:locale', 'zh-CN');
+    localStorage.setItem('mewiki:research-notebook-mode', 'edit');
+  });
+  await page.goto('/?library=' + id);
+  const ai = await openAiWorkspace(page);
+  const trigger = ai.getByRole('button', { name: '对话历史', exact: true });
+  const history = ai.getByRole('dialog', { name: '对话历史' });
+  await trigger.click();
+  await history.getByLabel('全选待审修改').check();
+  await history.getByRole('button', { name: '同意 2 项' }).click();
+  await expect(ai.getByText('已同意并保存 2 项修改。')).toBeVisible();
+  await expect.poll(saved).toEqual({ id: noteId, title, blocks: [before.blocks[0], before.blocks[2]] });
+  await page.reload();
+  await openAiWorkspace(page);
+  await expect(page.locator('[data-block-id="after"]')).toContainText('保留这段分析。');
+  await expect(page.locator('[data-block-id="obsolete"]')).toHaveCount(0);
+  await trigger.click();
+  await history.getByText('外部修改记录（1）').click();
+  await history.getByRole('button', { name: /^查看版本记录/ }).click();
+  const versions = page.getByTestId('mewiki-review-versions');
+  await versions.getByRole('button', { name: '撤回本批同时应用的 2 项' }).click();
+  await expect.poll(saved).toEqual(before);
+  await page.reload();
+  await expect(page.locator('[data-block-id="obsolete"]')).toContainText('这里是原始前提。');
+});
 
 test('reviews and reverts a renamed tab and a populated new tab from MCP after reopening', async ({ page, request }, info) => {
   const settings = process.env.MEWIKI_RESEARCH_SETTINGS;
@@ -177,6 +531,71 @@ test('approves native insertions submitted in two conversations from the same re
   } finally {
     await client.close();
   }
+});
+
+test('keeps an MCP batch across a user save in a note with an empty paragraph, then approves and undoes in order', async ({ page, request }, info) => {
+  const settings = process.env.MEWIKI_RESEARCH_SETTINGS;
+  test.skip(!settings || !!process.env.MEWIKI_BASE_URL, 'Requires an isolated local store');
+  const notebook = createNotebookFixture(), noteId = 'fixture-definition';
+  notebook.activeNoteId = noteId;
+  notebook.view = 'notes';
+  const blank = { id: 'blank', type: 'paragraph' as const, text: '' };
+  const anchor = { id: 'anchor', type: 'paragraph' as const, text: '下一节' };
+  const original = { id: 'intro', type: 'paragraph' as const, text: '初稿' };
+  const extra = { id: 'extra', type: 'paragraph' as const, text: '原有备注' };
+  notebook.notes.find(item => item.id === noteId)!.blocks = [original, blank, anchor, extra];
+  const directory = info.outputPath('library');
+  const response = await request.post('/api/research-library/catalog', { headers: { 'X-WebBench-Request': 'research-library' },
+    data: { name: '空段落与并行保存', directory, mode: 'create', notebook } });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const { id } = await response.json();
+  const store = new ResearchLibraryStore({ settingsFile: path.resolve(settings!) });
+  const read = async () => (await store.read(id)).file!;
+  const saved = async () => (await read()).notebook.notes.find(item => item.id === noteId)!.blocks;
+  const call = createExternalAiReview({ libraryId: id, read,
+    archive: (revision, session) => store.archiveExternalAiReview(id, directory, revision, session) });
+  await call('read_note', { noteId });
+  await call('read_block', { noteId, blockId: original.id });
+  await call('read_block', { noteId, blockId: anchor.id });
+  await call('propose_edit', { action: 'block-update', noteId, blockId: original.id, fields: { text: '修订稿' } });
+  const paragraphs = ['场景介绍', '任务分工', '信息交互', '约束条件', '实验目标'];
+  for (const text of paragraphs) {
+    await call('propose_edit', { action: 'block-insert', noteId, blockType: 'paragraph', beforeBlockId: anchor.id, fields: { text } });
+  }
+  // A separate editor saves a different paragraph after staging but before submission.
+  const file = await read();
+  const note = file.notebook.notes.find(item => item.id === noteId)!;
+  expect(note.blocks).toEqual([original, blank, anchor, extra]);
+  const userEdit = { ...extra, text: '用户手动补充的备注' };
+  note.blocks[3] = userEdit;
+  note.updatedAt = new Date().toISOString();
+  await store.save({ directory, baseRevision: file.revision, notebook: file.notebook }, id);
+  expect((await read()).revision).not.toBe(file.revision);
+  expect(await call('submit_review')).toMatchObject({ count: 6 });
+  const beforeApproval = [original, blank, anchor, userEdit];
+  expect(await saved()).toEqual(beforeApproval);
+
+  await page.addInitScript(() => {
+    localStorage.setItem('mewiki:locale', 'zh-CN');
+    localStorage.setItem('mewiki:research-notebook-mode', 'edit');
+  });
+  await page.goto('/?library=' + id);
+  const ai = await openAiWorkspace(page);
+  const history = ai.getByRole('dialog', { name: '对话历史' });
+  const trigger = ai.getByRole('button', { name: '对话历史', exact: true });
+  await trigger.click();
+  await history.getByLabel('选择《关系定义》的待审修改').check();
+  await history.getByRole('button', { name: '同意 6 项' }).click();
+  await expect(ai.getByText('已同意并保存 6 项修改。')).toBeVisible();
+  await expect.poll(saved).toMatchObject([{ ...original, text: '修订稿' }, blank,
+    ...paragraphs.map(text => ({ type: 'paragraph', text })), anchor, userEdit]);
+  await page.reload();
+  await openAiWorkspace(page);
+  await trigger.click();
+  await history.getByText('外部修改记录（1）').click();
+  await history.getByRole('button', { name: /^查看版本记录/ }).click();
+  await page.getByTestId('mewiki-review-versions').getByRole('button', { name: '撤回本批同时应用的 6 项' }).click();
+  await expect.poll(saved).toEqual(beforeApproval);
 });
 
 test('reviews multiple submissions by note in history, keeps the active draft and stops on overlapping writes', async ({ page, request }, info) => {

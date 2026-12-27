@@ -11,12 +11,15 @@
 .research-citation-editor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(80px, 140px); gap: 9px 12px; margin-top: 12px; }
 .research-citation-editor label, .research-citation-existing-pdf { display: grid; gap: 4px; min-width: 0; color: var(--mewiki-ui-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 11); }
 .research-citation-title-field, .research-citation-advanced-toggle { grid-column: 1 / -1; }
-.research-citation-editor input, .research-citation-editor textarea, .research-citation-existing-pdf select { width: 100%; box-sizing: border-box; min-width: 0; padding: 6px 8px; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; color: var(--mewiki-ui-ink); background: var(--mewiki-ui-surface); font: inherit; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); line-height: 1.5; }
+.research-citation-editor input, .research-citation-editor textarea, .research-citation-editor select, .research-citation-existing-pdf select { width: 100%; box-sizing: border-box; min-width: 0; padding: 6px 8px; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; color: var(--mewiki-ui-ink); background: var(--mewiki-ui-surface); font: inherit; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); line-height: 1.5; }
 .research-citation-editor textarea { resize: vertical; }
 .research-citation-doi-input { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .research-citation-doi-input input { flex: 1; }
 .research-citation-doi-input button { flex-shrink: 0; }
 .research-citation-advanced-toggle { display: flex; align-items: center; gap: 5px; font-size: calc(var(--mewiki-interface-unit, 1px) * 11); color: var(--mewiki-ui-muted); }
+.research-citation-advanced-fields { grid-column: 1 / -1; min-width: 0; }
+.research-citation-advanced-fields > summary { color: var(--mewiki-ui-secondary); font-size: calc(var(--mewiki-interface-unit, 1px) * 11); cursor: pointer; }
+.research-citation-advanced-fields > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(80px, 140px); gap: 9px 12px; padding-top: 9px; }
 .research-citation-notes { margin-top: 10px; font-size: calc(var(--mewiki-document-unit, 1px) * 12); line-height: 1.7; overflow-wrap: anywhere; }
 .research-citation-notes > :first-child { margin-top: 0; }
 .research-citation-notes > :last-child { margin-bottom: 0; }
@@ -31,4 +34,4 @@
 .research-citation-pdf .research-media-block > figcaption, .research-citation-pdf [aria-label="PDF 文档左对齐"], .research-citation-pdf [aria-label="PDF 文档居中"], .research-citation-pdf [aria-label="PDF 文档右对齐"], .research-citation-pdf .research-media-settings label:has(select) { display: none; }
 .research-citation-status { margin: 6px 0 0; color: var(--mewiki-ui-muted); font-size: calc(var(--mewiki-interface-unit, 1px) * 11); }
 .research-citation-error { margin: 7px 0 0; color: var(--mewiki-ui-danger); font-size: calc(var(--mewiki-interface-unit, 1px) * 12); overflow-wrap: anywhere; }
-@media (max-width: 480px) { .research-citation-block { padding: 10px; } .research-citation-editor { grid-template-columns: minmax(0, 1fr); } .research-citation-heading { gap: 7px; } }
+@media (max-width: 480px) { .research-citation-block { padding: 10px; } .research-citation-editor, .research-citation-advanced-fields > div { grid-template-columns: minmax(0, 1fr); } .research-citation-heading { gap: 7px; } }

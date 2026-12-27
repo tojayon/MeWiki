@@ -1,5 +1,6 @@
 import { externalContentText } from "../integrations/externalContent.ts";
 import { serializeBookmarkMarkdown } from "./researchBookmark.ts";
+import { serializeDecorationMarkdown } from "./researchDecoration.ts";
 import { calloutTitleText } from "./researchCallout.ts";
 import { researchTabsTitle } from "./researchExamples.ts";
 import { noteEmbedSelectionError, resolveNoteEmbed } from "./researchNoteEmbed.ts";
@@ -16,6 +17,7 @@ export function researchBlockClipboardMarkdown(state: ResearchNotebookState, not
   const clean = (text: string | undefined) => text && cleanResearchMarkdownReferences(text, state);
   const render = (item: ResearchNotebookBlock, ownerId: string): string => {
     switch (item.type) {
+      case "decoration": return serializeDecorationMarkdown(item);
       case "paragraph":
       case "markdown": return clean(item.text) ?? "";
       case "heading": return clean(`${"#".repeat(item.level)} ${item.text}`) ?? "";

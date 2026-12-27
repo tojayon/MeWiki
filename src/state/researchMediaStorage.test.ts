@@ -8,6 +8,31 @@ import { createResearchNote } from "../domain/researchNotebook.ts";
 const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg=="), byte => byte.charCodeAt(0));
 describe("browser media storage", () => {
   afterEach(() => vi.restoreAllMocks());
+  it("accepts local gradients, clipping and symbols in drawing program exports", async () => {
+    const svg = `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+      <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10cm" viewBox="0 0 100 50">
+      <defs><linearGradient id="g"/><clipPath id="mask"/><path id="line" d="M0 0L10 20"/></defs>
+      <style>.a {fill: url('#g')}</style><use xlink:href="#line" class="a" clip-path="url(#mask)"/></svg>`;
+    const store = new BrowserMediaStore(crypto.randomUUID());
+    const asset = await store.put(new File([svg], "plot.svg", { type: "text/xml" }));
+    expect(asset).toMatchObject({ width: 378, height: 189, mimeType: "image/svg+xml" });
+  });
+  it("keeps the complete SVG and derives its dimensions from viewBox", async () => {
+    const store = new BrowserMediaStore(crypto.randomUUID());
+    const svg = '<?xml version="1.0"?>\n<!-- 图 -->\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 72"><path d="M0 0h10"/></svg>';
+    const asset = await store.put(new File([svg], "plot.SVG"));
+    expect(asset).toMatchObject({ mimeType: "image/svg+xml", width: 120, height: 72 });
+    expect(await (await store.get(asset.id))!.blob.text()).toBe(svg);
+  });
+  it.each(['<html/>', '<svg xmlns="http://www.w3.org/2000/svg"><g></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" onload="run()"/>',
+    '<svg xmlns="http://www.w3.org/2000/svg"><use href="https://example.com/file.svg#icon"/></svg>'])(
+    "rejects invalid or non-local SVG before changing storage: %s", async source => {
+      const store = new BrowserMediaStore(crypto.randomUUID());
+      await expect(store.put(new File([source], "plot.svg", { type: "image/svg+xml" }))).rejects.toThrow(/SVG/);
+      expect(await store.count()).toBe(0);
+    });
   it("reads dimensions before decoding an image", () => {
     expect(imageHeaderInfo(png)).toEqual({ mimeType: "image/png", width: 1, height: 1 });
     expect(() => imageHeaderInfo(new TextEncoder().encode("<html>login</html>"))).toThrow(/图片/);

@@ -4,6 +4,7 @@ import { pipeline } from "node:stream/promises";
 import type { ResearchNotebookState } from "../src/domain/researchNotebook.ts";
 import { ResearchLibraryError } from "./researchLibraryStore.ts";
 import { ResearchMediaStore } from "./researchMediaStore.ts";
+import { SVG_MIME } from "../src/domain/researchSvgImage.ts";
 
 export const researchMediaPrefix = "/api/research-library/media";
 const localHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -113,11 +114,13 @@ export function createResearchMediaMiddleware(store: ResearchMediaStore) {
             url.searchParams.get("preview") === "1",
           );
           response.setHeader("Content-Type", content.mimeType);
+          if (content.mimeType === SVG_MIME)
+            response.setHeader("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:");
           response.setHeader("Accept-Ranges", "bytes");
           response.setHeader(
             "Content-Disposition",
             disposition(
-              content.preview || url.searchParams.get("inline") === "1" && (/^(audio|video)\//.test(content.mimeType) || content.mimeType === "application/pdf") ? "inline" : "attachment",
+              content.preview || url.searchParams.get("inline") === "1" && (/^(audio|video)\//.test(content.mimeType) || content.mimeType === "application/pdf" || content.mimeType === SVG_MIME) ? "inline" : "attachment",
               content.name,
             ),
           );

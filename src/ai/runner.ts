@@ -1,7 +1,7 @@
 import { completeAi, type AiChatRequest } from './client.ts';
 import { aiTaskTools, buildAiSystemPrompt, executeAiTool, refreshAiEditCoverage, type AiToolContext } from './tools.ts';
 import { budgetAiRead } from './nativeTools.ts';
-import { insertionReceipt, isTabDraft, pendingTabOwner } from './tabDrafts.ts';
+import { insertionReceipt, isInsertionDraft, pendingInsertionOwner } from './insertionDrafts.ts';
 import { isSimulationTool } from './simulationTools.ts';
 import { requestsSimulation, type SimulationQuery } from './simulationAccess.ts';
 import type { AiCompletion, AiMessage, AiTokenUsage, AiToolCall, AiToolStreamUpdate } from './types.ts';
@@ -36,6 +36,7 @@ function proposalKey(proposal: AiProposal): string {
   const text = textProposalKey(proposal);
   if (text) return text;
   if (proposal.kind === 'native') {
+    if (proposal.edit.action === 'note-create') return proposal.id;
     const { generatedId: _id, generatedAt: _at, block: _block, tabBlocks: _tabBlocks, ...edit } = proposal.edit;
     const fields = { ...edit.fields };
     // Preparation assigns identities to structured children even when the model omitted them.
@@ -160,7 +161,7 @@ export async function runAiTask(options: {
   };
   for (let turn = 0; turn <= AI_MAX_TOOL_ROUNDS; turn++) {
     signal.throwIfAborted();
-    const suggestionsFull = context.proposals.length >= proposalLimit && !context.proposals.some(isTabDraft);
+    const suggestionsFull = context.proposals.length >= proposalLimit && !context.proposals.some(isInsertionDraft);
     if (turn === AI_MAX_TOOL_ROUNDS || toolCount >= AI_MAX_TOOL_CALLS || suggestionsFull || messages.length >= AI_MAX_CONTEXT_MESSAGES - 2) finishReason ??= 'budget';
     const finalizing = !!finishReason;
     if (finalizing) messages.push({ role: 'system', content: '本次工具执行已停止，不要再调用工具。只根据已经返回的原文与待审阅建议总结已完成部分、尚未完成的内容和下一步；不得声称建议已经保存。' });
@@ -220,11 +221,12 @@ export async function runAiTask(options: {
         const cached = successfulCalls.get(key);
         const proposing = ['propose_note', 'propose_term', 'propose_edit'].includes(call.name);
         if (proposing && context.proposals.length >= proposalLimit &&
-          !(call.name === 'propose_edit' && args && typeof args === 'object' && pendingTabOwner(context, args as Record<string, unknown>))) {
+          !(call.name === 'propose_edit' && args && typeof args === 'object' && pendingInsertionOwner(context, args as Record<string, unknown>))) {
           finishReason = 'budget'; throw new Error('本次建议数量已达到上限。');
         }
         let value: unknown;
-        const liveDraftRead = call.name === 'read_note_sections' && (args as { draft?: boolean } | null)?.draft === true;
+        const liveDraftRead = ['make_literature_reference', 'make_note_reference', 'get_review_draft', 'validate_review_draft'].includes(call.name)
+          || (args as { draft?: boolean } | null)?.draft === true;
         if (cached !== undefined && !proposing && !liveDraftRead) { value = cached && typeof cached === 'object' && !Array.isArray(cached) ? { ...cached, reused: true } : cached; step.status = 'reused'; }
         else {
           const before = context.proposals.length;
@@ -240,7 +242,9 @@ export async function runAiTask(options: {
             const known = new Map([...(options.existingProposals ?? []), ...context.proposals].map(proposal => [proposalKey(proposal), proposal.id]));
             const additions: AiProposal[] = [];
             const proposalIds = produced.map(proposal => {
-              const key = proposalKey(proposal), reused = known.get(key);
+              // Two explicitly named theorems may have identical content but distinct reference targets.
+              const named = call.name === 'propose_edit' && (args as { alias?: string }).alias !== undefined;
+              const key = proposalKey(proposal), reused = named ? undefined : known.get(key);
               if (reused) return reused;
               known.set(key, proposal.id);
               additions.push(proposal);

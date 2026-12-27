@@ -3,8 +3,12 @@ import { escapeResearchMarkdownLabel, parseMarkdownReferences, literalNodes, typ
 
 export const citationPublicationFields = ["volume", "issue", "pages", "articleNumber"] as const;
 type CitationPublicationDetails = Partial<Record<typeof citationPublicationFields[number], string>>;
+export const literatureItemTypes = ["article-journal", "article-magazine", "article-newspaper", "book", "chapter", "paper-conference", "report", "thesis", "webpage", "dataset", "patent", "preprint", "document", "other"] as const;
+export type LiteratureItemType = typeof literatureItemTypes[number];
+export const literatureMetadataFields = ["itemType", "citationKey", "editors", "publisher", "publisherPlace", "edition", "series", "seriesNumber", "version", "isbn", "issn", "abstract", "language", "accessedDate", "archive", "archiveLocation", "pmid", "arxivId", "shortTitle", "rights"] as const;
+type LiteratureMetadataDetails = Partial<Record<typeof literatureMetadataFields[number], string>>;
 
-export interface ResearchCitationBlock extends CitationPublicationDetails {
+export interface ResearchCitationBlock extends CitationPublicationDetails, LiteratureMetadataDetails {
   id: string;
   type: "citation";
   title?: string;
@@ -17,9 +21,10 @@ export interface ResearchCitationBlock extends CitationPublicationDetails {
   pdf?: ResearchMediaSource;
   pdfName?: string;
   pdfPage?: number;
+  keywords?: string[];
 }
 
-export interface ResearchCitationMetadata extends CitationPublicationDetails {
+export interface ResearchCitationMetadata extends CitationPublicationDetails, LiteratureMetadataDetails {
   doi: string;
   title: string;
   authors?: string;
@@ -42,6 +47,10 @@ export function literatureDoiKey(doi: string | undefined) {
   return doi?.trim().toLowerCase() || "";
 }
 
+export function literatureCitationKey(value: string | undefined) {
+  return value?.trim().toLocaleLowerCase() || "";
+}
+
 export function normalizeLiterature(value: unknown): ResearchLiteratureEntry[] {
   if (!Array.isArray(value)) return [];
   const ids = new Set<string>(), dois = new Set<string>();
@@ -58,10 +67,22 @@ export function normalizeLiterature(value: unknown): ResearchLiteratureEntry[] {
 
 export function searchLiterature(entries: readonly ResearchLiteratureEntry[], query: string) {
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return entries.slice();
   return entries.filter(entry => {
-    const text = [entry.title, entry.authors, entry.year, entry.venue, entry.doi, entry.url].join(" ").toLocaleLowerCase();
+    const text = [entry.title, entry.shortTitle, entry.authors, entry.editors, entry.citationKey, entry.year, entry.venue,
+      entry.doi, entry.url, entry.publisher, entry.publisherPlace, entry.isbn, entry.issn, entry.pmid, entry.arxivId,
+      entry.archive, entry.archiveLocation, entry.series, entry.seriesNumber, entry.abstract, entry.keywords].join(" ").toLocaleLowerCase();
     return words.every(word => text.includes(word));
   });
+}
+
+/** True when a note contains a structured inline reference to this library entry. */
+export function literatureEntryInUse(state: { notes: { blocks: unknown[] }[] }, id: string): boolean {
+  const hasReference = (value: unknown): boolean => typeof value === 'string'
+    ? literatureReferencesInMarkdown(value).some(reference => reference.items.some(item => item.id === id))
+    : Array.isArray(value) ? value.some(hasReference)
+      : !!value && typeof value === 'object' && Object.values(value).some(hasReference);
+  return state.notes.some(note => hasReference(note.blocks));
 }
 
 const literaturePrefix = "mewiki-cite:";
@@ -144,21 +165,59 @@ export function ieeeLiteratureEntryMarkdown(entry: ResearchLiteratureEntry, incl
   const author = authors.length > 6 ? authors[0] + " et al." : authors.length > 1
     ? authors.slice(0, -1).join(", ") + (authors.length > 2 ? ", and " : " and ") + authors.at(-1) : authors[0];
   const venue = entry.venue?.trim();
-  const pages = entry.pages?.trim().replace(/\s*[-–—]\s*/g, "–");
+  const pages = entry.pages?.trim().replace(/\s*[-–—]+\s*/g, "–");
   const articleNumber = entry.articleNumber?.trim();
   const title = entry.title?.trim().replace(/[,。]$/, "");
-  const fields = [
-    author && escapeResearchMarkdownLabel(author),
-    title && "“" + escapeResearchMarkdownLabel(title) + "”",
-    venue && "*" + escapeResearchMarkdownLabel(venue) + "*",
-    entry.volume?.trim() && "vol. " + escapeResearchMarkdownLabel(entry.volume.trim()),
-    entry.issue?.trim() && "no. " + escapeResearchMarkdownLabel(entry.issue.trim()),
-    !articleNumber && pages && (pages.includes("–") ? "pp. " : "p. ") + escapeResearchMarkdownLabel(pages),
-    entry.year?.trim() && escapeResearchMarkdownLabel(entry.year.trim()),
-    articleNumber && "Art. no. " + escapeResearchMarkdownLabel(articleNumber),
-    entry.doi && "doi: [" + escapeResearchMarkdownLabel(entry.doi) + "](" + escapeUrl(citationDoiUrl(entry.doi)) + ")",
-  ].filter(Boolean);
-  const citation = (fields.join(", ").replace(/”, /, ",” ") || "文献待填写").replace(/\.$/, "") + ".";
+  const safe = (value?: string) => value?.trim() ? escapeResearchMarkdownLabel(value.trim()) : undefined;
+  const quotedTitle = title && "“" + escapeResearchMarkdownLabel(title) + "”";
+  const linkedDoi = entry.doi && "doi: [" + escapeResearchMarkdownLabel(entry.doi) + "](" + escapeUrl(citationDoiUrl(entry.doi)) + ")";
+  const year = safe(entry.year);
+  const publication = venue && "*" + escapeResearchMarkdownLabel(venue) + "*";
+  const pageText = pages && (pages.includes("–") ? "pp. " : "p. ") + escapeResearchMarkdownLabel(pages);
+  const editors = entry.editors?.trim() && (!authors.length || entry.itemType === "chapter")
+    ? escapeResearchMarkdownLabel(entry.editors.trim()) + ((entry.editors.match(/[;；]/g)?.length ?? 0) ? ", eds." : ", ed.") : undefined;
+  const bookPublisher = [safe(entry.publisherPlace), safe(entry.publisher)].filter(Boolean).join(": ");
+  let fields: (string | undefined)[];
+  switch (entry.itemType) {
+    case "book":
+      fields = [author && escapeResearchMarkdownLabel(author), editors, title && "*" + escapeResearchMarkdownLabel(title) + "*",
+        safe(entry.edition) && safe(entry.edition) + " ed.", bookPublisher, year, safe(entry.series) && "in " + safe(entry.series), linkedDoi];
+      break;
+    case "chapter":
+      fields = [author && escapeResearchMarkdownLabel(author), quotedTitle, venue && "in *" + escapeResearchMarkdownLabel(venue) + "*",
+        editors, bookPublisher, year, articleNumber ? undefined : pageText, articleNumber && "Art. no. " + safe(articleNumber), linkedDoi];
+      break;
+    case "paper-conference":
+      fields = [author && escapeResearchMarkdownLabel(author), quotedTitle, venue && "in *" + escapeResearchMarkdownLabel(venue) + "*",
+        year, safe(entry.volume) && "vol. " + safe(entry.volume), articleNumber ? undefined : pageText,
+        articleNumber && "Art. no. " + safe(articleNumber), linkedDoi];
+      break;
+    case "report":
+      fields = [author && escapeResearchMarkdownLabel(author), quotedTitle, safe(entry.series) && "*" + safe(entry.series) + "*",
+        safe(entry.seriesNumber) && "no. " + safe(entry.seriesNumber), bookPublisher, year, linkedDoi];
+      break;
+    case "thesis":
+      fields = [author && escapeResearchMarkdownLabel(author), quotedTitle, venue && "Thesis, " + escapeResearchMarkdownLabel(venue), bookPublisher, year, linkedDoi];
+      break;
+    case "webpage":
+      fields = [author && escapeResearchMarkdownLabel(author), quotedTitle, publication, year,
+        entry.accessedDate && "Accessed: " + safe(entry.accessedDate), linkedDoi];
+      break;
+    case "dataset":
+      fields = [author && escapeResearchMarkdownLabel(author), quotedTitle, publication, safe(entry.version), bookPublisher, year, linkedDoi];
+      break;
+    case "patent":
+      fields = [author && escapeResearchMarkdownLabel(author), quotedTitle, safe(entry.archiveLocation) && "Patent no. " + safe(entry.archiveLocation), year, linkedDoi];
+      break;
+    case "preprint":
+      fields = [author && escapeResearchMarkdownLabel(author), quotedTitle, entry.arxivId && "arXiv: " + safe(entry.arxivId), year, linkedDoi];
+      break;
+    default:
+      fields = [author && escapeResearchMarkdownLabel(author), quotedTitle, publication,
+        entry.volume?.trim() && "vol. " + safe(entry.volume), entry.issue?.trim() && "no. " + safe(entry.issue),
+        articleNumber ? undefined : pageText, year, articleNumber && "Art. no. " + safe(articleNumber), linkedDoi];
+  }
+  const citation = (fields.filter(Boolean).join(", ").replace(/”, /, ",” ") || "文献待填写").replace(/\.$/, "") + ".";
   const pdf = includePdf && entry.pdf;
   const links = [
     !entry.doi && entry.url && "[Online]. Available: [" + escapeResearchMarkdownLabel(entry.url) + "](" + escapeUrl(entry.url) + ")",
@@ -183,10 +242,19 @@ export function normalizeCitationBlock(value: unknown): ResearchCitationBlock {
   const block = value as Record<string, unknown>;
   if (typeof block.id !== "string" || !block.id || block.type !== "citation") throw new Error("文献内容类型无效。");
   const result: ResearchCitationBlock = { id: block.id, type: "citation" };
-  for (const field of ["title", "authors", "year", "venue", ...citationPublicationFields, "notes", "pdfName"] as const) {
+  for (const field of ["title", "authors", "year", "venue", ...citationPublicationFields, ...literatureMetadataFields, "notes", "pdfName"] as const) {
     if (block[field] === undefined) continue;
-    if (typeof block[field] !== "string" || block[field].length > (field === "notes" ? 160_000 : 16_000)) throw new Error("文献字段内容无效或过长。");
+    if (typeof block[field] !== "string" || block[field].length > (["notes", "abstract"].includes(field) ? 160_000 : 16_000)) throw new Error("文献字段内容无效或过长。");
     result[field] = block[field];
+  }
+  if (typeof result.citationKey === "string") {
+    result.citationKey = result.citationKey.trim();
+    if (!result.citationKey) delete result.citationKey;
+  }
+  if (result.itemType && !(literatureItemTypes as readonly string[]).includes(result.itemType)) throw new Error("文献类型无效。");
+  if (block.keywords !== undefined) {
+    if (!Array.isArray(block.keywords) || block.keywords.length > 250 || block.keywords.some(item => typeof item !== "string" || item.length > 1000)) throw new Error("文献关键词无效或过长。");
+    result.keywords = [...new Set(block.keywords.map(item => item.trim()).filter(Boolean))];
   }
   if (block.doi !== undefined) {
     if (typeof block.doi !== "string") throw new Error("DOI 内容无效。");
@@ -216,7 +284,7 @@ export function formatCitation(block: ResearchCitationBlock): string {
 }
 
 export function citationText(block: ResearchCitationBlock): string {
-  return [block.title, block.authors, block.year, block.venue, ...citationPublicationFields.map(field => block[field]), block.doi, block.url, block.notes, block.pdfName, block.pdf?.type === "asset" ? `webbench-asset:${block.pdf.assetId}` : block.pdf?.url].filter(Boolean).join("\n");
+  return [block.title, block.authors, block.editors, block.year, block.venue, ...citationPublicationFields.map(field => block[field]), ...literatureMetadataFields.map(field => block[field]), ...(block.keywords ?? []), block.doi, block.url, block.notes, block.pdfName, block.pdf?.type === "asset" ? `webbench-asset:${block.pdf.assetId}` : block.pdf?.url].filter(Boolean).join("\n");
 }
 
 const escapeLabel = (value: string) => value.replace(/[\\[\]]/g, "\\$&").replace(/\r?\n/g, " ");

@@ -4,6 +4,7 @@ import { flowStepName, numberedFlowStepName } from '../domain/researchFlow.ts';
 import { t } from '../i18n/locale.ts';
 import { nativeEditEffects, nativeEditTarget, nativeEntity, nativeFingerprint, prepareNativeEdit, runNativeEdit, type AiNativeEdit, type AiNativeEffect, type AiNativeEntity, type AiNativeTarget } from './nativeEdits.ts';
 import { noteEditDependenciesUnchanged } from './editDependencies.ts';
+import { checkDraftNoteReferences } from './proposalDependencies.ts';
 
 export interface AiNativeProposal {
   id: string; libraryId: string; kind: 'native'; targetId: string; title: string; content: string;
@@ -16,6 +17,7 @@ export function createNativeProposal(state: ResearchNotebookState, libraryId: st
   const edit = prepareNativeEdit(state, input, readDictionaryIds), { target, id } = nativeEditTarget(edit);
   const before = nativeEntity(state, target, id), after = nativeEntity(runNativeEdit(state, edit), target, id);
   let title = before && 'title' in before ? before.title : before && 'name' in before ? before.name : after && 'title' in after ? after.title : after && 'name' in after ? after.name : '内容修改';
+  if (target === 'literature' && (!title || title === '内容修改')) title = (before && 'doi' in before && before.doi) || (after && 'doi' in after && after.doi) || '文献待填写';
   if (edit.action === 'flow-step-update' && before && 'blocks' in before) {
     const block = findResearchBlock(before.blocks, edit.blockId!)?.block;
     if (block?.type === 'flow') {
@@ -23,11 +25,10 @@ export function createNativeProposal(state: ResearchNotebookState, libraryId: st
       if (step) title = numberedFlowStepName(step, flowStepName(step, index, t('步骤'))) + ' · ' + title;
     }
   }
-  return { id: crypto.randomUUID(), libraryId, kind: 'native', targetId: id, title: title.slice(0, 300) || '内容修改', content: edit.action, before: structuredClone(before), edit, target };
+  return { id: crypto.randomUUID(), libraryId, kind: 'native', targetId: id, title: (title ?? '内容修改').slice(0, 300) || '内容修改', content: edit.action, before: structuredClone(before), edit, target };
 }
 function canRebase(proposal: AiNativeProposal, current: AiNativeEntity | null): boolean {
   if (proposal.target !== 'note' || !proposal.before || !('blocks' in proposal.before) || !current || !('blocks' in current)) return false;
-  if (!['note-update', 'block-update', 'block-delete', 'block-insert', 'tab-insert', 'tab-update', 'flow-step-update'].includes(proposal.edit.action)) return false;
   return noteEditDependenciesUnchanged(proposal.before, current, proposal.edit);
 }
 export function applyNativeProposal(state: ResearchNotebookState, proposal: AiNativeProposal, libraryId: string, _changes: AiNativeApprovedChange[] = []) {
@@ -38,6 +39,7 @@ export function applyNativeProposal(state: ResearchNotebookState, proposal: AiNa
   if (nativeFingerprint(current) !== nativeFingerprint(proposal.before) && !canRebase(proposal, current)) throw new Error('目标内容已变化，请重新生成建议。');
   const next = runNativeEdit(state, proposal.edit), effects = nativeEditEffects(state, next);
   if (!effects.length) throw new Error('此操作没有产生内容变化。');
+  checkDraftNoteReferences(state, next);
   const change = { proposalId: proposal.id, libraryId, target: proposal.target, targetId: proposal.targetId, before: structuredClone(current),
     after: nativeFingerprint(nativeEntity(next, proposal.target, proposal.targetId)), baseline: nativeFingerprint(proposal.before), effects };
   return { state: next, change };

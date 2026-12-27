@@ -41,6 +41,13 @@
   grid-column: 2;
   grid-row: 1;
 }
+@container research-notebook (max-width: 999px) {
+  /* Leave both the tab strip and the note toolbar accessible above the drawer. */
+  .research-notebook-layout.has-outline:has(.research-reading-rail:not([hidden]) .research-note-header):has(.research-workspace-tab-header)
+    > :is(.research-note-outline, .mewiki-ai-floating-panel[data-placement=right]) {
+    top: 88px;
+  }
+}
 .research-notebook-layout.has-workspace-tab-row > :is(.research-dictionary, .research-notebook-view) > :is(.research-symbol-pane, .research-notebook-editor) {
   grid-row: 2 / -1;
 }

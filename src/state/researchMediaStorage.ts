@@ -3,6 +3,7 @@ import { hashMediaBlob, researchMediaClient, type MediaProgressListener } from "
 import type { ResearchNotebookState } from "../domain/researchNotebook.ts";
 import { researchLibraryMediaAssetIds } from "../domain/researchMedia.ts";
 import { mediaHeaderInfo, type MediaHeaderInfo } from "../domain/researchMediaFormats.ts";
+import { SVG_MIME } from "../domain/researchSvgImage.ts";
 import { meWikiManualAsset, readMeWikiManualAsset } from "../domain/meWikiManualAssets.ts";
 import { isUserFontMime, MAX_USER_FONT_BYTES } from '../domain/researchFonts.ts';
 
@@ -77,14 +78,15 @@ export class BrowserMediaStore {
     } else if (file.size > BROWSER_MEDIA_BYTES) throw new Error("超过 100 MB 的附件请先在“设置 → 存储位置”中选择本地资料库；本地资料库支持单文件不超过 1 GB。");
     const quota = await globalThis.navigator?.storage?.estimate?.();
     if (quota?.quota && quota.usage !== undefined && quota.quota - quota.usage < file.size * 1.2) throw new Error("浏览器存储空间不足，请先选择本地资料库。");
-    const info = mediaHeaderInfo(new Uint8Array(await file.slice(0, 1024 * 1024).arrayBuffer()), mime, file.size);
+    const input = mime === SVG_MIME ? file : file.slice(0, 1024 * 1024);
+    const info = mediaHeaderInfo(new Uint8Array(await input.arrayBuffer()), mime, file.size);
     const digest = await hashMediaBlob(file, onProgress, signal);
     const existing = await this.stored(digest);
     if (existing) {
       if (existing.asset.mimeType !== info.mimeType || existing.asset.size !== file.size) throw new Error("同一原件已按另一种媒体格式保存，请使用原格式；当前内容保持不变。");
       return existing.asset;
     }
-    const preview = info.mimeType.startsWith("image/") ? await previewImage(file, info) : undefined;
+    const preview = info.mimeType.startsWith("image/") && mime !== SVG_MIME ? await previewImage(file, info) : undefined;
     signal?.throwIfAborted();
     const asset: ResearchMediaAsset = { id: digest, sha256: digest, name: file.name, mimeType: info.mimeType, size: file.size, createdAt: new Date().toISOString(), ...(info.width && info.height ? { width: info.width, height: info.height } : {}), ...(preview ? { preview: { width: preview.width, height: preview.height, mimeType: preview.blob.type } } : {}) };
     onProgress?.({ phase: "saving", loaded: file.size, total: file.size });

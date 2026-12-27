@@ -251,7 +251,7 @@ export function useResearchBlockDrag(options: {
         const zoneName = container ? "calloutBlockId" in container ? `callout:${container.calloutBlockId}` : `example:${container.exampleBlockId}:${container.tabId}` : zone.dataset.researchDropArea!;
         const area = container || zoneName === "full" ? undefined : zoneName as TheoryContentArea;
         drag.target = { area, container, beforeBlockId: before?.dataset.blockId };
-        const content = zone.querySelector<HTMLElement>(":scope > .research-note-blocks");
+        const content = zone.querySelector<HTMLElement>(":scope > .research-note-blocks, :scope > .research-note-pages");
         const contentBounds = content?.getBoundingClientRect() ?? bounds;
         const rootBounds = root.getBoundingClientRect();
         const lineY = before?.getBoundingClientRect().top ?? rows.at(-1)?.getBoundingClientRect().bottom ?? contentBounds.top + 8;

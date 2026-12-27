@@ -158,7 +158,7 @@ export function resolveTheoryReference(
               : block.type === "bookmark" ? block.title || block.url || "网页链接"
               : isResearchRichBlock(block) ? block.title || researchRichText(block).split("\n")[0].slice(0, 70) || "研究内容"
               : block.type === 'external' ? block.title
-              : block.type === 'noteEmbed' ? noteEmbedBlockLabel(block)
+              : block.type === 'noteEmbed' || block.type === 'decoration' ? noteEmbedBlockLabel(block)
               : block.text.split("\n")[0].slice(0, 70) || "未命名内容";
   return {
     id: theoryReferenceKey(ref),

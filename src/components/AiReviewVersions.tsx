@@ -1,9 +1,11 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Archive, ArrowLeft, Check, ChevronLeft, ChevronRight, GitBranch, History, Pencil, RotateCcw, Undo2 } from 'lucide-react';
 import { reviewMetadata, reviewStatus, type ReviewDecision } from '../ai/externalReviewBatch.ts';
+import { withProposalDependencies } from '../ai/proposalDependencies.ts';
 import type { ReviewEvent, ReviewFields } from '../ai/reviewEvents.ts';
 import { applyExternalEdit, canMergeField, overlap, suggestedFields, undoExternalEdit, versionFields, versionPair } from '../ai/reviewMerge.ts';
-import { nativeFingerprint } from '../ai/nativeEdits.ts';
+import { AI_SNAPSHOT_DEPTH_LIMIT } from '../ai/limits.ts';
+import { nativeEntity, nativeFingerprint } from '../ai/nativeEdits.ts';
 import type { AiNativeProposal } from '../ai/nativeProposals.ts';
 import type { AiSession } from '../ai/session.ts';
 import { normalizeResearchBlock, type ResearchNotebookState } from '../domain/researchNotebook.ts';
@@ -11,8 +13,9 @@ import { noteEmbedBlockLabel } from '../domain/researchNoteEmbed.ts';
 import { localizeError, t } from '../i18n/locale.ts';
 import { useLocale } from '../i18n/react.ts';
 import { useAiReviewSurface } from './useAiReviewSurface.ts';
-import { aiReviewFieldLabel } from './aiReviewFieldLabels.ts';
+import { aiReviewFieldLabel, reviewEntryValue } from './aiReviewFieldLabels.ts';
 import { nativeOperationLabel } from './aiNativeLabels.ts';
+import { literatureTypeLabel } from './literatureTypeLabel.ts';
 import './AiReviewVersions.css';
 
 function statusLabel(status: ReturnType<typeof reviewStatus>) {
@@ -36,7 +39,25 @@ function tabPreview(value: unknown) {
   }
   return lines.join('\n');
 }
+function noteBody(blocks: unknown[], depth = 0): string {
+  if (depth > AI_SNAPSHOT_DEPTH_LIMIT) return '…';
+  return blocks.map(value => {
+    const block = normalizeResearchBlock(value);
+    if (!block) return '—';
+    if (block.type === 'noteEmbed') return t`引用笔记内容 · ${block.sourceTitle || block.sourceNoteId}`;
+    if (block.type === 'examples') return [block.title, ...block.tabs.map(tab =>
+      [tab.title, noteBody(tab.blocks, depth + 1)].filter(Boolean).join('\n'))].filter(Boolean).join('\n');
+    if (block.type === 'callout') return [block.title, block.text, noteBody(block.blocks ?? [], depth + 1)].filter(Boolean).join('\n');
+    if (block.type === 'formula') return [block.tex, block.caption, block.conditions].filter(Boolean).join('\n');
+    if (block.type === 'list') return block.items.join('\n');
+    return 'text' in block && typeof block.text === 'string' ? block.text : noteEmbedBlockLabel(block);
+  }).join('\n\n');
+}
 function fieldValue(key: string, value: unknown) {
+  if (key === 'blocks' && Array.isArray(value)) return noteBody(value) || '—';
+  if (key === 'library') return value === 'foundation' ? t('基础理论') : t('研究记录');
+  if (key === 'itemType' && typeof value === 'string') return literatureTypeLabel(value);
+  if (key === 'pdf' && value) return t('PDF 原文');
   if (value === null || value === undefined || value === '') return '—';
   if (typeof value === 'string') return value;
   if (typeof value === 'boolean') return value ? t('是') : t('否');
@@ -46,34 +67,39 @@ function fieldValue(key: string, value: unknown) {
   }
   return JSON.stringify(value, null, 2);
 }
-function Fields({ name, fields }: { name: string; fields: ReviewFields }) {
+function Fields({ name, fields, symbolName }: { name: string; fields: ReviewFields; symbolName: (id: string) => string | undefined }) {
   // Insertions store the full block for undo. Compare its content like a field update.
   const block = fields.block;
-  const contents = block && typeof block === 'object' && !Array.isArray(block)
-    ? Object.entries(block).filter(([key]) => key !== 'id' && key !== 'type')
-    : undefined;
-  const items = contents?.length ? contents : Object.entries(fields);
+  const data = block && typeof block === 'object' && !Array.isArray(block) ? block as ReviewFields : fields;
+  const items = Object.entries(data).filter(([key]) =>
+    (data === fields || (key !== 'id' && key !== 'type')) && (key !== 'pdf' || !data.pdfName) &&
+    (key !== 'aliases' || !Array.isArray(data.aliasEntries) || !data.aliasEntries.length));
   return <section className="mewiki-version-fields">
     <h3>{name}</h3>
     {!items.length && <span>—</span>}
     {items.map(([key, value]) => <div key={key}>
       {key !== 'text' && key !== 'block' && <strong>{aiReviewFieldLabel(key)}</strong>}
-      <pre>{fieldValue(key, value)}</pre>
+      <pre>{reviewEntryValue(key, value, symbolName) ?? fieldValue(key, value)}</pre>
     </div>)}
   </section>;
 }
-function inspect(state: ResearchNotebookState, session: AiSession, selected: AiNativeProposal) {
+function inspect(state: ResearchNotebookState, session: AiSession, selected: AiNativeProposal, proposals: AiNativeProposal[]) {
   const change = session.changes.find(item => item.proposalId === selected.id);
   const pair = change && versionPair(change, selected.edit);
-  const current = versionFields(state.notes.find(item => item.id === selected.targetId), selected.edit);
+  const fields = (notebook: ResearchNotebookState) => versionFields(
+    nativeEntity(notebook, selected.target, selected.targetId) as Record<string, unknown> | null, selected.edit);
+  const current = fields(state);
   const proposed = suggestedFields(selected);
-  const original = versionFields(selected.before as ResearchNotebookState['notes'][number], selected.edit);
+  const original = versionFields(selected.before as Record<string, unknown> | null, selected.edit);
   const base = pair?.after ?? original;
   const target = pair?.before ?? proposed;
   const attempt = (resolve: boolean) => {
-    const next = change ? undoExternalEdit(state, selected, change, session.libraryId, resolve ? {} : undefined)
-      : applyExternalEdit(state, selected, session.libraryId, resolve).state;
-    return versionFields(next.notes.find(item => item.id === selected.targetId), selected.edit);
+    if (change) return fields(undoExternalEdit(state, selected, change, session.libraryId, resolve ? {} : undefined));
+    const pending = proposals.filter(item => ['pending', 'undone'].includes(reviewStatus(session, item.id)));
+    const ordered = pending.includes(selected) ? withProposalDependencies(pending, [selected]) : [selected];
+    const next = ordered.reduce((current, item) => applyExternalEdit(current, item, session.libraryId,
+      resolve && item.id === selected.id).state, state);
+    return fields(next);
   };
   let message = '', result: ReviewFields | undefined, resolvable = false;
   try { result = attempt(false); }
@@ -102,7 +128,7 @@ export default function AiReviewVersions({ session, state, selected, proposals, 
   const status = reviewStatus(session, id);
   const applied = status === 'applied', archived = status === 'archived' || status === 'same';
   const { current, original, proposed, base, target, result, message, resolvable } = useMemo(
-    () => inspect(state, session, selected), [state, session, selected]);
+    () => inspect(state, session, selected, proposals), [state, session, selected, proposals]);
   const [draft, setDraft] = useState<{ value: Record<string, string>; source: string; changed?: boolean }>();
   const [discard, setDiscard] = useState<'close' | 'cancel'>();
   const continueButton = useRef<HTMLButtonElement>(null);
@@ -114,7 +140,8 @@ export default function AiReviewVersions({ session, state, selected, proposals, 
   const [confirm, setConfirm] = useState<string>();
   const currentKey = nativeFingerprint(current);
   const stale = !!draft && draft.source !== currentKey || !!confirm && confirm !== currentKey;
-  const manual = Object.keys(target).filter(key => canMergeField(key, target[key]) && nativeFingerprint(target[key]) !== nativeFingerprint(base[key]));
+  const manual = !selected.before || edit.action.endsWith('-delete') ? [] : Object.keys(target)
+    .filter(key => canMergeField(key, target[key]) && nativeFingerprint(target[key]) !== nativeFingerprint(base[key]));
   const historical = (event: ReviewEvent) => {
     if (!event.after || !['resolve', 'apply', 'adjust'].includes(event.action)) return;
     const value: Record<string, string> = {};
@@ -146,12 +173,18 @@ export default function AiReviewVersions({ session, state, selected, proposals, 
     if (await onDecision(ids, decision)) { setDraft(undefined); setConfirm(undefined); }
   };
   const date = (at: string) => new Date(at).toLocaleString(locale, { hour12: false });
-  const note = state.notes.find(item => item.id === targetId);
+  const entity = nativeEntity(state, selected.target, targetId);
+  const targetTitle = entity && ('name' in entity ? entity.name : entity.title);
+  const symbolName = (symbolId: string) => state.symbols.find(item => item.id === symbolId)?.name ??
+    proposals.find(item => item.target === 'symbol' && item.targetId === symbolId)?.title;
   const pending = status === 'pending' || status === 'undone';
   const compare = applied || pending;
   const detail = (item: AiNativeProposal) => {
+    if (item.edit.action === 'note-create') return [item.title, t('新建笔记'), fieldValue('library', item.edit.fields.library)].join(' · ');
     const field = item.edit.title ?? Object.values(item.edit.fields).find(value => typeof value === 'string' && value.trim());
-    return [item.title, nativeOperationLabel(item.edit.action), typeof field === 'string' ? field.slice(0, 32) : ''].filter(Boolean).join(' · ');
+    const summary = item.target === 'symbol' || item.target === 'term' ? Object.keys(item.edit.fields).map(aiReviewFieldLabel).join('、')
+      : typeof field === 'string' ? field.slice(0, 32) : '';
+    return [item.title, nativeOperationLabel(item.edit.action, !item.before), summary].filter(Boolean).join(' · ');
   };
   return <section ref={root} className="mewiki-ai-review mewiki-review-versions" data-testid="mewiki-review-versions" aria-label={t('版本记录')}
     onKeyDown={event => {
@@ -181,17 +214,17 @@ export default function AiReviewVersions({ session, state, selected, proposals, 
             {i + 1} · {statusLabel(reviewStatus(session, item.id))} · {detail(item)}
           </option>)}
         </select>
-        <div className="mewiki-version-title"><h2>{note?.title || selected.title}</h2><span data-status={status}>{statusLabel(status)}</span></div>
+        <div className="mewiki-version-title"><h2>{targetTitle || selected.title}</h2><span data-status={status}>{statusLabel(status)}</span></div>
         {(blocked || error || compare && message || stale) && <p className="mewiki-version-problem" role="alert">
-          {stale ? t('合并期间正文已变化，请取消后重新核对。') : localizeError(blocked || error || message)}
+          {stale ? t('合并期间内容已变化，请取消后重新核对。') : localizeError(blocked || error || message)}
         </p>}
         <div className="mewiki-version-columns">
-          <Fields name={applied ? t('应用后') : t('提交时原文')} fields={base} />
-          <Fields name={t('当前内容')} fields={current} />
-          <Fields name={applied ? t('应用前') : t('AI 建议')} fields={target} />
+          <Fields symbolName={symbolName} name={applied ? t('应用后') : t('提交时原文')} fields={base} />
+          <Fields symbolName={symbolName} name={t('当前内容')} fields={current} />
+          <Fields symbolName={symbolName} name={applied ? t('应用前') : t('AI 建议')} fields={target} />
         </div>
         {compare && result && nativeFingerprint(result) !== nativeFingerprint(target) && nativeFingerprint(result) !== currentKey &&
-          <Fields name={applied ? t('撤回预览') : t('合并预览')} fields={result} />}
+          <Fields symbolName={symbolName} name={applied ? t('撤回预览') : t('合并预览')} fields={result} />}
         {draft && <div className="mewiki-version-edit" ref={editor}>
           {Object.entries(draft.value).map(([key, value]) => <label key={key}>{aiReviewFieldLabel(key)}
             <textarea rows={6} aria-label={t`合并结果 · ${aiReviewFieldLabel(key)}`} value={value} disabled={busy}
@@ -240,8 +273,8 @@ export default function AiReviewVersions({ session, state, selected, proposals, 
           {events.map(event => <details key={event.group}>
             <summary><span>{eventLabel(event.action)}</span><time dateTime={event.at}>{date(event.at)}</time></summary>
             {(event.before || event.after) && <div className="mewiki-version-columns">
-              {event.before && <Fields name={t('操作前')} fields={event.before} />}
-              {event.after && <Fields name={t('操作后')} fields={event.after} />}
+              {event.before && <Fields symbolName={symbolName} name={t('操作前')} fields={event.before} />}
+              {event.after && <Fields symbolName={symbolName} name={t('操作后')} fields={event.after} />}
             </div>}
             {pending && !draft && !confirm && result && historical(event) &&
               <div className="mewiki-review-decisions"><button type="button" disabled={disabled}
@@ -249,8 +282,8 @@ export default function AiReviewVersions({ session, state, selected, proposals, 
             {event.baseRevision && <small>{t('资料库版本')} {event.baseRevision}</small>}
           </details>)}
           <details><summary><span>{t('提交建议')}</span><time dateTime={metadata.submittedAt}>{date(metadata.submittedAt)}</time></summary>
-            <div className="mewiki-version-columns"><Fields name={t('提交时原文')} fields={original} />
-              <Fields name={t('AI 建议')} fields={events.findLast(event => event.action === 'adjust')?.before ?? proposed} /></div>
+            <div className="mewiki-version-columns"><Fields symbolName={symbolName} name={t('提交时原文')} fields={original} />
+              <Fields symbolName={symbolName} name={t('AI 建议')} fields={events.findLast(event => event.action === 'adjust')?.before ?? proposed} /></div>
             {metadata.baseRevision && <small>{t('资料库版本')} {metadata.baseRevision}</small>}
           </details>
         </div>

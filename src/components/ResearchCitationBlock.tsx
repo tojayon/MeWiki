@@ -2,7 +2,7 @@ import { useLocale } from "../i18n/react.ts";
 import { t, localizeError } from "../i18n/locale.ts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, Check, Copy, ExternalLink, FileText, Pencil, Plus, RefreshCw, Settings2 } from "lucide-react";
-import { citationDoiUrl, formatCitation, type ResearchCitationBlock as CitationBlock } from "../domain/researchCitation.ts";
+import { citationDoiUrl, formatCitation, literatureItemTypes, type ResearchCitationBlock as CitationBlock } from "../domain/researchCitation.ts";
 import { normalizeMediaUrl, type ResearchMediaBlock as MediaBlock } from "../domain/researchMedia.ts";
 import { flattenResearchBlocks } from "../domain/researchBlockTree.ts";
 import { useResearchContentLibrary } from "../state/ResearchContentLibraryContext.ts";
@@ -11,6 +11,7 @@ import ResearchMediaBlock from "./ResearchMediaBlock.tsx";
 import { useCitationDoiMetadata } from "./useCitationDoiMetadata.ts";
 import { useSettingsDraft } from "./useSettingsDraft.ts";
 import { CollectLiterature } from "./ResearchLiterature.tsx";
+import { literatureTypeLabel } from "./literatureTypeLabel.ts";
 import "./ResearchCitationBlock.css";
 
 export default function ResearchCitationBlock({ block: source, readOnly = false, onPatch, libraryEntry = false }: {
@@ -34,6 +35,9 @@ export default function ResearchCitationBlock({ block: source, readOnly = false,
     else edit(value);
   } });
   const hasDetails = Boolean(block.title || block.authors || block.venue || block.year || block.doi || block.url || block.notes);
+  const itemType = block.itemType ?? "article-journal";
+  const hasIssueFields = ["article-journal", "article-magazine", "article-newspaper", "chapter", "paper-conference"].includes(itemType);
+  const hasPublisherFields = ["book", "chapter", "report", "thesis", "dataset", "patent", "document", "other"].includes(itemType);
   const showEditor = canEdit && (libraryEntry || editing || !hasDetails);
   const url = urlDraft.original === block.url ? urlDraft.value : block.url ?? "";
   useEffect(() => () => { copyOperation.current++; clearTimeout(copyTimer.current); }, [block.id]);
@@ -82,16 +86,34 @@ export default function ResearchCitationBlock({ block: source, readOnly = false,
       {block.url && <a href={block.url} target="_blank" rel="noopener noreferrer">{t("来源网页")}<ExternalLink size={12} /></a>}
     </div>}
     {showEditor && <div className="research-citation-editor" data-research-settings>
-      <label className="research-citation-title-field">DOI<div className="research-citation-doi-input"><input data-research-commit-on-blur={!libraryEntry || undefined} aria-label={t("文献 DOI")} placeholder={t("粘贴 DOI，自动获取文献信息…")} maxLength={8192} value={metadata.doi} onChange={event => metadata.changeDoi(event.target.value)} onBlur={metadata.saveDoi} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); metadata.saveDoi(); } }} /><button type="button" data-ui="icon-action" aria-label={t("获取 DOI 元信息")} title={t("获取标题、作者、年份与期刊；保留已有内容和查询期间的手动修改")} disabled={metadata.loading || !metadata.doi.trim()} onClick={metadata.fetchMetadata}><RefreshCw size={15} /></button></div></label>
+      <label className={libraryEntry ? undefined : "research-citation-title-field"}>DOI<div className="research-citation-doi-input"><input data-research-commit-on-blur={!libraryEntry || undefined} aria-label={t("文献 DOI")} placeholder={t("粘贴 DOI，自动获取文献信息…")} maxLength={8192} value={metadata.doi} onChange={event => metadata.changeDoi(event.target.value)} onBlur={metadata.saveDoi} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); metadata.saveDoi(); } }} /><button type="button" data-ui="icon-action" aria-label={t("获取 DOI 元信息")} title={t("获取标题、作者、年份与期刊；保留已有内容和查询期间的手动修改")} disabled={metadata.loading || !metadata.doi.trim()} onClick={metadata.fetchMetadata}><RefreshCw size={15} /></button></div></label>
+      {libraryEntry && <label>{t("文献类型")}<select aria-label={t("文献类型")} value={block.itemType ?? "article-journal"} onChange={event => patch({ itemType: event.target.value as CitationBlock["itemType"] })}>
+        {literatureItemTypes.map(type => <option key={type} value={type}>{literatureTypeLabel(type)}</option>)}
+      </select></label>}
       <label className="research-citation-title-field">{t("标题")}<input aria-label={t("文献标题")} maxLength={16000} value={block.title ?? ""} onChange={event => patch({ title: event.target.value })} /></label>
       <label>{t("作者")}<input aria-label={t("文献作者")} placeholder={t("多位作者用分号分隔")} maxLength={16000} value={block.authors ?? ""} onChange={event => patch({ authors: event.target.value })} /></label>
+      {libraryEntry && <label>{t("编辑者")}<input aria-label={t("文献编辑者")} placeholder={t("多位编辑者用分号分隔")} maxLength={16000} value={block.editors ?? ""} onChange={event => patch({ editors: event.target.value })} /></label>}
       <label>{t("年份")}<input aria-label={t("文献年份")} placeholder={t("例如 2026")} maxLength={16000} value={block.year ?? ""} onChange={event => patch({ year: event.target.value })} /></label>
-      <label className="research-citation-title-field">{t("期刊 / 来源")}<input aria-label={t("文献期刊或来源")} maxLength={16000} value={block.venue ?? ""} onChange={event => patch({ venue: event.target.value })} /></label>
-      {([["volume", t("卷")], ["issue", t("期")], ["pages", t("出版页码")], ["articleNumber", t("文章号")]] as const).map(([field, label]) =>
+      <label className={libraryEntry ? undefined : "research-citation-title-field"}>{t("期刊 / 来源")}<input aria-label={t("文献期刊或来源")} maxLength={16000} value={block.venue ?? ""} onChange={event => patch({ venue: event.target.value })} /></label>
+      {hasIssueFields && ([["volume", t("卷")], ["issue", t("期")], ["pages", t("出版页码")], ["articleNumber", t("文章号")]] as const).map(([field, label]) =>
         <label key={field}>{label}<input maxLength={16000} value={block[field] ?? ""} onChange={event => patch({ [field]: event.target.value })} /></label>)}
+      {libraryEntry && <>
+        {hasPublisherFields && ([["publisher", t("出版社")], ["publisherPlace", t("出版地")]] as const).map(([field, label]) => <label key={field}>{label}<input maxLength={16000} value={block[field] ?? ""} onChange={event => patch({ [field]: event.target.value })} /></label>)}
+        {["book", "chapter"].includes(itemType) && <label>{t("版次")}<input maxLength={16000} value={block.edition ?? ""} onChange={event => patch({ edition: event.target.value })} /></label>}
+        {["book", "report"].includes(itemType) && <label>{t("丛书")}<input maxLength={16000} value={block.series ?? ""} onChange={event => patch({ series: event.target.value })} /></label>}
+        <details className="research-citation-advanced-fields">
+          <summary>{t("更多题录字段")}</summary>
+          <div>
+            {([["citationKey", t("引用键")], ["seriesNumber", t("丛书编号")], ["version", t("版本")], ["isbn", "ISBN"], ["issn", "ISSN"], ["language", t("语言")], ["accessedDate", t("访问日期")], ["archive", t("存档库")], ["archiveLocation", t("存档编号")], ["pmid", "PMID"], ["arxivId", "arXiv ID"], ["shortTitle", t("短标题")], ["rights", t("版权")]] as const).map(([field, label]) => <label key={field}>{label}<input maxLength={16000} value={block[field] ?? ""} onChange={event => patch({ [field]: event.target.value })} /></label>)}
+            <label className="research-citation-title-field">{t("关键词")}<input aria-label={t("文献关键词")} placeholder={t("多个关键词用逗号或分号分隔")} defaultValue={block.keywords?.join(", ") ?? ""} onChange={event => patch({ keywords: event.target.value.split(/[;,，；]/).map(item => item.trim()).filter(Boolean) })} /></label>
+            <label className="research-citation-title-field">{t("摘要")}<textarea aria-label={t("文献摘要")} rows={5} maxLength={160000} value={block.abstract ?? ""} onChange={event => patch({ abstract: event.target.value })} /></label>
+            <label className="research-citation-title-field">{t("来源链接")}<input aria-label={t("文献来源网址")} type="url" placeholder="https://…" value={url} onChange={event => { metadata.editUrlDraft(); setUrlDraft({ original: block.url, value: event.target.value }); }} onBlur={() => saveLink(url)} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); saveLink(url); } }} /></label>
+          </div>
+        </details>
+      </>}
       {!libraryEntry && <label className="research-citation-title-field">{t("阅读笔记")}<textarea aria-label={t("文献阅读笔记")} rows={3} maxLength={160000} value={block.notes ?? ""} onChange={event => patch({ notes: event.target.value })} /></label>}
-      <div className="research-citation-advanced-toggle"><button type="button" data-ui="icon-action" aria-label={t("文献链接设置")} title={t("填写来源网址")} aria-expanded={advanced} onClick={() => setAdvanced(value => !value)}><Settings2 size={15} /></button>{advanced && <span>{t("来源链接")}</span>}</div>
-      {advanced && <>
+      {!libraryEntry && <div className="research-citation-advanced-toggle"><button type="button" data-ui="icon-action" aria-label={t("文献链接设置")} title={t("填写来源网址")} aria-expanded={advanced} onClick={() => setAdvanced(value => !value)}><Settings2 size={15} /></button>{advanced && <span>{t("来源链接")}</span>}</div>}
+      {advanced && !libraryEntry && <>
         <label className="research-citation-title-field">{t("网址")}<input data-research-commit-on-blur={!libraryEntry || undefined} aria-label={t("文献来源网址")} type="url" placeholder="https://…" value={url} onChange={event => { metadata.editUrlDraft(); setUrlDraft({ original: block.url, value: event.target.value }); }} onBlur={() => saveLink(url)} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); saveLink(url); } }} /></label>
       </>}
     </div>}

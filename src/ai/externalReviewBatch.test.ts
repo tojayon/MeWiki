@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createNotebookFixture } from '../domain/testUtils/notebook.ts';
 import { createExternalAiReview } from './externalReview.ts';
 import { groupReviewBatches, planExternalApprovals, ReviewConflict, reviewChanged, reviewSelection, summarizeExternalReview } from './externalReviewBatch.ts';
+import { applyExternalEdit, undoExternalEdit } from './reviewMerge.ts';
 import { createNativeProposal } from './nativeProposals.ts';
 import { undoAiChange } from './proposals.ts';
 import { createAiSession, restoreAiSessionSnapshot, type AiSession } from './session.ts';
@@ -46,7 +47,7 @@ describe('external review history', () => {
     expect(result.notebook.notes.find(note => note.id === first)?.blocks.slice(-1)[0]).toMatchObject({ text: '段落119' });
   }, 15000);
 
-  it('deduplicates repeated staged writes and flags conflicting alternatives in one MCP connection', async () => {
+  it('deduplicates repeated staged writes and replaces the same field within one MCP draft', async () => {
     const call = createExternalAiReview({ libraryId: library, read: async () => ({ revision: 'r', notebook: state }),
       archive: async () => {} });
     await call('read_note', { noteId: first });
@@ -54,8 +55,8 @@ describe('external review history', () => {
     const stage = (text: string) => call('propose_edit', { action: 'block-update', noteId: first, blockId: first + ':text', fields: { text } });
     const one = await stage('来自同一个建议') as { proposalId: string };
     expect(await stage('来自同一个建议')).toMatchObject({ proposalId: one.proposalId, staged: 1, duplicate: true });
-    expect(await stage('另一种定义')).toMatchObject({ staged: 2, overlapping: [one.proposalId] });
-    expect(await call('submit_review')).toMatchObject({ count: 2, baseRevision: 'r' });
+    expect(await stage('另一种定义')).toMatchObject({ staged: 1, proposalId: one.proposalId, replaced: true });
+    expect(await call('submit_review')).toMatchObject({ count: 1, baseRevision: 'r' });
   });
 
   it('orders old and new batches by submission, preserves unrelated proposals and supports reverse undo', () => {
@@ -106,5 +107,52 @@ describe('external review history', () => {
     expect(summarizeExternalReview(mixed)?.targets[0].ids).toEqual([ids[4]]);
     expect(summarizeExternalReview({ ...mixed, conversationTitle: '用户问题' })).toBeUndefined();
     expect(summarizeExternalReview({ ...mixed, history: [], externalReview: { submittedAt: session.updatedAt, proposalIds: [ids[4]] } })?.targets[0].ids).toEqual([ids[4]]);
+  });
+
+  it('keeps literature and note review targets separate when stable IDs happen to match', () => {
+    const sharedId = first;
+    const notebook = structuredClone(state);
+    notebook.literature = [{ id: sharedId, itemType: 'book', title: '原文献', citationKey: 'source2024' }];
+    const noteProposal = createNativeProposal(notebook, library, { action: 'block-update', noteId: sharedId, blockId: sharedId + ':text', fields: { text: '审批后的笔记内容' } });
+    const literatureProposal = createNativeProposal(notebook, library, { action: 'literature-save', entryId: sharedId, fields: { title: '审批后的文献题名' } });
+    const batch = record('shared-id', 1000, [noteProposal, literatureProposal]);
+    const targets = summarizeExternalReview(batch.session)?.targets;
+    expect(targets).toEqual(expect.arrayContaining([
+      expect.objectContaining({ targetType: 'note', noteId: sharedId, ids: [noteProposal.id] }),
+      expect.objectContaining({ targetType: 'literature', noteId: sharedId, ids: [literatureProposal.id] }),
+    ]));
+    expect(groupReviewBatches([summary(batch)])).toHaveLength(2);
+    const selection = reviewSelection(groupReviewBatches([summary(batch)]).flat());
+    const result = planExternalApprovals(notebook, library, selection, [batch]);
+    expect(result.notebook.notes.find(note => note.id === sharedId)?.blocks[0]).toMatchObject({ text: '审批后的笔记内容' });
+    expect(result.notebook.literature?.[0]).toMatchObject({ id: sharedId, title: '审批后的文献题名' });
+    expect(result.updates).toHaveLength(1);
+  });
+
+  it('approves, undoes, and reapplies literature creation, update, and deletion as reviewed native edits', () => {
+    const notebook = structuredClone(state);
+    notebook.literature = [
+      { id: 'literature-update', itemType: 'article-journal', title: '旧论文', doi: '10.1234/update', pdf: { type: 'url', url: 'https://example.test/paper.pdf' }, pdfName: '原文' },
+      { id: 'literature-delete', itemType: 'book', title: '旧书', citationKey: 'delete-book' },
+    ];
+    const update = createNativeProposal(notebook, library, { action: 'literature-save', entryId: 'literature-update', fields: { title: '新论文' } });
+    const create = createNativeProposal(notebook, library, { action: 'literature-save', fields: { itemType: 'book', title: '新书', citationKey: 'new-book' } });
+    const remove = createNativeProposal(notebook, library, { action: 'literature-delete', entryId: 'literature-delete' });
+    const batch = record('literature-crud', 1000, [update, create, remove]);
+    const selection = reviewSelection(groupReviewBatches([summary(batch)]).flat());
+    const approved = planExternalApprovals(notebook, library, selection, [batch]);
+    expect(approved.notebook.literature).toMatchObject([
+      { id: 'literature-update', title: '新论文', doi: '10.1234/update', pdfName: '原文' },
+      { id: create.targetId, title: '新书', citationKey: 'new-book' },
+    ]);
+    const stored = approved.updates[0].session;
+    let undone = approved.notebook;
+    for (const proposal of [remove, create, update]) {
+      undone = undoExternalEdit(undone, proposal, stored.changes.find(change => change.proposalId === proposal.id)!, library);
+    }
+    expect(undone.literature).toEqual(notebook.literature);
+    let reapplied = undone;
+    for (const proposal of [update, create, remove]) reapplied = applyExternalEdit(reapplied, proposal, library).state;
+    expect(reapplied.literature).toEqual(approved.notebook.literature);
   });
 });

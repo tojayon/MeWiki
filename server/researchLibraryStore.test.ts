@@ -38,6 +38,54 @@ afterEach(async () => {
 });
 
 describe("local research library storage", () => {
+  it.each(['json', 'sqlite'] as const)('refreshes the MCP reader after an independent save and marks only pre-archive revision races in %s', async storage => {
+    const { root, directory, store } = await fixture();
+    const notebook = createNotebookFixture();
+    const lib = await store.registerLibrary({ name: '独立窗口', mode: 'create', storage, directory, notebook });
+    const mcp = new ResearchLibraryStore({ settingsFile: path.join(root, 'settings.json') });
+    const read = mcp.createExternalAiReader(lib.id, directory);
+    const first = await read();
+    if (storage === 'sqlite') {
+      expect(await read()).toBe(first);
+      expect(await mcp.createExternalAiReader(lib.id, directory)()).not.toBe(first);
+    }
+    const next = structuredClone(first.notebook);
+    next.notes[0].title = '桌面端刚刚修改';
+    const saved = await store.save({ directory, baseRevision: first.revision, notebook: next }, lib.id);
+    const active = await store.aiConversations(lib.id, 'open', {}) as ReviewSnapshot;
+    await expect(mcp.archiveExternalAiReview(lib.id, directory, first.revision, active.session))
+      .rejects.toMatchObject({ code: 'REVIEW_REVISION_CHANGED', status: 409 });
+    expect(await store.aiConversations(lib.id, 'list', {})).toEqual([]);
+    const refreshed = await read();
+    expect(refreshed.revision).toBe(saved.file!.revision);
+    expect(refreshed.notebook.notes[0].title).toBe('桌面端刚刚修改');
+    expect(first.notebook.notes[0].title).not.toBe(refreshed.notebook.notes[0].title);
+    if (storage === 'sqlite') expect(await read()).toBe(refreshed);
+    await expect(mcp.archiveExternalAiReview(lib.id, directory, refreshed.revision, active.session))
+      .rejects.not.toHaveProperty('code', 'REVIEW_REVISION_CHANGED');
+  });
+
+  it('rejects a cached MCP read after a directory change, a mismatched library or removal', async () => {
+    const { root, directory, store } = await fixture();
+    const notebook = createNotebookFixture();
+    const lib = await store.registerLibrary({ name: '测试一', mode: 'create', directory, notebook });
+    const read = store.createExternalAiReader(lib.id, directory);
+    const original = await read();
+    const other = path.join(root, '另一个库');
+    const second = await store.registerLibrary({ name: '测试二', mode: 'create', directory: other, notebook });
+    await expect(store.createExternalAiReader(second.id, directory)()).rejects.toThrow('目录已改变');
+    const moved = path.join(root, '目录变更');
+    await store.connect({ directory: moved, mode: 'create', notebook }, lib.id);
+    await expect(read()).rejects.toThrow('目录已改变');
+    const active = await store.aiConversations(lib.id, 'open', {}) as ReviewSnapshot;
+    await expect(store.archiveExternalAiReview(lib.id, directory, original.revision, active.session))
+      .rejects.not.toHaveProperty('code', 'REVIEW_REVISION_CHANGED');
+    const rebound = store.createExternalAiReader(lib.id, moved);
+    expect((await rebound()).revision).not.toBe(original.revision);
+    await store.removeLibrary(lib.id);
+    await expect(rebound()).rejects.toThrow('移除');
+  });
+
   it.each(['json', 'sqlite'] as const)('commits the review and notebook together in %s, including a lost receipt', async storage => {
     const { directory, store } = await fixture();
     const notebook = createNotebookFixture(), noteId = 'fixture-definition';

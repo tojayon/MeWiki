@@ -21,6 +21,7 @@ interface NoteMoreMenuProps {
   onToggleMap: () => void;
   onImport: () => void;
   onExport: () => void;
+  exporting: boolean;
   onCopyLink: () => Promise<void>;
   onExportMedia?: () => void;
   onDelete: () => void;
@@ -79,8 +80,8 @@ function NoteMorePopover({ id, trigger, onClose, ...actions }: NoteMoreMenuProps
     </button>}
     {copyError && <p className="research-block-copy-error" role="alert">{copyError}</p>}
     <button type="button" role="menuitem" onClick={() => run(actions.onImport)}><Upload size={15} /><span>{t("导入 Markdown")}</span></button>
-    <button type="button" role="menuitem" disabled={actions.empty} onClick={() => run(actions.onExport)}><Download size={15} /><span>{t("导出 Markdown")}</span></button>
-    {actions.onExportMedia && <button type="button" role="menuitem" disabled={actions.empty} onClick={() => run(actions.onExportMedia!)}><Download size={15} /><span>{t("导出 Markdown 与附件")}</span></button>}
+    <button type="button" role="menuitem" disabled={actions.empty || actions.exporting} onClick={() => run(actions.onExport)}><Download size={15} /><span>{t("导出 Markdown")}</span></button>
+    {actions.onExportMedia && <button type="button" role="menuitem" disabled={actions.empty || actions.exporting} onClick={() => run(actions.onExportMedia!)}><Download size={15} /><span>{t("导出 Markdown 与附件")}</span></button>}
     {actions.onCloseReading && <button type="button" role="menuitem" onClick={() => run(actions.onCloseReading!)}><X size={15} /><span>{t("关闭当前阅读笔记")}</span></button>}
     {!actions.empty && !actions.readOnly && <>
       <div role="separator" />

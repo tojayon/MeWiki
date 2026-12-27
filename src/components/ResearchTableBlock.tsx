@@ -13,6 +13,7 @@ import ResearchMentionTextarea from "./ResearchMentionTextarea.tsx";
 import ResearchReferenceEditor, { type ResearchReferenceEditorHandle } from "./ResearchReferenceEditor.tsx";
 import { ResearchTermDisplayContext, replaceRenderedTermReference } from "./ResearchTermDisplayContext.ts";
 import { ResearchTableSwapContext } from "./ResearchTableSwapContext.ts";
+import { useWordCountDraft } from "./useWordCountDraft.ts";
 
 type Position = TablePosition;
 type CellEditor = Position & { id: number; cell: HTMLTableCellElement; host: HTMLDivElement; style: CSSProperties; initial: string };
@@ -100,6 +101,7 @@ export default function ResearchTableBlock({ value, model, label, headings, onCh
   const [selected, setSelected] = useState<Position>({ row: 0, column: 0 });
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const [sourceMode, setSourceMode] = useState(false);
+  const updateCount = useWordCountDraft(sourceMode ? value : undefined);
   const sourceActive = useRef(false);
   const [swapping, setSwapping] = useState(false);
   const swapControls = useMemo(() => swapping ? { rows: model.rows.length > 2, columns: model.align.length > 1 } : null,
@@ -297,12 +299,15 @@ export default function ResearchTableBlock({ value, model, label, headings, onCh
       if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target) || event.target.closest(".research-reference-editor")) return;
       if (event.target.closest('[role="button"].research-dictionary-term-reference, button.research-dictionary-symbol-reference, .research-literature-reference, a.research-location-link')) return;
       const reference = event.target.closest<HTMLElement>("[data-reference-href]");
+      if (event.detail && reference?.matches("a.research-note-link")) {
+        event.preventDefault(); event.stopPropagation(); return;
+      }
       if (!reference || !editRenderedReference(reference)) return;
       event.preventDefault(); event.stopPropagation();
     }}
     onDoubleClickCapture={event => {
       if (swapping || !(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return;
-      const reference = event.target.closest<HTMLElement>("button.research-literature-reference[data-reference-href]");
+      const reference = event.target.closest<HTMLElement>("button.research-literature-reference[data-reference-href], a.research-note-link");
       if (!reference || !editRenderedReference(reference)) return;
       event.preventDefault(); event.stopPropagation();
     }}
@@ -310,8 +315,9 @@ export default function ResearchTableBlock({ value, model, label, headings, onCh
       if (event.key === "Escape" && swapping && (visibleSwap || event.target instanceof Element && event.target.closest("[data-table-swap]"))) {
         event.preventDefault(); event.stopPropagation(); clearSwap(); return;
       }
-      if (!swapping && event.key === "F2" && !event.nativeEvent.isComposing && event.keyCode !== 229 && event.target instanceof Element && event.currentTarget.contains(event.target)) {
-        const reference = event.target.closest<HTMLElement>("button.research-literature-reference[data-reference-href], a.research-location-link");
+      if (!swapping && (event.key === "F2" || event.key === "Enter") && !event.nativeEvent.isComposing && event.keyCode !== 229 && event.target instanceof Element && event.currentTarget.contains(event.target)) {
+        const reference = event.target.closest<HTMLElement>(event.key === "Enter" ? "a.research-note-link" :
+          "button.research-literature-reference[data-reference-href], a.research-location-link, a.research-note-link");
         if (reference && editRenderedReference(reference)) {
           event.preventDefault(); event.stopPropagation(); return;
         }
@@ -386,6 +392,7 @@ export default function ResearchTableBlock({ value, model, label, headings, onCh
     {sourceMode ? <div className="research-table-source">
       <header><strong>{t("表格源码")}</strong><button type="button" onPointerDown={event => event.preventDefault()} onClick={() => finishSource(true)}>{t("返回表格")}</button></header>
       <ResearchMentionTextarea ref={sourceRef} aria-label={t("表格 Markdown 源码")} defaultValue={value} rows={Math.min(16, value.split("\n").length + 1)} spellCheck={false}
+        onInput={() => updateCount?.(() => sourceRef.current?.value ?? value)}
         onBlur={() => finishSource(true)} onKeyDown={event => {
           if (event.key !== "Escape" && !(event.key === "Enter" && (event.ctrlKey || event.metaKey))) return;
           event.stopPropagation(); event.preventDefault();

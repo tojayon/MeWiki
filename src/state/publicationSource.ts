@@ -5,6 +5,7 @@ import { renderMermaidDiagram } from '../styles/mermaidAppearance.ts';
 import type { ResearchDatasetBlock } from '../domain/researchDataset.ts';
 import { mediaAssetIdPattern, type ResearchMediaSource } from '../domain/researchMedia.ts';
 import { imageHeaderInfo } from '../domain/researchMediaFormats.ts';
+import { SVG_MIME, svgImageInfo } from '../domain/researchSvgImage.ts';
 import { sanitizeDiagramSvg } from '../components/researchDiagramSvg.ts';
 import { browserMediaStore } from './researchMediaStorage.ts';
 import { researchMediaClient } from './researchMediaClient.ts';
@@ -91,6 +92,17 @@ export async function resolvePublicationImage(source: ResearchMediaSource, direc
     const stored = await browserMediaStore.get(source.assetId); signal.throwIfAborted();
     if (!stored) throw new Error('本地图片原件未找到，请恢复附件后重试。');
     blob = stored.blob;
+  }
+  if (blob.type.split(';')[0] === SVG_MIME) {
+    if (blob.size > MAX_IMAGE_BYTES) throw new Error('导出图片原件不能超过 8 MiB，请先缩小图片。');
+    const { width, height } = svgImageInfo(new Uint8Array(await blob.arrayBuffer()));
+    const url = URL.createObjectURL(blob);
+    try {
+      const image = await imageFromUrl(url, signal);
+      const w = width ?? image.naturalWidth, h = height ?? image.naturalHeight;
+      checkImageSize(w, h);
+      return canvasPng(image, w, h);
+    } finally { URL.revokeObjectURL(url); }
   }
   return publicationImageFromBlob(blob, signal);
 }

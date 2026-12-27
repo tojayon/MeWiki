@@ -418,6 +418,7 @@
   align-items: center;
   gap: 2px 12px;
 }
+.research-note-word-count,
 .research-note-updated,
 .research-note-review-time {
   max-width: 100%;
@@ -429,6 +430,10 @@
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.research-note-word-count {
+  flex: 0 0 auto;
+  color: var(--mewiki-ui-secondary);
 }
 .research-note-mode-status {
   flex: 0 0 auto;
@@ -832,6 +837,7 @@
   .research-note-times {
     column-gap: 8px;
   }
+  .research-note-word-count,
   .research-note-updated,
   .research-note-review-time {
     font-size: calc(var(--mewiki-interface-unit, 1px) * 11);

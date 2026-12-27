@@ -3,7 +3,7 @@ import { t } from "../i18n/locale.ts";
 import { useLayoutEffect, useMemo, useRef, useState, type ContextType, type DragEvent, type ReactNode } from "react";
 import ResearchRichBlock from "./ResearchRichBlock.tsx";
 import { isResearchRichBlock } from "../domain/researchRichContent.ts";
-import { Eye, FileText, Pencil, Trash2, Unlink, X } from "lucide-react";
+import { Eye, Files, FileText, Pencil, Trash2, Unlink, X } from "lucide-react";
 import type { ResearchNote, ResearchNotebookBlock, ResearchNotebookState } from "../domain/researchNotebook.ts";
 import { researchNoteCitationNumbers } from "../domain/researchNotebook.ts";
 import { getNoteLibrary } from "../domain/researchNoteLibraries.ts";
@@ -13,6 +13,7 @@ import { resolveResearchNoteAtom } from '../domain/researchNoteAtoms.ts';
 import { readingTargetElement, whenReadingTargetIsReady, type ReadingContentTarget } from './researchReadingTarget.ts';
 import type { ResearchReadingPane as ReadingPane } from "../state/researchReadingPanes.ts";
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
+import { ResearchWordCount, WordCountScope } from "./ResearchWordCount.tsx";
 import ResearchTextBlock from "./ResearchTextBlock.tsx";
 import ResearchMathText from "./ResearchMathText.tsx";
 import { ResearchBibliography } from "./ResearchLiterature.tsx";
@@ -22,6 +23,9 @@ import ResearchExamples from "./ResearchExamples.tsx";
 import ResearchFormulaComposer from "./ResearchFormulaComposer.tsx";
 import ResearchMediaBlock from "./ResearchMediaBlock.tsx";
 import ResearchBookmarkBlock from "./ResearchBookmarkBlock.tsx";
+import ResearchDecorationBlock from "./ResearchDecorationBlock.tsx";
+import ResearchNotePages from "./ResearchNotePages.tsx";
+import { useNotePageView } from "../state/useNotePageView.ts";
 import ResearchNoteEmbed from './ResearchNoteEmbed.tsx';
 import { ResearchNoteEmbedContent } from './ResearchReadOnlyContent.tsx';
 import { type ResearchMediaBlock as MediaBlock } from '../domain/researchMedia.ts';
@@ -55,6 +59,8 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
 }) {
   useLocale();
   const { profile } = useLibraryWorkspace();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [paged, setPaged] = useNotePageView(profile.id, note, scrollRef);
   const paneElement = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const effectiveTarget = useMemo(() => target ?? (pane.blockId ? { blockId: pane.blockId, atom: pane.atom } : undefined), [target, pane.blockId, pane.atom]);
@@ -116,6 +122,7 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
       renderBlocks={blocks => !!blocks.length && <div className="research-note-blocks">{blocks.map(child => render(child, { calloutBlockId: block.id }))}{editing && <ResearchBlockInsert atEnd insertionLabel={t("在提示块中插入")} canInsertEvidence={canInsertEvidence} onInsert={(type, _position, options) => onInsertBlock(note.id, blocks.at(-1)?.id ?? block.id, 'below', type, options, { calloutBlockId: block.id })} onChangeType={() => {}} />}</div>} />}
     {block.type === "media" && <ResearchMediaBlock block={block} readOnly={!editing} onPatch={patch => patchBlock(block.id, patch as Partial<MediaBlock>)} />}
     {block.type === "bookmark" && <ResearchBookmarkBlock block={block} readOnly={!editing} onPatch={patch => patchBlock(block.id, patch)} />}
+    {block.type === "decoration" && <ResearchDecorationBlock block={block} readOnly={!editing} onPatch={patch => patchBlock(block.id, patch)} />}
     {isResearchRichBlock(block) && <ResearchRichBlock block={block} readOnly={!editing} onPatch={patch => patchBlock(block.id, patch)} />}
     {block.type === "formula" && <ResearchFormulaComposer block={block} state={state} owner={{ noteId: note.id, formulaId: block.id }} readOnly={!editing} onPatch={patch => patchBlock(block.id, patch)} onOpenFormula={address => onOpenNote(address.noteId, address.formulaId)} />}
       {block.type === "examples" && <ResearchExamples block={block} readOnly={!editing} onPatch={patch => patchBlock(block.id, patch)} selectedTabId={tabs.selected[block.id]} onSelect={tabId => setTabs(current => ({ ...current, selected: { ...current.selected, [block.id]: tabId } }))} renderBlocks={(blocks, owner) => <div className="research-note-blocks">{blocks.map(child => render(child, owner))}{editing && <ResearchBlockInsert atEnd insertionLabel={t("在标签页中插入")} canInsertEvidence={canInsertEvidence} onInsert={(type, _position, options) => onInsertBlock(note.id, blocks.at(-1)?.id ?? block.id, 'below', type, options, owner)} onChangeType={() => {}} />}</div>} />}
@@ -129,6 +136,7 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
   };
   const citationNumbers = useMemo(() => researchNoteCitationNumbers(note, state.notes), [note, state.notes]);
   return <ResearchNoteLinkContext.Provider value={{ notes: state.notes, symbols: state.symbols, terms: state.terms ?? [], state, citationNumbers, sourceNoteId: note.id, openNote: onOpenNote }}>
+    <WordCountScope noteId={note.id}>
     <section ref={paneElement} tabIndex={-1} className={`research-reading-pane${editing ? " is-editing" : " is-readonly"}`} data-reading-pane-id={pane.id} data-reading-note-id={note.id} data-note-library={getNoteLibrary(note)} data-reading-active={active} aria-label={t`阅读笔记 ${note.title || t("未命名笔记")}`}
       onPointerDownCapture={onActivate}
       onClickCapture={event => onSelectBlockActions(event.currentTarget, event.target)}
@@ -137,6 +145,7 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
         ? <input className="research-reading-pane-title" aria-label={t("笔记标题")} value={note.title} onChange={event => onPatchTitle(note.id, event.target.value)} />
         : <strong title={note.title}>{note.title || t("未命名笔记")}</strong>}
         <button type="button" data-ui="icon-action" aria-label={editing ? t("切换为只读模式") : t("切换为编辑模式")} title={editing ? t("切换为只读模式") : t("切换为编辑模式")} aria-pressed={editing} onClick={() => setEditing(value => !value)}>{editing ? <Eye size={14} /> : <Pencil size={14} />}</button>
+        <button type="button" data-ui="icon-action" aria-label={t("纸张视图")} aria-pressed={paged} title={paged ? t("连续视图") : t("纸张视图")} onClick={() => setPaged(!paged)}><Files size={14} /></button>
         {pane.parentId ? <button type="button" data-ui="icon-action" aria-label={t`解绑阅读笔记 ${note.title}`} title={t("解绑后，关闭来源笔记时保留此屏及其下游")} onClick={onDetach}><Unlink size={14} /></button> : <span className="research-reading-independent">{t("独立")}</span>}
         <button type="button" data-ui="icon-action" aria-label={t`关闭阅读笔记 ${note.title}`} title={t("关闭此屏及仍绑定的下游笔记")} onClick={onClose}><X size={15} /></button>
       </header>
@@ -150,13 +159,15 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
         onDrop={event => {
           if (editing && event.dataTransfer.types.includes(researchImageDragType)) onLibraryImageDrop(event, note.id);
         }}>
-        <div className="research-note-scroll"><div className="research-note-blocks research-note-blocks-with-controls">
-          {note.blocks.map(block => render(block))}
+        <div ref={scrollRef} className={`research-note-scroll${paged ? " is-paper-view" : ""}`}>
+          <ResearchNotePages blocks={note.blocks} paged={paged} readOnly={!editing} renderBlock={render}>
           {!note.blocks.length && <p className="research-empty-note">{t("这篇笔记暂无内容。")}</p>}
           <ResearchBibliography numbers={citationNumbers} entries={state.literature ?? []} />
-        </div></div>
+          </ResearchNotePages>
+        </div>
       </div>
-      <footer className="research-reading-pane-footer">{editing ? t("编辑模式") : t("只读对照")}<span>{pane.parentId ? t("随来源关闭 · 可解绑") : t("独立阅读")}</span></footer>
+      <footer className="research-reading-pane-footer"><ResearchWordCount note={note} />{editing ? t("编辑模式") : t("只读对照")}<span>{pane.parentId ? t("随来源关闭 · 可解绑") : t("独立阅读")}</span></footer>
     </section>
+    </WordCountScope>
   </ResearchNoteLinkContext.Provider>;
 }

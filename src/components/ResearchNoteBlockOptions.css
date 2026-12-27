@@ -1,0 +1,78 @@
+.research-note-multiple {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  margin-inline-start: auto;
+  border: 0;
+  border-radius: 4px;
+  padding: 4px 7px;
+  font: inherit;
+  color: var(--mewiki-ui-accent);
+  background: transparent;
+  cursor: pointer;
+}
+.research-note-multiple:hover { background: var(--mewiki-ui-hover); }
+.research-note-multiple[aria-pressed="true"] { background: var(--mewiki-ui-selected); font-weight: 600; }
+.research-note-reference-label { display: flex; align-items: center; gap: 8px; flex: none; min-width: 0; color: var(--mewiki-ui-muted); }
+.research-note-reference-label > input {
+  flex: 1;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 32px;
+  border: 1px solid var(--mewiki-ui-field-border);
+  border-radius: 4px;
+  padding: 4px 7px;
+  background: var(--mewiki-ui-surface);
+  color: var(--mewiki-ui-ink);
+  font: inherit;
+}
+.research-note-mention-picker > .research-note-reference-label { margin: 0 3px 6px; }
+.research-note-mention-picker > footer.research-note-block-actions { flex-direction: row; align-items: center; justify-content: space-between; }
+.research-note-block-options {
+  min-height: 100px;
+  min-width: 0;
+  padding: 5px 3px;
+  flex: 1 1 auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  line-height: 1.65;
+  color: var(--mewiki-ui-ink);
+}
+.research-note-block-options > label.is-missing { display: flex; align-items: flex-start; gap: 8px; padding: 7px; color: var(--mewiki-ui-danger); }
+.research-note-block-options input[type="checkbox"] { margin: 0; width: 15px; height: 15px; flex: none; accent-color: var(--mewiki-ui-accent); }
+.research-note-block-options .research-note-embed-choice { grid-template-columns: 28px minmax(0, 1fr); cursor: pointer; }
+.research-note-block-options .research-note-embed-choice:has(> .research-note-embed-toggle input:disabled) { cursor: default; }
+.research-note-block-options .research-note-embed-choice:hover:not(:has(.research-note-embed-choice:hover), .is-selected),
+.research-mention-search:focus-within + .research-note-block-options [data-keyboard-target]:not(.is-selected) { background: var(--mewiki-ui-hover); }
+.research-note-block-options .research-note-embed-choice.is-selected { color: var(--mewiki-ui-ink); }
+.research-note-block-options > .research-note-blocks > .research-note-embed-choice { content-visibility: auto; contain-intrinsic-block-size: auto 56px; }
+.research-note-block-options > p { margin: 8px; color: var(--mewiki-ui-muted); }
+.research-note-range { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 6px; }
+.research-note-range > div:first-child { display: flex; gap: 6px; align-items: center; color: var(--mewiki-ui-muted); }
+.research-note-range > .research-mention-search { margin: 0; }
+.research-note-range > .research-note-block-options { padding-inline: 0; }
+.research-reference-popover[data-note-editor] { width: min(800px, calc(100vw - 24px)); }
+.research-reference-popover[data-note-editor]:popover-open { display: flex; flex-direction: column; }
+.research-reference-popover[data-note-editor] > :is(header, footer) { flex-shrink: 0; }
+.research-reference-popover[data-note-editor] > .research-reference-popover-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 10px;
+  padding: 12px 16px;
+  overflow: auto;
+}
+.research-reference-popover[data-note-editor] > .research-reference-popover-body > .research-reference-source-action { align-self: flex-start; }
+.research-reference-popover[data-note-editor="multiple"] { height: min(760px, calc(100dvh - 24px)); }
+.research-reference-popover[data-note-editor="multiple"] > .research-reference-popover-body,
+.research-reference-popover[data-note-editor="multiple"] .research-note-range { flex: 1 1 auto; }
+.research-reference-popover[data-note-editor="multiple"] .research-note-range { min-height: 175px; }
+@media (min-width: 620px) {
+  .research-reference-popover[data-note-editor] > .research-reference-popover-body > .research-reference-field { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; font-size: inherit; }
+}
+@media (max-width: 480px) {
+  .research-reference-popover[data-note-editor] > .research-reference-popover-body { padding: 10px; }
+  .research-note-block-options .research-note-embed-choice { grid-template-columns: 21px minmax(0, 1fr); }
+  .research-note-block-options .research-note-embed-choice-content { padding-inline: 5px; }
+}

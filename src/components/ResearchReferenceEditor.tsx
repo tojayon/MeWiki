@@ -13,7 +13,6 @@ import katex from "katex";
 import { Code2, Pilcrow } from "lucide-react";
 import { createReferenceDocument, referenceDocumentSource, referenceClipboardSource, referencePositionAt, referenceSourceOffset, referenceEditorSchema, referenceClipboardType, writeResearchReferenceClipboard } from "../domain/researchReferenceEditor.ts";
 import { findResearchNoteMention, insertResearchNoteMention } from "../domain/researchNoteLinks.ts";
-import { listResearchNoteAtoms } from '../domain/researchNoteAtoms.ts';
 import { findResearchSymbolMention, insertResearchSymbolMention, searchResearchSymbols } from "../domain/researchSymbolMentions.ts";
 import { findResearchTermMention, insertResearchTermMention, searchResearchTerms, type TermReferenceSelection } from "../domain/researchTerms.ts";
 import { getNoteLibrary } from "../domain/researchNoteLibraries.ts";
@@ -22,6 +21,7 @@ import { MentionPicker, type MentionChoice, type TextMention } from "./ResearchM
 import type { ResearchChoiceListHandle } from "./ResearchClassifiedList.tsx";
 import ResearchInlineMathPopover from "./ResearchInlineMathPopover.tsx";
 import type { InlineSymbolEdit } from "./ResearchInlineSymbolContext.ts";
+import ResearchNoteLinkPreview from "./ResearchNoteLinkPreview.tsx";
 import ResearchReferencePopover from "./ResearchReferencePopover.tsx";
 import ResearchTermPopover from "./ResearchTermPopover.tsx";
 import { FormulaSymbolPopover } from "./ResearchFormulaRelations.tsx";
@@ -40,6 +40,7 @@ import { LocationPopover } from "./LocationPopover.tsx";
 import { literatureReferenceMarkdown, parseLiteratureReference } from "../domain/researchCitation.ts";
 import { ResearchLiteraturePicker } from "./ResearchLiterature.tsx";
 import "./ResearchReferenceEditor.css";
+import { useWordCountDraft } from "./useWordCountDraft.ts";
 
 export interface ResearchReferenceEditorHandle {
   readonly value: string;
@@ -63,7 +64,7 @@ interface Props {
   onPaste?: (event: ClipboardEvent, source: string) => void;
   headings?: readonly ResearchOutlineHeading[];
 }
-type Inspection = { node: EditorNode; position: number; target: HTMLElement; detail?: boolean; inlineTex?: string; inlineSymbol?: InlineSymbolEdit };
+type Inspection = { node: EditorNode; position: number; target: HTMLElement; detail?: boolean; editingNote?: boolean; inlineTex?: string; inlineSymbol?: InlineSymbolEdit };
 
 function insertionSlice(source: string) {
   const doc = createReferenceDocument(source);
@@ -159,8 +160,9 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
   const mount = useRef<HTMLDivElement>(null), sourceInput = useRef<HTMLTextAreaElement>(null), sourceModeRef = useRef(!!props.startInSource);
   const [sourceValue, setSourceValue] = useState<string | null>(() => props.startInSource ? props.defaultValue : null);
   const replay = useRef<{ state: EditorState; focused: boolean } | null>(null);
-  const latest = useRef({ props, context, workspace });
-  useLayoutEffect(() => { latest.current = { props, context, workspace }; });
+  const updateCount = useWordCountDraft(props.defaultValue);
+  const latest = useRef({ props, context, workspace, updateCount });
+  useLayoutEffect(() => { latest.current = { props, context, workspace, updateCount }; });
   const composing = useRef(false), frame = useRef(0), dismissed = useRef<{ doc: EditorNode; position: number } | null>(null), blurFrame = useRef(0);
   const [mention, setMention] = useState<TextMention | null>(null), mentionRef = useRef<TextMention | null>(null);
   const [search, setSearch] = useState(""), [active, setActive] = useState("");
@@ -430,7 +432,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
             if (position !== undefined) { clearMention(); actions.current.setInspect({ node: current, position, target: dom, detail: detail && !referencePresentation(current, latest.current.context).missing && ["term", "symbol"].includes(current.attrs.kind) }); }
           };
           const doubleClick = (event: Event) => {
-            if (["term", "symbol", "citation", "location"].includes(current.attrs.kind)) inspect(event);
+            if (["term", "symbol", "citation", "location", "note"].includes(current.attrs.kind)) inspect(event);
           };
           const click = (event: MouseEvent) => {
             if (current.attrs.kind !== "location") return;
@@ -461,6 +463,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
       },
       dispatchTransaction: transaction => {
         const current = view.state.apply(transaction); view.updateState(current);
+        if (transaction.docChanged) latest.current.updateCount?.(() => handle.current.value);
         actions.current.updateMention();
       },
       handleKeyDown: (current, event) => {
@@ -647,7 +650,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
   const tokens = search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const choices: MentionChoice[] = !mention ? [] : mention.kind === "symbol" ? searchResearchSymbols(context?.symbols ?? [], search).map(symbol => ({ kind: "symbol", symbol }))
     : mention.kind === "term" ? searchResearchTerms(context?.terms ?? [], search).map(term => ({ kind: "term", term }))
-    : (context?.notes ?? []).filter(note => (note.id !== context?.sourceNoteId || listResearchNoteAtoms(note.blocks).length) && tokens.every(token => [note.title, ...(note.tags ?? []), getNoteLibrary(note) === "foundation" ? t("基础理论") : t("研究记录")].join(" ").toLocaleLowerCase().includes(token))).map(note => ({ kind: "note", note }));
+    : (context?.notes ?? []).filter(note => (note.id !== context?.sourceNoteId || note.blocks.some(block => block.type !== "paragraph" || block.text.trim())) && tokens.every(token => [note.title, ...(note.tags ?? []), getNoteLibrary(note) === "foundation" ? t("基础理论") : t("研究记录")].join(" ").toLocaleLowerCase().includes(token))).map(note => ({ kind: "note", note }));
   const pick = (choice: MentionChoice, selection?: TermReferenceSelection) => {
     const current = mentionRef.current; if (!current) return;
     const view = viewRef.current;
@@ -656,7 +659,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
     const found = detect(view, $from.parent.textBetween(0, $from.parentOffset, "\n", "\ufffc"));
     if (!found || found.start !== current.start || found.end !== current.end || found.kind !== current.kind) { cancelMention(); return; }
     const value = handle.current.value;
-    const result = choice.kind === "note" ? { ...insertResearchNoteMention(value, current, choice.note, choice.atom), end: current.end } : choice.kind === "term" ? { ...insertResearchTermMention(value, current, choice.term, selection), end: current.end } : insertResearchSymbolMention(value, current, choice.symbol);
+    const result = choice.kind === "note" ? { ...insertResearchNoteMention(value, current, choice.note, choice.atom, choice), end: current.end } : choice.kind === "term" ? { ...insertResearchTermMention(value, current, choice.term, selection), end: current.end } : insertResearchSymbolMention(value, current, choice.symbol);
     clearMention();
     handle.current.replaceRange(result.text.slice(current.start, result.caret), current.start, result.end);
     dismissed.current = { doc: view.state.doc, position: view.state.selection.from };
@@ -696,6 +699,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
   return <><div ref={attachRoot} className={["research-reference-editor", props.className].filter(Boolean).join(" ")} style={props.style}>
     <div ref={mount} hidden={sourceValue !== null} />
     {sourceValue !== null && <textarea ref={sourceInput} className="research-text-source research-markdown-source" aria-label={props["aria-label"]} defaultValue={sourceValue} spellCheck={false}
+      onInput={() => updateCount?.(() => handle.current.value)}
       onBlur={event => { if (!sessionContains(event.relatedTarget)) actions.current.finishBlur(event.relatedTarget); }}
       onKeyDown={event => { if (!event.nativeEvent.isComposing) props.onKeyDown?.(event.nativeEvent, handle.current); }} />}
     {!toolsHost && sourceToggle}
@@ -730,7 +734,10 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
     {inspection && !citationInspection && createPortal(<div ref={panel} onBlur={event => {
       if (!event.relatedTarget) return;
       if (!sessionContains(event.relatedTarget)) finishBlur(event.relatedTarget);
-    }}>{inspection.node.attrs.kind === "location" ?
+    }}>{inspection.node.attrs.kind === "note" && !inspection.editingNote && context ?
+      <ResearchNoteLinkPreview target={inspection.target} href={inspection.node.attrs.href} onClose={closeInspection}
+        onEdit={() => setInspect({ ...inspection, editingNote: true })} />
+    : inspection.node.attrs.kind === "location" ?
       <LocationPopover key={inspection.position} target={inspection.target} link={{ href: inspection.node.attrs.href, label: inspection.node.attrs.label, path: inspection.node.attrs.path || inspection.node.attrs.label }}
         onApply={changeReference} onCancel={closeInspection} onPick={label => {
           const view = viewRef.current;

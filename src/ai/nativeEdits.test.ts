@@ -265,6 +265,32 @@ describe('Agent native domain edits', () => {
     expect(() => prepareNativeEdit(state, { action: 'term-save', entryId: 'closed-loop', fields: { atoms: [{ id: 'duplicate', text: '闭', meaning: '闭合' }, { id: 'duplicate', text: '环', meaning: '环路' }] } })).toThrow(/标识|重复/);
   });
 
+  it('creates, updates, protects, and restores literature records through stable native IDs', () => {
+    const state = fixture();
+    state.literature = [
+      { id: 'lit-one', itemType: 'article-journal', title: '旧题名', doi: '10.1234/lit', citationKey: 'paper2024', pdf: { type: 'url', url: 'https://example.test/paper.pdf' }, pdfName: '原文' },
+      { id: 'lit-two', title: '另一本书', citationKey: 'book2020', doi: '10.1234/other' },
+    ];
+    const update = createNativeProposal(state, 'a', { action: 'literature-save', entryId: 'lit-one', fields: { title: '新题名', publisher: '示例出版社' } });
+    const applied = applyNativeProposal(state, update, 'a');
+    expect(applied.state.literature?.[0]).toMatchObject({ id: 'lit-one', title: '新题名', doi: '10.1234/lit', citationKey: 'paper2024', publisher: '示例出版社', pdfName: '原文' });
+    expect(restoreNativeEffects(applied.state, applied.change.effects ?? []).literature).toEqual(state.literature);
+    const conflictingRestore = structuredClone(applied.state);
+    conflictingRestore.literature!.push({ id: 'later-record', title: '后来新增', doi: '10.1234/lit' });
+    expect(() => restoreNativeEffects(conflictingRestore, applied.change.effects ?? [])).toThrow(/撤回会造成 DOI 重复/);
+    expect(() => prepareNativeEdit(state, { action: 'literature-save', entryId: 'lit-one', fields: { doi: '10.1234/other' } })).toThrow(/已有该 DOI/);
+    expect(() => prepareNativeEdit(state, { action: 'literature-save', entryId: 'lit-one', fields: { citationKey: 'BOOK2020' } })).toThrow(/引用键/);
+
+    const created = createNativeProposal(state, 'a', { action: 'literature-save', fields: { itemType: 'book', title: '新书', citationKey: 'newbook' } });
+    const createdState = applyNativeProposal(state, created, 'a').state;
+    expect(createdState.literature?.at(-1)).toMatchObject({ id: created.targetId, itemType: 'book', title: '新书', citationKey: 'newbook' });
+    expect(restoreNativeEffects(createdState, nativeEditEffects(state, createdState)).literature).toEqual(state.literature);
+
+    state.notes[0].blocks.push({ id: 'literature-use', type: 'paragraph', text: '引用[文献](mewiki-cite:ref=lit-two)。' });
+    expect(() => prepareNativeEdit(state, { action: 'literature-delete', entryId: 'lit-two' })).toThrow(/仍被笔记引用/);
+    expect(() => prepareNativeEdit(state, { action: 'literature-delete', entryId: 'lit-one' })).not.toThrow();
+  });
+
   it('undoes map content after navigation while preserving current navigation and protecting later content', () => {
     let state = fixture();
     const added = createNativeProposal(state, 'a', { action: 'map-create', fields: { title: '原始地图' } });

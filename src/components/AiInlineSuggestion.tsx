@@ -2,8 +2,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { Check, Pencil, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
 import type { AiProposal } from '../ai/proposals.ts';
 import { canAdjustAiProposal, type AiProposalAdjustment } from '../ai/reviewDecisions.ts';
-import { aiBlockFields, aiFlowStepFields, aiMapFields, aiNoteFields, aiRelationFields, aiSymbolFields, aiTermFields } from '../ai/nativeSchema.ts';
+import { aiBlockFields, aiFlowStepFields, aiLiteratureFields, aiMapFields, aiNoteCreateFields, aiNoteFields, aiRelationFields, aiSymbolFields, aiTermFields } from '../ai/nativeSchema.ts';
 import { findResearchBlock } from '../domain/researchBlockTree.ts';
+import { defaultSpacerHeight } from '../domain/researchDecoration.ts';
 import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { localizeError, t } from '../i18n/locale.ts';
 import { useLocale } from '../i18n/react.ts';
@@ -26,6 +27,8 @@ const sourceOf = (proposal: AiProposal): AiProposalAdjustment => proposal.kind =
 function fieldsOf(proposal: AiProposal): Record<string, Schema> {
   if (proposal.kind !== 'native') return (proposal.kind === 'term' ? aiTermFields : {}) as Record<string, Schema>;
   const edit = proposal.edit;
+  if (edit.action === 'note-create') return aiNoteCreateFields as Record<string, Schema>;
+  if (edit.action === 'literature-save') return aiLiteratureFields as Record<string, Schema>;
   if (edit.action === 'flow-step-update') return aiFlowStepFields as Record<string, Schema>;
   const block = edit.action === 'block-insert' ? edit.block : proposal.before && 'blocks' in proposal.before ? findResearchBlock(proposal.before.blocks, edit.blockId ?? '')?.block : undefined;
   if (edit.action.startsWith('block-') && block) return aiBlockFields[block.type] as Record<string, Schema>;
@@ -79,6 +82,15 @@ function SuggestionEditor({ id, proposal, state, disabled, onSave, onCancel, onS
   const [draft, setDraft] = useState(() => sourceOf(proposal)), current = useRef(draft);
   const [readers] = useState<Readers>(() => new Map()), [error, setError] = useState(''), [saving, setSaving] = useState(false);
   const fields = fieldsOf(proposal);
+  const decoration = fields === aiBlockFields.decoration;
+  const changeField = (key: string, next: unknown) => {
+    const values = { ...current.current.fields, [key]: next };
+    if (decoration && key === 'kind') {
+      if (next === 'pageBreak') delete values.height;
+      else if (next === 'spacer') values.height ??= proposal.kind === 'native' ? proposal.edit.fields.height ?? defaultSpacerHeight : defaultSpacerHeight;
+    }
+    update({ ...current.current, fields: values });
+  };
   const root = useRef<HTMLFormElement>(null);
   useLayoutEffect(() => { root.current?.querySelector<HTMLElement>('input, select, [role=textbox]')?.focus({ preventScroll: true }); }, []);
   const update = (next: AiProposalAdjustment) => { current.current = next; setDraft(next); setError(''); };
@@ -103,7 +115,7 @@ function SuggestionEditor({ id, proposal, state, disabled, onSave, onCancel, onS
         {draft.title !== undefined && <AdjustmentField name="title" value={draft.title} schema={{ type: 'string', maxLength: 1000 }} path={['title']} readers={readers} onChange={title => update({ ...current.current, title: String(title) })} />}
         {draft.content !== undefined && <AdjustmentField name="content" value={draft.content} schema={{ type: 'string', maxLength: 40000 }} path={['content']} readers={readers} onChange={content => update({ ...current.current, content: String(content) })} />}
         {Object.entries(draft.fields ?? {}).map(([key, value]) => <AdjustmentField key={key} name={key} value={value} schema={fields[key] ?? {}} path={['fields', key]} readers={readers}
-          onChange={next => update({ ...current.current, fields: { ...current.current.fields, [key]: next } })} />)}
+          onChange={next => changeField(key, next)} />)}
       </fieldset>
     </ResearchNoteLinkContext.Provider>{error && <p role="alert">{localizeError(error)}</p>}
   </form>;

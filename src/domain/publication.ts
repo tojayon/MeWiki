@@ -9,8 +9,7 @@ import { findResearchBlock } from './researchBlockTree.ts';
 import { NOTE_EMBED_MAX_DEPTH, orderedNoteEmbedIds, resolveNoteEmbed } from './researchNoteEmbed.ts';
 import { resolveSymbolEntry } from './researchDictionary.ts';
 import { formatTermReference, resolveDictionaryReference, resolveTermReferenceSymbol, termReferenceSelection } from './researchTerms.ts';
-import { parseResearchNoteLink } from './researchNoteLinks.ts';
-import { resolveResearchNoteAtom } from './researchNoteAtoms.ts';
+import { parseResearchNoteLink, researchNoteLinkTitle } from './researchNoteLinks.ts';
 import { researchInlineMathMarkdown } from './researchMarkdownReferences.ts';
 import { literatureBibliographyMarkdown, literatureReferenceLabel, parseLiteratureReference, registerLiteratureReferences } from './researchCitation.ts';
 import { defaultDatasetChart, type ResearchDatasetBlock } from './researchDataset.ts';
@@ -94,7 +93,7 @@ export async function buildPublicationDocument(state: ResearchNotebookState, not
           changes.push({ start, end, value: researchInlineMathMarkdown(resolveSymbolEntry(entry, bindings).tex, inTable) });
         } else if (reference.kind || link || url?.startsWith('webbench-asset:')) {
           const note = link && state.notes.find(item => item.id === link.noteId);
-          const title = link?.atom ? note && resolveResearchNoteAtom(note.blocks, link.atom)?.title : note && note.title;
+          const title = link && !link.customLabel && researchNoteLinkTitle(link, note ?? undefined);
           changes.push({ start, end, value: literal(title || plain(node)) });
         } else if (node.type === 'linkReference') changes.push({ start, end, value: literal(plain(node)) });
         return;
@@ -155,6 +154,7 @@ export async function buildPublicationDocument(state: ResearchNotebookState, not
       if (path.includes(address)) throw new Error('循环引用无法导出，请调整引用范围。');
       const next = [...path, address];
       switch (block.type) {
+        case 'decoration': break; // Reading layout has no prose to add to publication cards.
         case 'paragraph': case 'markdown': await prose(root, block.text); break;
         case 'heading': await prose(root, `${'#'.repeat(block.level)} ${block.text}`); break;
         case 'list': await prose(root, block.items.map(item => `- ${item}`).join('\n')); break;

@@ -1,5 +1,6 @@
 import { renderedFormulaTex, type ResearchNote, type ResearchNotebookBlock } from '../domain/researchNotebook.ts';
 import type { ResearchSymbolEntry } from '../domain/researchDictionary.ts';
+import { normalizeSpacerHeight } from '../domain/researchDecoration.ts';
 import { expandNoteEmbedBlocks } from '../domain/researchNoteEmbed.ts';
 import { externalContentText } from '../integrations/externalContent.ts';
 import { researchRichText, isResearchRichBlock } from '../domain/researchRichContent.ts';
@@ -16,6 +17,7 @@ export function readableAiNote(note: ResearchNote, allowedNotes: ResearchNote[],
       return [label, ...(block.blocks ?? []).map(render)].filter(Boolean).join('\n\n');
     }
     if (block.type === 'list') return block.items.map(item => `- ${item}`).join('\n');
+    if (block.type === 'decoration') return block.kind === 'pageBreak' ? '【分页符】' : '【空白块 ' + normalizeSpacerHeight(block.height) + ' px】';
     if (block.type === 'formula') {
       const references = block.derivationReferences?.map(reference => '推导依据：' + reference.title) ?? [];
       return [...references, `$$${renderedFormulaTex(block, symbols).tex}$$`, block.caption, block.conditions].filter(Boolean).join('\n');

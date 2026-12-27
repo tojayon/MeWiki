@@ -111,6 +111,12 @@ test("collects, adds and cites sources with reusable numbers and page locators",
   await expect(other.getByRole("button", { name: "[2]", exact: true })).toBeVisible();
   await page.reload();
   await expect(claim.getByRole("button", { name: "[1 第 21 页]", exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "文献库", exact: true }).click();
+  const literatureSidebar = page.locator("#research-literature-sidebar");
+  await literatureSidebar.getByRole("button", { name: /已有论文/ }).click();
+  const citedEditor = page.getByRole("dialog", { name: "文献资料", exact: true });
+  await expect(citedEditor.getByRole("button", { name: "删除文献", exact: true })).toBeDisabled();
+  await expect(citedEditor.getByRole("button", { name: "删除文献", exact: true })).toHaveAttribute("title", "此文献仍被笔记引用。");
 });
 
 test("keeps a resizable citation PDF open while editing the note", async ({ page }) => {
@@ -158,4 +164,52 @@ test("keeps a resizable citation PDF open while editing the note", async ({ page
   await expect(viewer).toBeVisible();
   await viewer.getByRole("button", { name: "关闭 PDF" }).click();
   await expect(viewer).toHaveCount(0);
+});
+
+test("previews literature imports, updates matched records, and exports the library", async ({ page }) => {
+  const state = { ...createNotebookFixture(), view: "notes", open: true,
+    literature: [{ id: "import-existing", itemType: "article-journal", title: "旧题名", doi: "10.1234/import", pdf: { type: "url", url: "https://example.com/original.pdf" }, pdfName: "原文 PDF" }] };
+  await page.addInitScript(snapshot => {
+    localStorage.setItem("mewiki:research-notebook", JSON.stringify(snapshot));
+    localStorage.setItem("mewiki:locale", "zh-CN");
+    localStorage.setItem("mewiki:research-notebook-mode", "edit");
+  }, state);
+  await page.route(/\/api\/research-library\/catalog(?:\?|$)/, route => route.fulfill({ json: { libraries: [{ id: "default", name: "默认资料库", directory: null }], contextDefaults: {} } }));
+  await page.route(/\/api\/research-library(?:\?|$)/, route => route.fulfill({ json: { directory: null, file: null } }));
+  await page.goto("/?page=research-notebook");
+  await page.getByRole("tab", { name: "文献库", exact: true }).click();
+  const sidebar = page.locator("#research-literature-sidebar");
+  await sidebar.getByRole("button", { name: "导入文献", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "文献库导入与导出", exact: true });
+  await dialog.getByRole("textbox", { name: "文献导入内容" }).fill(JSON.stringify([
+    { id: "external-match", type: "article-journal", title: "更新后的题名", author: [{ literal: "A. Writer" }], DOI: "10.1234/import", publisher: "示例出版社" },
+    { id: "new-book", type: "book", title: "新书", author: [{ family: "Li", given: "Ming" }], publisher: "示例出版社", issued: { "date-parts": [[2025]] } },
+  ]));
+  await expect(dialog.getByText("更新后的题名", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("checkbox", { name: "更新后的题名" })).not.toBeChecked();
+  await expect(dialog.getByRole("checkbox", { name: "新书" })).toBeChecked();
+  await expect(dialog.getByText(/图书 · Ming Li/)).toBeVisible();
+  await dialog.screenshot({ path: test.info().outputPath("literature-import.png") });
+  await dialog.getByRole("checkbox", { name: "更新后的题名" }).check();
+  await dialog.getByRole("button", { name: "导入 2 条" }).click();
+  await expect(dialog.getByRole("status")).toContainText("新增 1 条，更新 1 条");
+  await dialog.getByRole("button", { name: "导出", exact: true }).click();
+  const download = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "下载", exact: true }).click();
+  const json = JSON.parse(await readFile(await (await download).path(), "utf8"));
+  expect(json).toHaveLength(2);
+  expect(json[0]).toMatchObject({ "mewiki-id": "import-existing", title: "更新后的题名", DOI: "10.1234/import" });
+  expect(json[1]).toMatchObject({ "mewiki-id": expect.any(String), type: "book", title: "新书", publisher: "示例出版社" });
+  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+  const updated = sidebar.getByRole("button", { name: /更新后的题名/ });
+  await updated.click();
+  const editor = page.getByRole("dialog", { name: "文献资料", exact: true });
+  await expect(editor.getByRole("button", { name: "阅读关联 PDF" })).toContainText("原文 PDF");
+  await editor.screenshot({ path: test.info().outputPath("literature-edit.png") });
+  await editor.getByRole("button", { name: "删除文献", exact: true }).click();
+  const confirmation = page.getByRole("alertdialog");
+  await expect(confirmation).toContainText("确定删除文献“更新后的题名”吗？");
+  await confirmation.getByRole("button", { name: "确认删除", exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(sidebar.getByRole("button", { name: /更新后的题名/ })).toHaveCount(0);
 });

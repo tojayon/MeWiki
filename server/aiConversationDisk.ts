@@ -1,8 +1,8 @@
 import path from "node:path";
-import { isReviewSummary, legacyReviewDate, reviewChanged, summarizeExternalReview, type ReviewReceipt } from "../src/ai/externalReviewBatch.ts";
+import { externalSubmission, isReviewSummary, legacyReviewDate, reviewChanged, reviewStatus, summarizeExternalReview, type ReviewReceipt } from "../src/ai/externalReviewBatch.ts";
 import { readFile, rm } from "node:fs/promises";
 import { aiConversationHasContent, aiConversationTitle, identifyAiConversation, touchAiConversation, type AiConversationSummary } from "../src/ai/conversations.ts";
-import { createAiSession, restoreAiSessionSnapshot, type AiSession } from "../src/ai/session.ts";
+import { createAiSession, externalReviewProblem, restoreAiSessionSnapshot, type AiSession } from "../src/ai/session.ts";
 
 type Entry = AiConversationSummary & { revision: string; hasContent: boolean };
 type Receipt = { transaction: string; revisions: string[]; stamp?: { revision: string; savedAt: string } };
@@ -21,9 +21,12 @@ export async function diskAiConversations(directory: string, libraryId: string, 
   input: Record<string, unknown>, write: (filename: string, content: string) => Promise<void>, commit?: ReviewCommit) {
   const indexFile = path.join(directory, "index.json");
   const filename = (revision: string) => path.join(directory, revision + ".json");
-  const validate = (value: unknown): AiSession => {
+  const validate = (value: unknown, submitted = false): AiSession => {
     const session = restoreAiSessionSnapshot(libraryId, value);
-    if (!session?.conversationId || !uuid.test(session.conversationId)) throw new Error(unreadable);
+    if (!session?.conversationId || !uuid.test(session.conversationId)) {
+      if (submitted) throw new Error(externalReviewProblem(libraryId, value as AiSession) ?? "送审失败，conversationId 无效。");
+      throw new Error(unreadable);
+    }
     // Keep the raw session (including an in-progress status) and normalize the optional review metadata.
     const raw = value as AiSession;
     return raw.externalReview === undefined ? raw : { ...raw, externalReview: session.externalReview };
@@ -93,6 +96,20 @@ export async function diskAiConversations(directory: string, libraryId: string, 
   if (index && !active) throw new Error(unreadable);
 
   const entries = new Map(index?.entries.map(entry => [entry.conversationId, entry]));
+  const pendingExternal = async (id: unknown) => {
+    const entry = typeof id === "string" && entries.get(id);
+    if (!entry || !entry.review) throw new Error("未找到指定的待审批次。");
+    const session = await load(entry);
+    const review = externalSubmission(session);
+    if (!session.externalReview || session.status === "running" || session.externalReview.events?.length ||
+      !review?.proposals.length || review.proposals.some(item => reviewStatus(session, item.id) !== "pending"))
+      throw new Error("该批次已经处理，请在版本记录中核对。");
+    return { revision: entry.revision, session, ids: review.proposals.map(item => item.id) };
+  };
+  if (operation === "resume-external") {
+    const { revision, session } = await pendingExternal(input.conversationId);
+    return { revision, session };
+  }
   const garbage: string[] = [];
   const store = async (session: AiSession) => {
     const revision = crypto.randomUUID(), id = session.conversationId!;
@@ -120,7 +137,7 @@ export async function diskAiConversations(directory: string, libraryId: string, 
       return result;
     }
     const sessions = input.items.map((item, i) => {
-      const session = validate(item.session);
+      const session = validate(item.session, true);
       if (session.conversationId !== selected[i].conversationId || !summarizeExternalReview(session)) throw new Error(reviewChanged);
       return session;
     });
@@ -160,10 +177,23 @@ export async function diskAiConversations(directory: string, libraryId: string, 
   }
   let value: AiSession;
   if (operation === "archive") {
-    value = validate(input.session);
+    value = validate(input.session, true);
     if (entries.has(value.conversationId)) throw new Error(conflict);
+    if (input.replaces !== undefined) {
+      const target = input.replaces as { conversationId?: string; revision?: string };
+      if (!target?.conversationId || value.externalReview?.replaces !== target.conversationId) throw new Error(reviewChanged);
+      const { revision, session, ids } = await pendingExternal(target.conversationId);
+      if (revision !== target.revision) throw new Error(reviewChanged);
+      const at = new Date().toISOString();
+      // Both versions become visible in the same atomic index write. Preserve any active chat.
+      await store({ ...session, rejectedIds: [...new Set([...(session.rejectedIds ?? []), ...ids])],
+        externalReview: { ...session.externalReview!, events: ids.map(proposalId => ({
+          proposalId, action: "archive" as const, group: value.conversationId!, at,
+        })) } });
+    }
     const saved = await store(value);
     await write(indexFile, JSON.stringify({ activeId: index?.activeId ?? value.conversationId, entries: [...entries.values()] }));
+    await Promise.all(garbage.map(revision => rm(filename(revision), { force: true }).catch(() => {})));
     return saved;
   }
   if (operation === "open") value = identifyAiConversation(createAiSession(libraryId));

@@ -3,10 +3,11 @@ import { AI_MAX_CONTENT, type AiChange, type AiProposal } from './proposals.ts';
 import type { AiMessage, AiProvider } from './types.ts';
 import { sha256 } from '@noble/hashes/sha2.js';
 import type { AiRunProgress } from './runner.ts';
-import { normalizeResearchBlock } from '../domain/researchNotebook.ts';
+import { isBlankResearchText, normalizeResearchBlock } from '../domain/researchNotebook.ts';
 import { termEntryError, type ResearchTermEntry } from '../domain/researchTerms.ts';
 import { symbolEntryError, type ResearchSymbolEntry } from '../domain/researchDictionary.ts';
-import { aiBlockFields, aiMapFields, aiNoteFields, aiNoteSnapshotFields, aiObject, aiRelationFields, aiSymbolFields, aiSymbolSnapshotFields, aiTermFields, validateAiFields, validateAiNativeInput } from './nativeSchema.ts';
+import { aiBlockFields, aiLiteratureFields, aiLiteratureSnapshotFields, aiMapFields, aiNoteFields, aiNoteSnapshotFields, aiObject, aiRelationFields, aiSymbolFields, aiSymbolSnapshotFields, aiTermFields, validateAiFields, validateAiNativeInput } from './nativeSchema.ts';
+import { normalizeLiteratureEntry } from '../domain/researchCitation.ts';
 import { findResearchBlock, flattenResearchBlocks } from '../domain/researchBlockTree.ts';
 import { nativeEditTarget, nativeFingerprint, type AiNativeEffect, type AiNativeTarget } from './nativeEdits.ts';
 import type { AiNativeProposal } from './nativeProposals.ts';
@@ -20,7 +21,7 @@ import { restoreAiEditTask, type AiEditTask } from './editTask.ts';
 import { AI_CHAT_MESSAGE_LIMIT, AI_SESSION_CHAR_LIMIT } from './memory.ts';
 import { restoreAiFailure, type AiFailure } from './failures.ts';
 import { restoreAiExecutionSteps, restoreAiRunMetrics, type AiExecutionStep } from './execution.ts';
-import { AI_MAX_TOOL_CALLS, AI_SESSION_PROPOSAL_LIMIT, AI_SNAPSHOT_BLOCK_LIMIT, AI_SNAPSHOT_DEPTH_LIMIT } from './limits.ts';
+import { AI_MAX_TOOL_CALLS, AI_SESSION_PROPOSAL_LIMIT, AI_SNAPSHOT_BLOCK_LIMIT, AI_SNAPSHOT_CHAR_LIMIT, AI_SNAPSHOT_DEPTH_LIMIT } from './limits.ts';
 import { restoreAiReferences, type AiObjectReference } from './references.ts';
 import { hasAiTaskSupport, restoreAiSkillIds, restoreAiTaskSupport, type AiTaskSupport } from './taskSupport.ts';
 import { reconcileAiInlineReferences, restoreAiInlineReferences, type AiInlineReference } from './inlineReferences.ts';
@@ -94,38 +95,53 @@ const snapshotKnowledge = {
   relations: snapshotList(aiObject({ id: { type: 'string', minLength: 1, maxLength: 1000 }, ...aiRelationFields }, ['id', 'source', 'target', 'kind', 'description'])),
 };
 const snapshotView = aiObject(aiMapFields.view.properties, ['expandedNoteIds', 'showAllBlocks', 'layout']);
-function snapshotFields(value: unknown, properties: Record<string, unknown>, required: string[] = []): boolean {
+// Only report schema locations. The source text and field values must stay out of MCP errors.
+type SnapshotIssue = { path: string };
+function fieldIssue(issue: SnapshotIssue | undefined, error: unknown): false {
+  const path = error instanceof Error && /^AI 操作字段无效：(\/[\w/-]+)。$/.exec(error.message);
+  if (issue && path) issue.path += path[1].slice(0, 200);
+  return false;
+}
+function snapshotFields(value: unknown, properties: Record<string, unknown>, required: string[] = [], issue?: SnapshotIssue): boolean {
   // Snapshots retain complete existing content, including blocks larger than one proposed edit.
   const wider = (item: unknown): unknown => Array.isArray(item) ? item.map(wider) : record(item)
     ? Object.fromEntries(Object.entries(item).map(([key, value]) => [key, key === 'maxLength' ? 1000000 : key === 'maxItems' ? 10000 : wider(value)])) : item;
-  try { validateAiFields(value, wider(properties) as Record<string, unknown>, required); return true; } catch { return false; }
+  try { validateAiFields(value, wider(properties) as Record<string, unknown>, required); return true; }
+  catch (error) {
+    const missing = record(value) && required.find(key => value[key] === undefined);
+    if (issue && missing) issue.path += '/' + missing;
+    return fieldIssue(issue, error);
+  }
 }
-function nativeBlockSnapshot(value: unknown, ids: Set<string>, depth = 0, inserted = false): boolean {
-  if (!record(value) || !snapshotId(value.id) || typeof value.type !== 'string' || !(value.type in aiBlockFields) || ids.has(value.id) ||
+function nativeBlockSnapshot(value: unknown, ids: Set<string>, depth = 0, inserted: boolean | 'note' = false, issue?: SnapshotIssue, path = ''): boolean {
+  if (issue) issue.path = path;
+  if (!record(value) || !snapshotId(value.id) || typeof value.type !== 'string' || !Object.hasOwn(aiBlockFields, value.type) || ids.has(value.id) ||
     ids.size >= AI_SNAPSHOT_BLOCK_LIMIT || depth > AI_SNAPSHOT_DEPTH_LIMIT) return false;
   ids.add(value.id);
-  const normalized = normalizeResearchBlock(value);
-  if (!normalized || normalized.type !== value.type) return false;
-  if (value.type === 'external' || value.type === 'evidence') return !inserted;
+  if (value.type === 'external' || value.type === 'evidence') return !inserted && normalizeResearchBlock(value)?.type === value.type;
   const { id: _id, type, ...fields } = value;
   const properties: Record<string, unknown> = { ...aiBlockFields[type as keyof typeof aiBlockFields] };
   if (type === 'examples') {
     properties.tabs = snapshotList(aiObject({ id: snapshotString, title: snapshotString, blocks: snapshotList({ type: 'object' }) }, ['id', 'title', 'blocks']));
     if (!Array.isArray(value.tabs) || !value.tabs.length) return false;
     const tabs = new Set<string>();
-    for (const tab of value.tabs) {
-      if (!record(tab) || !snapshotId(tab.id) || tabs.has(tab.id) || !Array.isArray(tab.blocks) || !tab.blocks.every(block => nativeBlockSnapshot(block, ids, depth + 1, inserted))) return false;
+    for (const [index, tab] of value.tabs.entries()) {
+      if (issue) issue.path = path + '/tabs/' + index;
+      if (!record(tab) || !snapshotId(tab.id) || tabs.has(tab.id) || !Array.isArray(tab.blocks) ||
+        !tab.blocks.every((block, i) => nativeBlockSnapshot(block, ids, depth + 1, inserted, issue, issue ? path + '/tabs/' + index + '/blocks/' + i : ''))) return false;
       tabs.add(tab.id);
     }
   }
   if (type === 'callout' && value.blocks !== undefined) {
-    if (!Array.isArray(value.blocks) || (inserted && value.blocks.length) || !value.blocks.every(block => nativeBlockSnapshot(block, ids, depth + 1, inserted))) return false;
+    if (!Array.isArray(value.blocks) ||
+      !value.blocks.every((block, i) => nativeBlockSnapshot(block, ids, depth + 1, inserted, issue, issue ? path + '/blocks/' + i : ''))) return false;
     properties.blocks = snapshotList({ type: 'object' });
   }
   if (type === 'media') properties.legacySource = snapshotString;
   if (type === 'formula' && Array.isArray(fields.outputs)) {
     const outputs = new Set<string>();
-    fields.outputs = fields.outputs.map(output => {
+    fields.outputs = fields.outputs.map((output, index) => {
+      if (issue) issue.path = path + '/outputs/' + index;
       if (!record(output) || !snapshotId(output.id) || outputs.has(output.id)) throw new Error('invalid output');
       outputs.add(output.id);
       const { recipe, ...rest } = output;
@@ -133,9 +149,19 @@ function nativeBlockSnapshot(value: unknown, ids: Set<string>, depth = 0, insert
       return rest;
     });
   }
-  const required = type === 'heading' ? ['text', 'level'] : ['paragraph', 'markdown', 'callout'].includes(String(type)) ? ['text']
-    : type === 'list' ? ['items'] : type === 'formula' ? ['tex'] : type === 'examples' ? ['tabs'] : [];
-  return snapshotFields(fields, properties, required);
+  if (issue) issue.path = path;
+  const required = type === 'heading' ? ['text', 'level'] : type === 'markdown' ? ['text', 'kind'] : ['paragraph', 'callout'].includes(String(type)) ? ['text']
+    : type === 'list' ? ['items'] : type === 'formula' ? ['tex'] : type === 'examples' ? ['tabs'] : type === 'decoration' ? ['kind'] : [];
+  if (!snapshotFields(fields, properties, required, issue)) return false;
+  // Import normalization drops blank editor rows. Existing snapshots need the exact rows and
+  // stable IDs for undo, while generated inserts must still pass full domain normalization.
+  const normalized = normalizeResearchBlock(value);
+  if (normalized) return normalized.type === type;
+  const blank = (text: unknown) => typeof text === 'string' && isBlankResearchText(text);
+  if (issue) issue.path += type === 'list' ? '/items' : '/text';
+  return !inserted && (type === 'list'
+    ? Array.isArray(fields.items) && fields.items.every(blank)
+    : (type === 'paragraph' || type === 'heading' || type === 'markdown') && blank(fields.text));
 }
 function termSnapshot(value: unknown, id: string, native = false): boolean {
   const limit = native ? 1000000 : AI_MAX_CONTENT, shortLimit = native ? limit : 1000, countLimit = native ? 10000 : 250;
@@ -151,22 +177,33 @@ function termSnapshot(value: unknown, id: string, native = false): boolean {
     return !termEntryError(value as unknown as ResearchTermEntry, []);
   } catch { return false; }
 }
-function noteSnapshot(value: unknown, id: string, requireStamp = true): boolean {
+function noteSnapshotShape(value: unknown, id: string, requireStamp: boolean): value is Record<string, unknown> & { blocks: unknown[] } {
   if (!record(value) || value.id !== id || !text(value.title, 10000) || !Array.isArray(value.blocks) || value.blocks.length > 10000) return false;
   if (requireStamp && (!text(value.createdAt, 100) || !text(value.updatedAt, 100))) return false;
-  try { return value.blocks.every(block => record(block) && !!normalizeResearchBlock(block)); } catch { return false; }
+  return true;
 }
-function nativeSnapshot(value: unknown, target: AiNativeTarget, id: string, requireStamp = true): boolean {
+function noteSnapshot(value: unknown, id: string, requireStamp = true): boolean {
+  if (!noteSnapshotShape(value, id, requireStamp)) return false;
+  try { return value.blocks.every(block => record(block) && (!!normalizeResearchBlock(block) || nativeBlockSnapshot(block, new Set()))); } catch { return false; }
+}
+function nativeSnapshot(value: unknown, target: AiNativeTarget, id: string, requireStamp = true, issue?: SnapshotIssue): boolean {
   if (!record(value) || value.id !== id) return false;
   if (target === 'note') {
-    if (!noteSnapshot(value, id, requireStamp)) return false;
+    if (!noteSnapshotShape(value, id, requireStamp)) return false;
     const { id: _id, blocks, theory, ...fields } = value;
     const ids = new Set<string>();
-    return snapshotFields(fields, aiNoteSnapshotFields, ['title', 'createdAt', ...(requireStamp ? ['updatedAt'] : [])]) &&
-      (theory === undefined || snapshotFields(theory, snapshotKnowledge, ['annotations', 'relations'])) &&
-      (blocks as unknown[]).every(block => nativeBlockSnapshot(block, ids));
+    if (!snapshotFields(fields, aiNoteSnapshotFields, ['title', 'createdAt', ...(requireStamp ? ['updatedAt'] : [])], issue)) return false;
+    if (issue) issue.path = 'before/theory';
+    if (theory !== undefined && !snapshotFields(theory, snapshotKnowledge, ['annotations', 'relations'], issue)) return false;
+    return blocks.every((block, i) => nativeBlockSnapshot(block, ids, 0, false, issue, issue ? 'before/blocks/' + i : ''));
   }
   if (target === 'term') return termSnapshot(value, id, true);
+  if (target === 'literature') {
+    try {
+      const { id: _id, ...fields } = value;
+      return snapshotFields(fields, aiLiteratureSnapshotFields, [], issue) && normalizeLiteratureEntry(value).id === id;
+    } catch { return false; }
+  }
   try {
     if (target === 'symbol') {
       const { id: _id, ...fields } = value;
@@ -177,41 +214,58 @@ function nativeSnapshot(value: unknown, target: AiNativeTarget, id: string, requ
     return snapshotFields(fields, { ...aiMapFields, ...snapshotKnowledge, kind: { enum: ['topic', 'global'] }, createdAt: snapshotString, updatedAt: snapshotString, view: snapshotView }, ['title', 'kind', 'noteIds', 'annotations', 'relations', 'view', 'createdAt', ...(requireStamp ? ['updatedAt'] : [])]);
   } catch { return false; }
 }
-function storedNativeProposal(value: Record<string, unknown>): boolean {
-  if (!record(value.edit) || !['note', 'symbol', 'term', 'map'].includes(value.target as string) || typeof value.targetId !== 'string') return false;
+function storedNativeProposal(value: Record<string, unknown>, issue?: SnapshotIssue): boolean {
+  if (issue) issue.path = 'edit';
+  if (!record(value.edit) || !['note', 'symbol', 'term', 'literature', 'map'].includes(value.target as string) || typeof value.targetId !== 'string') return false;
   const edit = value.edit;
   if (!text(edit.generatedId, 1000) || !edit.generatedId || !record(edit.fields)) return false;
   try {
-    const { generatedId: _id, generatedAt, block, tabBlocks, ...input } = edit;
+    const { generatedId: _id, generatedAt, block, tabBlocks, noteBlocks, ...input } = edit;
     if (generatedAt !== undefined && (!text(generatedAt, 100) || !Number.isFinite(Date.parse(generatedAt)))) return false;
     validateAiNativeInput(input);
     const target = nativeEditTarget(edit as unknown as AiNativeProposal['edit']);
-    if (target.target !== value.target || target.id !== value.targetId || (value.before !== null && !nativeSnapshot(value.before, target.target, target.id))) return false;
+    if (issue) issue.path = 'targetId';
+    if (target.target !== value.target || target.id !== value.targetId) return false;
+    if (issue) issue.path = 'before';
+    if (value.before !== null && !nativeSnapshot(value.before, target.target, target.id, true, issue)) return false;
+    if (issue) issue.path = 'edit/fields';
     const action = String(edit.action);
+    if (action === 'note-create') {
+      const ids = new Set<string>();
+      if (!generatedAt || !snapshotId(edit.generatedId) || value.title !== edit.fields.title || edit.fields.content !== undefined ||
+        !edit.fields.library || !Array.isArray(edit.fields.tags) || !Array.isArray(noteBlocks) ||
+        !noteBlocks.every((item, i) => nativeBlockSnapshot(item, ids, 0, 'note', issue, issue ? 'edit/noteBlocks/' + i : ''))) return false;
+    } else if (noteBlocks !== undefined) return false;
     if (tabBlocks !== undefined && action !== 'tab-insert') return false;
-    if (action === 'tab-insert' || action === 'tab-update') {
+    if (action.startsWith('tab-')) {
       if (!record(value.before) || !Array.isArray(value.before.blocks)) return false;
       const blocks = value.before.blocks as Parameters<typeof findResearchBlock>[0];
       const location = findResearchBlock(blocks, String(edit.blockId));
       if (location?.block.type !== 'examples') return false;
       const tabs = location.block.tabs;
-      if (action === 'tab-update' && !tabs.some(item => item.id === edit.tabId)) return false;
+      if (action !== 'tab-insert' && !tabs.some(item => item.id === edit.tabId)) return false;
+      if (action === 'tab-move' && edit.beforeTabId !== undefined &&
+          (edit.tabId === edit.beforeTabId || !tabs.some(item => item.id === edit.beforeTabId))) return false;
       if (action === 'tab-insert' && (tabs.some(item => item.id === edit.generatedId) ||
         (edit.beforeTabId !== undefined && !tabs.some(item => item.id === edit.beforeTabId)))) return false;
       if (tabBlocks !== undefined) {
         const ids = new Set(flattenResearchBlocks(blocks).map(item => item.id));
-        if (!Array.isArray(tabBlocks) || !tabBlocks.every(item => nativeBlockSnapshot(item, ids, location.path.length + 1, true))) return false;
+        if (!Array.isArray(tabBlocks) || !tabBlocks.every((item, i) => nativeBlockSnapshot(item, ids, location.path.length + 1, true, issue, issue ? 'edit/tabBlocks/' + i : ''))) return false;
       }
     }
-    const creates = action === 'map-create' || (action === 'symbol-save' || action === 'term-save') && !edit.entryId;
+    const creates = action === 'note-create' || action === 'map-create' || (action === 'symbol-save' || action === 'term-save' || action === 'literature-save') && !edit.entryId;
     if (creates !== (value.before === null)) return false;
+    if (action === 'block-delete' || action === 'block-move') {
+      if (!record(value.before) || !Array.isArray(value.before.blocks) ||
+          !findResearchBlock(value.before.blocks as Parameters<typeof findResearchBlock>[0], String(edit.blockId))) return false;
+    }
     if (action === 'block-insert' || action === 'block-update') {
       const original = action === 'block-update' && record(value.before) && Array.isArray(value.before.blocks) ? findResearchBlock(value.before.blocks as Parameters<typeof findResearchBlock>[0], String(edit.blockId))?.block : null;
       const type = action === 'block-insert' ? edit.blockType : original?.type;
       if (typeof type !== 'string' || !(type in aiBlockFields)) return false;
       validateAiFields(edit.fields, aiBlockFields[type as keyof typeof aiBlockFields]);
       if (action === 'block-insert' && (!record(block) || block.id !== edit.generatedId || block.type !== type ||
-        !nativeBlockSnapshot(block, new Set<string>(), 0, true))) return false;
+        !nativeBlockSnapshot(block, new Set<string>(), 0, true, issue, 'edit/block'))) return false;
     } else if (block !== undefined) return false;
     if (action === 'flow-step-update') {
       const original = record(value.before) && Array.isArray(value.before.blocks)
@@ -220,11 +274,12 @@ function storedNativeProposal(value: Record<string, unknown>): boolean {
     }
     if (action === 'symbol-save') validateAiFields(edit.fields, aiSymbolFields);
     if (action === 'term-save') validateAiFields(edit.fields, aiTermFields);
+    if (action === 'literature-save') validateAiFields(edit.fields, aiLiteratureFields);
     if (action === 'note-update') validateAiFields(edit.fields, aiNoteFields);
     if (action === 'map-create' || action === 'map-update') validateAiFields(edit.fields, aiMapFields);
     if (action === 'relation-save') validateAiFields(edit.fields, aiRelationFields, ['source', 'target', 'kind', 'description']);
     return true;
-  } catch { return false; }
+  } catch (error) { return fieldIssue(issue, error); }
 }
 function mapWorkspaceSnapshot(value: unknown, legacy = false): boolean {
   if (!record(value)) return false;
@@ -258,7 +313,7 @@ function storedEffects(value: unknown, target: AiNativeTarget, targetId: string,
       }
       return true;
     }
-    const entityTarget = effect.collection === 'notes' ? 'note' : effect.collection === 'symbols' ? 'symbol' : effect.collection === 'terms' ? 'term' : null;
+    const entityTarget = effect.collection === 'notes' ? 'note' : effect.collection === 'symbols' ? 'symbol' : effect.collection === 'terms' ? 'term' : effect.collection === 'literature' ? 'literature' : null;
     if (!entityTarget || Object.keys(effect).some(key => !['collection', 'id', 'before', 'after', 'index'].includes(key)) || !snapshotId(effect.id) || !Number.isSafeInteger(effect.index) || (effect.index as number) < 0 || (effect.index as number) > 10000 ||
       !(effect.before === null || nativeSnapshot(effect.before, entityTarget, effect.id)) || !(effect.after === null || nativeSnapshot(effect.after, entityTarget, effect.id))) return false;
     if (entityTarget === target && effect.id === targetId) {
@@ -273,9 +328,9 @@ function storedEffects(value: unknown, target: AiNativeTarget, targetId: string,
   });
   return valid && primary;
 }
-function storedProposal(value: unknown, libraryId: string): value is AiProposal {
+function storedProposal(value: unknown, libraryId: string, issue?: SnapshotIssue): value is AiProposal {
   if (!record(value) || value.libraryId !== libraryId || !text(value.id, 1000) || !text(value.targetId, 1000) || !text(value.title, 300) || !text(value.content, AI_MAX_CONTENT) || (value.kind === 'delete-text' ? value.content !== '' : !value.content.trim())) return false;
-  if (value.kind === 'native') return storedNativeProposal(value);
+  if (value.kind === 'native') return storedNativeProposal(value, issue);
   if (value.kind === 'term') return termSnapshot(value.term, value.targetId) && (value.before === null || termSnapshot(value.before, value.targetId));
   if (!['create', 'append', 'replace-text', 'delete-text'].includes(value.kind as string)) return false;
   if (value.kind === 'create') return value.before === null &&
@@ -283,12 +338,12 @@ function storedProposal(value: unknown, libraryId: string): value is AiProposal 
   return noteSnapshot(value.before, value.targetId) && (!['replace-text', 'delete-text'].includes(value.kind as string) || text(value.blockId, 1000));
 }
 function storedChange(value: unknown, libraryId: string): value is AiChange {
-  if (!record(value) || value.libraryId !== libraryId || !text(value.proposalId, 1000) || !text(value.targetId, 1000) || !text(value.after, 1000000) || (value.baseline !== undefined && !text(value.baseline, 1000000))) return false;
+  if (!record(value) || value.libraryId !== libraryId || !text(value.proposalId, 1000) || !text(value.targetId, 1000) || !text(value.after, AI_SNAPSHOT_CHAR_LIMIT) || (value.baseline !== undefined && !text(value.baseline, AI_SNAPSHOT_CHAR_LIMIT))) return false;
   try {
     const after = JSON.parse(value.after);
     if (value.effects !== undefined) {
       const target = value.target as AiNativeTarget;
-      if (!['note', 'symbol', 'term', 'map'].includes(target) || !(value.before === null || nativeSnapshot(value.before, target, value.targetId)) ||
+      if (!['note', 'symbol', 'term', 'literature', 'map'].includes(target) || !(value.before === null || nativeSnapshot(value.before, target, value.targetId)) ||
         !(after === null || nativeSnapshot(after, target, value.targetId, false))) return false;
       if (value.baseline !== undefined) {
         const baseline = JSON.parse(value.baseline as string);
@@ -300,6 +355,22 @@ function storedChange(value: unknown, libraryId: string): value is AiChange {
     return value.target === 'note' && noteSnapshot(after, value.targetId, false) && (value.before === null || noteSnapshot(value.before, value.targetId));
   } catch { return false; }
 }
+/** Run the ordinary recovery check first, diagnosing only failed submissions. */
+export function externalReviewProblem(libraryId: string, session: AiSession): string | undefined {
+  if (!session || session.libraryId !== libraryId) return '送审失败，资料库标识 libraryId 不匹配。';
+  if (restoreAiSessionSnapshot(libraryId, session)) return;
+  if (!Array.isArray(session.proposals) || session.proposals.length > AI_SESSION_PROPOSAL_LIMIT)
+    return `送审失败，proposals 应为最多 ${AI_SESSION_PROPOSAL_LIMIT} 项的数组。`;
+  for (const [index, proposal] of session.proposals.entries()) {
+    const issue = { path: 'proposal' };
+    const id = typeof proposal?.id === 'string' && /^[\w:-]{1,100}$/.test(proposal.id) ? '（' + proposal.id + '）' : '';
+    if (storedProposal(proposal, libraryId, issue)) continue;
+    return `送审失败，第 ${index + 1} 项建议${id}的 ${issue.path} 未通过校验。请核对该项后重试。`;
+  }
+  if (!strings(session.sourceIds, 1000)) return '送审失败，sourceIds 格式无效或超过 1000 项。';
+  return '送审失败，提交的 AI 会话数据未通过校验。';
+}
+
 /** Share the same validation for the active v1 slot and archived conversations. */
 export function restoreAiSession(libraryId: string, value: string): AiSession | null {
   try {

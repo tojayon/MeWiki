@@ -9,6 +9,29 @@ import { createNativeProposal } from './nativeProposals.ts';
 import { createAiTextSelection } from './textSelection.ts';
 
 describe('native AI task loop', () => {
+  it('finishes the last available new note using only the draft returned in this task', async () => {
+    const context = createAiToolContext(createNotebookFixture(), 'a', []);
+    context.nativeProposalLimit = 1;
+    let turn = 0, noteId = '', proposalId = '';
+    const result = await runAiTask({ context, proposalLimit: 1, providerId: 'provider',
+      prompt: '新建笔记并添加一个段落', signal: new AbortController().signal, complete: async request => {
+        const propose = (args: object): AiCompletion => ({
+          message: { role: 'assistant', content: '', toolCalls: [{ id: 'step-' + turn, name: 'propose_edit', arguments: JSON.stringify(args) }] },
+          usage: { inputTokens: 0, outputTokens: 0 },
+        });
+        if (++turn === 1) return propose({ action: 'note-create', fields: { title: '例子' } });
+        const last = JSON.parse(request.messages.at(-1)!.content);
+        if (turn === 2) {
+          noteId = last.noteId;
+          proposalId = last.proposalId;
+          return propose({ noteId, action: 'block-insert', blockType: 'paragraph', fields: { text: '新增段落' } });
+        }
+        expect(last).toMatchObject({ combined: true, proposalId });
+        return { message: { role: 'assistant', content: '等待审阅' }, usage: { inputTokens: 0, outputTokens: 0 } };
+      } });
+    expect(result.proposals).toMatchObject([{ id: proposalId, targetId: noteId, edit: { noteBlocks: [{ text: '新增段落' }] } }]);
+    expect(context.noteIds.size).toBe(0);
+  });
   it.each([1, 20])('fills a pending tab and preserves its ID on retries with a budget of %i', async proposalLimit => {
     const state = createNotebookFixture(), noteId = 'fixture-definition', blockId = 'responses';
     state.notes.find(note => note.id === noteId)!.blocks.push({

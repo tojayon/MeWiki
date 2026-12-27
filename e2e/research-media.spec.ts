@@ -61,13 +61,13 @@ test("shows live desktop backup progress until the download is saved", async ({ 
   await expect(progress).toBeHidden();
   await expect(button).toBeEnabled();
 });
-async function pasteImage(page: Page, selector: string, bytes = png) {
-  return page.evaluate(({ selector, bytes }) => {
-    const transfer = new DataTransfer(); transfer.items.add(new File([new Uint8Array(bytes)], "clipboard.png", { type: "image/png" }));
+async function pasteImage(page: Page, selector: string, bytes = png, name = "clipboard.png", type = "image/png") {
+  return page.evaluate(({ selector, bytes, name, type }) => {
+    const transfer = new DataTransfer(); transfer.items.add(new File([new Uint8Array(bytes)], name, { type }));
     const event = new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true });
     document.querySelector(selector)!.dispatchEvent(event);
     return event.defaultPrevented;
-  }, { selector, bytes: [...bytes] });
+  }, { selector, bytes: [...bytes], name, type });
 }
 async function migrate(page: Page, directory: string) {
   const dialog = await storage(page);
@@ -169,6 +169,85 @@ test("migrates browser originals before binding the local library and exports a 
   await page.reload();
   await expect(page.locator(".research-media-block").getByRole("img")).toBeVisible();
 });
+const svg = Buffer.from('<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="128" height="64" viewBox="0 0 128 64"><title>采样信号</title><path d="M0 58 L40 8 L90 52 L128 4" fill="none" stroke="#136fe6" stroke-width="4"/></svg>');
+
+test("renders an SVG image after reload and migration, preserving the original in downloads and Markdown ZIP", async ({ page }) => {
+  const block = await insertImage(page);
+  const input = block.getByLabel("选择图片文件", { exact: true });
+  await expect(input).toHaveAttribute("accept", /(?:^|,)\s*(?:\.svg|image\/svg\+xml)(?:,|$)/i);
+  await input.setInputFiles({ name: "signal.svg", mimeType: "image/svg+xml", buffer: svg });
+  const image = block.locator(".research-media-visual img");
+  const checkImage = async () => {
+    await expect(image).toBeVisible();
+    await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  };
+  await checkImage();
+  await page.reload();
+  await checkImage();
+  const directory = path.join(root, "SVG 资料库");
+  await migrate(page, directory);
+  const file = (await readdir(path.join(directory, "assets"))).find(name => name.endsWith(".svg"));
+  expect(file).toBeDefined();
+  expect(await readFile(path.join(directory, "assets", file!))).toEqual(svg);
+  await page.reload();
+  await checkImage();
+  await block.getByRole("button", { name: "查看图片预览", exact: true }).click();
+  const preview = page.getByRole("dialog", { name: "图片预览", exact: true });
+  await expect(preview.getByRole("img")).toBeVisible();
+  const original = page.waitForEvent("download");
+  await preview.getByRole("link", { name: "下载原件", exact: true }).click();
+  const download = await original;
+  expect(download.suggestedFilename()).toBe("signal.svg");
+  expect(await readFile(await download.path())).toEqual(svg);
+  await preview.press("Escape");
+  await expect(preview).toHaveCount(0);
+  const pending = page.waitForEvent("download");
+  await runNotebookAction(page.getByTestId("research-notebook"), "导出 Markdown 与附件");
+  const archive = await pending;
+  const zip = new ZipReader(new BlobReader(new Blob([new Uint8Array(await readFile(await archive.path()))])));
+  try {
+    const entries = await zip.getEntries();
+    const vector = entries.find(entry => entry.filename.endsWith(".svg"))!;
+    expect(await vector.getData(new TextWriter())).toBe(svg.toString());
+    const markdown = entries.find(entry => entry.filename.endsWith(".md"))!;
+    const relative = path.posix.relative(path.posix.dirname(markdown.filename), vector.filename);
+    expect(await markdown.getData(new TextWriter())).toContain("](" + relative + ")");
+  } finally { await zip.close(); }
+});
+
+test("imports an SVG in the library and selects it from an image block", async ({ page }) => {
+  await page.getByRole("tab", { name: "图片库", exact: true }).click();
+  const library = page.getByRole("complementary", { name: "图片库", exact: true });
+  const drawing = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 80">
+    <defs><linearGradient id="g"><stop stop-color="blue"/><stop offset="1" stop-color="red"/></linearGradient>
+    <clipPath id="clip"><circle cx="80" cy="40" r="36"/></clipPath><rect id="box" width="160" height="80"/></defs>
+    <use href="#box" clip-path="url(#clip)" fill="url(#g)"/></svg>`);
+  await library.getByLabel("导入图片文件").setInputFiles({ name: "gradient.svg", mimeType: "image/svg+xml", buffer: drawing });
+  await expect(library.getByRole("button", { name: "预览图片 gradient.svg", exact: true }).locator("img")).toBeVisible();
+  const block = await insertImage(page);
+  await block.getByRole("button", { name: "从图片库选择", exact: true }).click();
+  await page.getByRole("dialog", { name: "从图片库选择", exact: true }).getByRole("button", { name: "gradient.svg", exact: true }).click();
+  const image = block.getByRole("img", { name: "gradient.svg" });
+  const pixels = await image.evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d")!;
+    context.drawImage(img, 0, 0, 160, 80);
+    return [0, 60, 100].map(x => [...context.getImageData(x, 40, 1, 1).data]);
+  });
+  expect(pixels[0][3]).toBe(0);
+  expect(pixels[1][2]).toBeGreaterThan(pixels[2][2]);
+  expect(pixels[1][0]).toBeLessThan(pixels[2][0]);
+});
+
+test("pastes an SVG file into the note as an image block", async ({ page }) => {
+  expect(await pasteImage(page, ".research-note-page", svg, "clipboard.svg", "image/svg+xml")).toBe(true);
+  const block = page.locator('.research-media-block[data-media-kind="image"]');
+  await expect(block).toHaveCount(1);
+  await expect(block.getByRole("img")).toBeVisible();
+  await expect(block.getByRole("link", { name: "下载图片原件" })).toHaveAttribute("download", "clipboard.svg");
+});
+
 test("renders an Illustrator-compatible file, preserves its .ai original, and exports both attachments", async ({ page }) => {
   const block = await insertImage(page);
   const illustratorPdf = await readFile(path.resolve("docs/wiki/assets/showcase-document.pdf"));

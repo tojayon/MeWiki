@@ -75,6 +75,7 @@ import ResearchMarkdown from "./ResearchMarkdown.tsx";
 import UiInfo from './UiInfo.tsx';
 import ResearchExamples from "./ResearchExamples.tsx";
 import ResearchReadOnlyContent from "./ResearchReadOnlyContent.tsx";
+import ResearchDecorationBlock from "./ResearchDecorationBlock.tsx";
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
 import { resolveSymbolEntry } from "../domain/researchDictionary.ts";
 import {
@@ -768,6 +769,8 @@ function TheoryNodeDetail({
           </p>
         ) : block?.type === "media" ? (
           <ResearchMathText text={[block.caption, block.alt, block.source?.type === "url" ? block.source.url : ""].filter(Boolean).join(" ") || t("图片")} />
+        ) : block?.type === "decoration" ? (
+          <ResearchDecorationBlock block={block} readOnly />
         ) : block?.type === "bookmark" ? (
           <ResearchMarkdown text={[block.title, block.description, block.url].filter(Boolean).join("\n\n")} />
         ) : block && isResearchRichBlock(block) ? (

@@ -1,15 +1,17 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { minWidth, maxWidth, type NoteWidth } from "../state/useNoteWidth.ts";
-import { Check, FileText, MoveHorizontal, Ruler } from "lucide-react";
+import { AlignJustify, Check, FileText, MoveHorizontal, Ruler } from "lucide-react";
 import { t } from "../i18n/locale.ts";
 import { useLocale } from "../i18n/react.ts";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
 
 const papers = [{ name: "A5", mm: 148 }, { name: "A4", mm: 210 }, { name: "A3", mm: 297 }];
 
-export default function ResearchNoteWidth({ trigger, width, onChange, onClose }: {
+export default function ResearchNoteWidth({ trigger, width, paged, onLayout, onChange, onClose }: {
   trigger: HTMLButtonElement;
   width: NoteWidth;
+  paged: boolean;
+  onLayout: (paged: boolean) => void;
   onChange: (next: NoteWidth) => void;
   onClose: (restoreFocus?: boolean) => void;
 }) {
@@ -21,10 +23,16 @@ export default function ResearchNoteWidth({ trigger, width, onChange, onClose }:
   const [custom, setCustom] = useState(false);
   const isCustom = width !== "full" && !papers.some(paper => paper.mm === width);
   useLayoutEffect(() => {
-    ref.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus({ preventScroll: true });
+    ref.current?.querySelector<HTMLButtonElement>(':scope > button[aria-pressed="true"]')?.focus({ preventScroll: true });
   }, []);
   const apply = (next: NoteWidth) => { onChange(next); onClose(true); };
+  const layout = (next: boolean) => { onLayout(next); onClose(true); };
   return <div ref={ref} popover="manual" className="research-note-more-menu research-note-width-panel" role="dialog" aria-label={t("笔记宽度")}>
+    <div className="research-layout-switch" role="group" aria-label={t("阅读布局")}>
+      <button type="button" aria-pressed={!paged} onClick={() => layout(false)}><AlignJustify size={14} />{t("连续视图")}</button>
+      <button type="button" aria-pressed={paged} onClick={() => layout(true)}><FileText size={14} />{t("纸张视图")}</button>
+    </div>
+    <div role="separator" />
     {papers.map(({ name, mm }) => <button type="button" key={name} aria-label={name} aria-pressed={width === mm} onClick={() => apply(mm)}>
       <FileText size={15} /><span>{name}</span><small>{mm} mm</small>{width === mm && <Check size={14} />}
     </button>)}

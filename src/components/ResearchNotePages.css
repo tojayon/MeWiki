@@ -1,0 +1,79 @@
+.research-reading-rail .research-note-scroll.is-paper-view {
+  background: color-mix(in srgb, var(--mewiki-ui-canvas) 94%, var(--mewiki-ui-secondary));
+  padding-block: 24px 36px;
+}
+.research-reading-rail .research-note-scroll.is-paper-view:has(> .research-note-pages) {
+  padding-inline: clamp(10px, 2vw, 28px);
+}
+.research-note-pages {
+  max-width: var(--research-note-display-width, 210mm);
+  margin-inline: auto;
+  container-type: inline-size;
+}
+.research-note-sheet {
+  --sheet-inset: clamp(32px, 7cqi, 76px);
+  position: relative;
+  box-sizing: border-box;
+  min-height: 141.4214cqi;
+  padding: clamp(24px, 7cqi, 72px) 0 clamp(46px, 9cqi, 88px);
+  background: var(--mewiki-ui-surface);
+  border: 1px solid color-mix(in srgb, var(--mewiki-ui-border) 75%, transparent);
+  border-radius: 2px;
+  box-shadow: 0 1px 3px var(--mewiki-ui-shadow), 0 5px 16px var(--mewiki-ui-shadow);
+}
+.research-note-sheet > .research-note-blocks-with-controls {
+  margin-inline: var(--sheet-inset) calc(var(--sheet-inset) - 20px);
+}
+.research-sheet-number {
+  position: absolute;
+  inset: auto 0 clamp(15px, 3.5cqi, 37px);
+  text-align: center;
+  color: var(--mewiki-ui-muted);
+  font: 400 calc(11 * var(--mewiki-interface-unit, 1px))/1.3 var(--mewiki-interface-font, sans-serif);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  user-select: none;
+  pointer-events: none;
+}
+.research-sheet-boundary {
+  display: grid;
+  align-items: center;
+  min-height: 28px;
+  margin-inline: 30px 3px;
+  font-size: var(--mewiki-document-font-size, 15px);
+}
+.research-sheet-boundary > .research-note-block { padding-right: 28px; }
+.research-sheet-anchor { display: block; height: 1px; }
+.research-note-width-panel > .research-layout-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  background: var(--mewiki-ui-surface-muted);
+  border-radius: 4px;
+  padding: 3px;
+}
+.research-layout-switch > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--mewiki-ui-muted);
+  font: inherit;
+  font-size: calc(12 * var(--mewiki-interface-unit, 1px));
+  cursor: pointer;
+}
+.research-layout-switch > button:hover { color: var(--mewiki-ui-accent); }
+.research-layout-switch > button[aria-pressed="true"] {
+  background: var(--mewiki-ui-surface);
+  color: var(--mewiki-ui-accent);
+  box-shadow: 0 1px 3px var(--mewiki-ui-shadow);
+}
+@media print {
+  .research-note-sheet { box-shadow: none; min-height: 0; border: 0; }
+  .research-sheet-boundary { display: none; }
+  .research-note-sheet + .research-sheet-boundary + .research-note-sheet { break-before: page; }
+}

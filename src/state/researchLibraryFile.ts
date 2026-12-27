@@ -7,6 +7,7 @@ import { formulaLatexError } from "../domain/formulaLatex.ts";
 import { imageLibraryNameLimit, mediaAssetIdPattern, migrateResearchMediaNotebook, normalizeMediaBlock } from "../domain/researchMedia.ts";
 import { literatureDoiKey, normalizeLiteratureEntry } from "../domain/researchCitation.ts";
 import { normalizeBookmarkBlock } from "../domain/researchBookmark.ts";
+import { minSpacerHeight, maxSpacerHeight } from "../domain/researchDecoration.ts";
 import { isResearchRichBlock, normalizeResearchRichBlock } from "../domain/researchRichContent.ts";
 import { normalizeFormulaDerivationReferences, normalizeNoteEmbed } from '../domain/researchNoteEmbed.ts';
 
@@ -109,6 +110,7 @@ const schema = {
                     "formula",
                     "media",
                     "bookmark",
+                    "decoration",
                     "citation",
                     "dataset",
                     "diagram",
@@ -207,6 +209,13 @@ const schema = {
                 requireFor("markdown", ["text", "kind"]),
                 requireFor("list", ["items"]),
                 requireFor("formula", ["tex"]),
+                {
+                  if: { properties: { type: { const: "decoration" } }, required: ["type"] },
+                  then: { required: ["kind"], properties: {
+                    kind: { enum: ["spacer", "pageBreak"] },
+                    height: { type: "integer", minimum: minSpacerHeight, maximum: maxSpacerHeight },
+                  } },
+                },
                 {
                   if: { properties: { type: { const: "callout" } }, required: ["type"] },
                   then: {

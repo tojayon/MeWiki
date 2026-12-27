@@ -1,5 +1,6 @@
 import { unified } from "unified";
 import remarkParse from "remark-parse";
+import { MAX_SVG_BYTES, SVG_MIME } from "./researchSvgImage.ts";
 import type { ResearchNotebookBlock, ResearchNotebookState } from "./researchNotebook.ts";
 import { mediaFileMime, mediaKindFromMime, mediaKindLabels, type ResearchMediaKind } from "./researchMediaFormats.ts";
 export { canonicalMediaMime, mediaFileAccept, mediaFileKind, mediaFileMime, mediaHeaderInfo, mediaKindFromMime, mediaKindLabels, mediaMimeExtensions } from "./researchMediaFormats.ts";
@@ -76,6 +77,7 @@ export function validateMediaFile(file: { name: string; type: string; size: numb
   if (!Number.isSafeInteger(file.size) || file.size <= 0) throw new Error("请选择非空媒体文件。");
   if (file.size > MAX_MEDIA_BYTES) throw new Error("单个附件不能超过 1 GB。");
   const mime = mediaFileMime(file);
+  if (mime === SVG_MIME && file.size > MAX_SVG_BYTES) throw new Error("SVG 图片不能超过 100 MB。");
   const actualKind = mediaKindFromMime(mime);
   if (!actualKind) throw new Error("文件格式无效，请重新选择原文件。");
   if (kind && kind !== "file" && actualKind !== kind) throw new Error(`请选择${mediaKindLabels[kind]}文件，当前内容保持不变。`);

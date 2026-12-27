@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowUpRight, BookOpen, Database, FileText, HelpCircle, Layers, Network, Search, Sigma, X } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Database, FileText, HelpCircle, Layers, Network, Search, Sigma, LibraryBig, X } from 'lucide-react';
 import { findAiProductModules, type AiProductModuleId } from '../ai/productCatalog.ts';
 import { t } from '../i18n/locale.ts';
 import { useLocale } from '../i18n/react.ts';
@@ -11,7 +11,7 @@ export interface AiProductHelpProps {
   onOpenModule: (id: AiProductModuleId) => void;
 }
 
-const icons = { symbols: Sigma, terms: BookOpen, foundations: Layers, notes: FileText, maps: Network, library: Database, manual: HelpCircle };
+const icons = { symbols: Sigma, terms: BookOpen, literature: LibraryBig, foundations: Layers, notes: FileText, maps: Network, library: Database, manual: HelpCircle };
 
 export default function AiProductHelp({ open, onOpenChange, onOpenModule }: AiProductHelpProps) {
   useLocale();

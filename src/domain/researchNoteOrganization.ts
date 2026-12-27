@@ -135,6 +135,7 @@ export function researchNoteSearchText(note: ResearchNote) {
               : isResearchRichBlock(block) ? researchRichText(block)
               : block.type === 'external' ? [block.title, block.summary, block.note].join(' ')
               : block.type === 'noteEmbed' ? ['引用笔记内容', block.sourceTitle].join(' ')
+              : block.type === "decoration" ? ""
               : [block.runTitle, block.note].join(" "),
     ),
   ].join(" ");

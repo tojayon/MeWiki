@@ -15,6 +15,7 @@ import ResearchMarkdown from "./ResearchMarkdown.tsx";
 import ResearchCallout, { ColorField } from "./ResearchCallout.tsx";
 import ResearchMediaBlock from "./ResearchMediaBlock.tsx";
 import ResearchBookmarkBlock from "./ResearchBookmarkBlock.tsx";
+import ResearchDecorationBlock from "./ResearchDecorationBlock.tsx";
 import { Formula } from "./Formula.tsx";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
 import "./ResearchExamples.css";
@@ -124,6 +125,7 @@ function readBlock(block: ResearchNotebookBlock, symbols?: ResearchSymbolEntry[]
   if (block.type === "formula") return <><Formula tex={symbols ? renderedFormulaTex(block, symbols).tex : block.tex} block />{block.caption && <ResearchMarkdown text={block.caption} />}{block.showExplanation && block.conditions?.trim() && <div className="research-markdown"><ResearchMarkdown text={block.conditions} /></div>}</>;
   if (block.type === "media") return <ResearchMediaBlock block={block} readOnly onPatch={() => {}} />;
   if (block.type === "bookmark") return <ResearchBookmarkBlock block={block} readOnly onPatch={() => {}} />;
+  if (block.type === "decoration") return <ResearchDecorationBlock block={block} readOnly />;
   if (block.type === "evidence") return <div className="research-evidence-block"><strong>{block.runTitle}</strong><span>t = {block.time.toFixed(6)} s</span>{block.note && <ResearchMarkdown text={block.note} />}</div>;
   const text = block.type === 'noteEmbed' ? noteEmbedBlockLabel(block) : block.type === "list" ? block.items.map(item => `- ${item}`).join("\n") : block.type === "heading" ? `${"#".repeat(block.level)} ${block.text}` : block.text;
   return <div className="research-markdown"><ResearchMarkdown text={text} /></div>;

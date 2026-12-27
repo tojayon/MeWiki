@@ -26,6 +26,7 @@ import { openPromise as openZip } from "yauzl";
 import { parse as parseHtml, type DefaultTreeAdapterTypes } from "parse5";
 import type { ResearchWebMetadata } from "../src/domain/researchBookmark.ts";
 import { fetchCitationMetadata } from "./researchCitationMetadata.ts";
+import { MAX_SVG_BYTES, SVG_MIME, SvgImageError } from "../src/domain/researchSvgImage.ts";
 import {
   MAX_MEDIA_BYTES,
   MEDIA_CHUNK_BYTES,
@@ -617,6 +618,7 @@ export class ResearchMediaStore {
     const id = checkId(request.sha256);
     const name = checkName(request.name);
     const mimeType = checkMime(request.mimeType);
+    if (mimeType === SVG_MIME && request.size > MAX_SVG_BYTES) fail("SVG 图片不能超过 100 MB。", 413);
     if (isUserFontMime(mimeType) && request.size > MAX_USER_FONT_BYTES) fail('单个字体最大 100 MiB，请选择较小的字体文件。', 413);
     checkSize(request.size);
     return await this.serial(directory + id, async () => {
@@ -755,12 +757,23 @@ export class ResearchMediaStore {
 
   private async checkFileType(filename: string, mimeType: string) {
     const handle = await open(filename, "r");
-    const bytes = Buffer.alloc(1024 * 1024);
     try {
+      const size = (await handle.stat()).size;
+      if (mimeType === SVG_MIME) {
+        if (size > MAX_SVG_BYTES) fail("SVG 图片不能超过 100 MB。", 413);
+        try {
+          return mediaHeaderInfo(await handle.readFile(), mimeType, size);
+        } catch (error) {
+          if (error instanceof SvgImageError) fail(error.message);
+          throw error;
+        }
+      }
+      const bytes = Buffer.alloc(1024 * 1024);
       const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
-      const info = mediaHeaderInfo(bytes.subarray(0, bytesRead), mimeType, (await handle.stat()).size);
+      const info = mediaHeaderInfo(bytes.subarray(0, bytesRead), mimeType, size);
       if (info.mimeType !== mimeType)
         fail("文件内容不是声明格式的媒体，请选择原始文件。");
+      return info;
     } finally {
       await handle.close();
     }
@@ -792,7 +805,7 @@ export class ResearchMediaStore {
       (await fileHash(filename)) !== item.sha256
     )
       fail("替换附件的完整性校验失败，原有文件保持不变。", 409);
-    await this.checkFileType(filename, item.mimeType);
+    const header = await this.checkFileType(filename, item.mimeType);
     const storage = await this.objectStorage();
     if (storage) {
       await storage.put(item.sha256, createReadStream(filename), { size: item.size, mimeType: item.mimeType });
@@ -824,7 +837,10 @@ export class ResearchMediaStore {
       `${asset.id}.${extensions[asset.mimeType]}`,
     );
     try {
-      if (asset.mimeType.startsWith("image/")) {
+      if (asset.mimeType === SVG_MIME) {
+        asset.width = header.width;
+        asset.height = header.height;
+      } else if (asset.mimeType.startsWith("image/")) {
         const preview = this.previews
           .catch(() => {})
           .then(async () => {
@@ -1501,8 +1517,11 @@ export class ResearchMediaStore {
   }
   async remoteStatus(expected: string, id: string) {
     const directory = await this.directory(expected);
-    const job = await this.storedRemote(directory, id);
+    let job = await this.storedRemote(directory, id);
     if (job.status === "downloading" && !this.downloads.has(directory + id)) {
+      // The worker may have published its final record and exited during the read.
+      job = await this.storedRemote(directory, id);
+      if (job.status !== "downloading" || this.downloads.has(directory + id)) return publicJob(job);
       job.status = "paused";
       job.message = "下载已暂停，可继续上次的下载。";
     }

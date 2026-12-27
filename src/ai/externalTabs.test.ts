@@ -46,7 +46,7 @@ function connect(notebook = base) {
 }
 
 describe('native tab suggestions through MCP', () => {
-  it('publishes the two allowed actions and exact, executable title parameters', async () => {
+  it('publishes the four tab actions and exact, executable title parameters', async () => {
     const { call, propose } = connect();
     for (const name of ['get_edit_schema', 'propose_edit']) {
       const tool = externalAiTools.find(item => item.name === name)!;
@@ -60,7 +60,7 @@ describe('native tab suggestions through MCP', () => {
     });
     await expect(propose(rename)).rejects.toThrow(/读取/);
     expect(await call('read_block', { noteId, blockId })).toMatchObject({
-      operations: ['block-update', 'tab-insert', 'tab-update'], tabs: [{ id: 'one' }, { id: 'two', blockIds: ['ref2'] }],
+      operations: ['block-update', 'block-delete', 'block-move', 'tab-insert', 'tab-update', 'tab-delete', 'tab-move'], tabs: [{ id: 'one' }, { id: 'two', blockIds: ['ref2'] }],
     });
     for (const input of [{ ...rename, title: ' ' }, { ...rename, tabId: 'missing' }, { ...insert, beforeTabId: 'missing' },
       { ...insert, title: 'data:forbidden' }, { ...rename, title: 'webbench-asset:' + 'a'.repeat(64) },
@@ -134,7 +134,8 @@ describe('native tab suggestions through MCP', () => {
     await call('read_block', { noteId, blockId });
     const pending = await propose(insert);
     change();
-    await expect(propose({ ...inside, container: pending.container })).rejects.toThrow(/作废/);
+    expect(await propose({ ...inside, container: pending.container })).toMatchObject({ combined: true, staged: 1 });
+    await submit();
     await expect(propose({ ...inside, container: pending.container })).rejects.toThrow();
   });
 
@@ -144,10 +145,11 @@ describe('native tab suggestions through MCP', () => {
     const first = await propose(rename);
     const sibling = await propose({ ...rename, tabId: 'one' });
     expect(sibling).toMatchObject({ staged: 2 });
-    expect(await propose({ ...rename, title: 'Plant-04' })).toMatchObject({ staged: 3, overlapping: [first.proposalId] });
+    expect(await propose({ ...rename, title: 'Plant-04' })).toMatchObject({ staged: 2, replaced: true, proposalId: first.proposalId });
     const { selection, snapshots } = await submit();
     try {
-      planExternalApprovals(base, library, selection, snapshots);
+      const changed = withTabs([group.tabs[0], { ...group.tabs[1], title: '用户更新' }]);
+      planExternalApprovals(changed, library, selection, snapshots);
       throw new Error('Expected a conflict');
     } catch (reason) {
       expect(reason).toBeInstanceOf(ReviewConflict);

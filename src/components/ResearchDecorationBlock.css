@@ -1,0 +1,98 @@
+.research-note-block.is-decoration {
+  padding-block: 0;
+}
+.research-decoration-break,
+.research-decoration-spacer.is-editable {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mewiki-ui-muted);
+  font-size: calc(12 * var(--mewiki-interface-unit, 1px));
+  line-height: 1.2;
+  user-select: none;
+}
+.research-decoration-break {
+  gap: 6px;
+  height: 32px;
+}
+.research-decoration-break::before,
+.research-decoration-break::after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed var(--mewiki-ui-field-border);
+}
+.research-decoration-break:empty {
+  height: 12px;
+  gap: 0;
+}
+.research-decoration-spacer.is-editable {
+  box-sizing: border-box;
+  border-block: 1px dotted var(--mewiki-ui-border);
+  cursor: default;
+  container-type: size;
+}
+.research-decoration-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.research-decoration-size input {
+  box-sizing: border-box;
+  width: 6em;
+  height: 22px;
+  padding: 0 3px;
+  border: 1px solid var(--mewiki-ui-field-border);
+  border-radius: 4px;
+  background: var(--mewiki-ui-surface);
+  color: var(--mewiki-ui-ink);
+  text-align: end;
+  font: inherit;
+}
+.research-decoration-grip {
+  position: absolute;
+  bottom: -1px;
+  right: 0;
+  display: grid;
+  width: 32px;
+  height: 22px;
+  place-items: center;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.research-decoration-grip:is(:hover, :focus-visible) {
+  border-radius: 4px;
+  background: var(--mewiki-ui-hover);
+  color: var(--mewiki-ui-accent);
+}
+@container (width < 254px) {
+  .research-decoration-size { margin-right: 34px; }
+  .research-decoration-size > :is(svg, span:first-of-type) { display: none; }
+}
+/* Keep the requested gap even if it is shorter than its controls. */
+@container (height < 22px) {
+  .research-decoration-spacer:not(:hover, :focus-within) > * {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .research-decoration-size,
+  .research-decoration-grip {
+    background: var(--mewiki-ui-surface);
+    border-radius: 4px;
+  }
+  .research-decoration-grip { bottom: 50%; transform: translateY(50%); }
+}
+.research-note-block.is-decoration > .research-remove-block {
+  top: 50%;
+  transform: translateY(-50%);
+}
+.research-note-block.is-decoration:not([data-block-actions-active="true"]) > .research-remove-block {
+  pointer-events: none;
+}
+@media print {
+  .research-decoration-break { break-after: page; visibility: hidden; height: 0; }
+  .research-decoration-spacer.is-editable { border: 0; }
+  .research-decoration-spacer > * { display: none; }
+}

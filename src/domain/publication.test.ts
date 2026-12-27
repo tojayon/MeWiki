@@ -8,6 +8,15 @@ const note = (id: string, blocks: ResearchNotebookBlock[], title = id): Research
 const state = (...notes: ResearchNote[]): ResearchNotebookState => ({ version: 8, open: true, view: 'notes', activeNoteId: notes[0].id, activeSymbolId: '', symbols: [], notes });
 const options = () => ({ resolveImage: vi.fn(async () => 'data:image/png;base64,AA=='), renderVisual: vi.fn(async () => 'data:image/png;base64,AQ==') });
 describe('publication snapshots', () => {
+  it('keeps the chosen text of inline links without expanding the source blocks', async () => {
+    const text = '[二阶矩定理](#research-note/theory?blocks=a&blocks=b&label=1)和[推论](#research-note/theory?atom=heading&block=a&label=1)';
+    const input = state(note('n', [{ id: 'use', type: 'paragraph', text }]), note('theory', [
+      { id: 'a', type: 'heading', level: 2, text: '原文' }, { id: 'b', type: 'paragraph', text: '详细证明' },
+    ]));
+    const snapshot = await buildPublicationDocument(input, 'n', undefined, options());
+    expect(snapshot.blocks[0].content).toBe('二阶矩定理和推论');
+  });
+
   it('copies and exports the pinned symbol even after the term points to a different symbol', async () => {
     const text = '[状态变量](mewiki-term:state?symbol=old)';
     const input = state(note('n', [{ id: 'a', type: 'paragraph', text }]));

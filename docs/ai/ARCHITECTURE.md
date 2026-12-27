@@ -2,7 +2,13 @@
 
 ## 外部修改的历史审阅
 
-`createExternalAiReview` 在连接上下文单独使用 `AI_SESSION_PROPOSAL_LIMIT`（120），交互式 Agent 仍按每次生成 20 项限制。MCP 把提交时间、所读资料库修订号和原始建议 ID 存入 v1 的可选字段 `externalReview`。同一连接暂存时，完全相同的改写复用建议 ID 并返回 `duplicate`，同一字段的不同草稿通过 `overlapping` 列出。插入按独立内容行处理。后续聊天生成的建议不属于外部批次。旧版按原始 ISO 标题和受支持的原生操作识别，排除归属聊天答复的 ID。已审批过、已撤回、已合并和已拒绝的项目不自动重新选中。
+MCP 1.9.0 和 Agent v19 共用 `symbol-save`、`symbol-delete`、`term-save`、`term-delete`、`literature-save` 和 `literature-delete`。历史索引和冲突检查按目标类型与稳定 ID 区分。已有词条逐项读取，创建时回传 `entryId`。同一批 `term-save` 的 `symbolId` 可以引用刚暂存的新符号，临时视图只用于校验这条关联，未批准的符号不进入正式查询结果。批准时先建立符号，再写关联。删除及撤回检查仍在使用的引用。
+
+`createExternalAiReview` 在连接上下文单独使用 `AI_SESSION_PROPOSAL_LIMIT`（120），交互式 Agent 仍按每次生成 20 项限制。MCP 把提交时间、所读资料库修订号和原始建议 ID 存入 v1 的可选字段 `externalReview`。本地 MCP 1.8.0 由 `externalReviewDraft.ts` 管理暂存。相同目标和相同字段集合的改写沿用建议 ID 并返回 `replaced`，完全相同返回 `duplicate`，部分重叠要求显式处理。新增操作使用独立 ID。后续聊天生成的建议不属于外部批次。旧版按原始 ISO 标题和受支持的原生操作识别，排除归属聊天答复的 ID。已审批过、已撤回、已合并和已拒绝的项目不自动重新选中。
+
+连接仅保留当前暂存版本和最近一次成功送审的回执。每次变更分配新 `draftId`，同时用作送审对话 ID。`get_review_draft` 复用 `planExternalApprovals` 预演真实冲突，`discard_review_items` 一次验证全部编号后移除。提交前用 `externalReviewProblem` 检查快照，失败时报告建议 ID 与字段路径。历史快照接受原文中合法的空行，新增仍按原生写入规则验证。审批与撤回沿用 v1。工具身份和草稿限于本连接及绑定的资料库。
+
+本地 SQLite 连接在每次读取时核对目录与修订号，变化后重建上下文，保留建议的原始基线，仅继承未变来源的读取记录。送审时仅对归档前明确的 `REVIEW_REVISION_CHANGED` 自动重试一次。其他失败保留暂存供核对，重放最近一次已提交的 `draftId` 返回同一回执。
 
 本地磁盘索引保存待审目标和建议 ID。首次列出旧记录时补齐索引，原会话修订号与活动槽保持不变。桌面与 MCP 同时保存时短暂等待资料库锁，只有拿锁前可重试。长笔记的多项撤回快照可能高度重复，浏览器对大于等于 512 Ki 字符的对话请求使用 gzip，服务按 64 MiB 接收和 512 MiB 解压上限处理，磁盘仍为 v1 JSON。`AiHistoryReviews` 按同库笔记 ID 汇总，选择粒度为提交与笔记的交集。仅支持批量读写的存储实现显示待审区。原对话仍可独立预览和撤回。单条、整页和历史多选走 `planExternalApprovals`。先检查活动对话、每个选中会话的修订号和建议归属，再按提交顺序预演。任何冲突都会中止本次写入，用户明确选择其余项后重新预演。移出与恢复只更新审阅状态。
 
@@ -12,21 +18,39 @@
 
 回归见 `src/ai/reviewVersions.test.ts`、`src/ai/externalReviewBatch.test.ts`、`server/aiConversationDisk.test.ts`、`server/researchLibraryStore.test.ts`、`src/state/researchLibraryController.test.ts`、`e2e/ai-review-versions.spec.ts` 和 `e2e/mewiki-mcp.spec.ts`。
 
-## 正文标签页建议
+## 新建笔记与正文标签页建议
 
-Agent 工具 v15 与本地 MCP 1.4.0 共用 `tabInstructions` 和原生操作。外部操作范围由 `reviewEvents.ts` 的 `externalEditActions` 同时约束工具发布、读取投影、建议暂存与历史识别。外部仅开放 `tab-update` 和 `tab-insert` 两种页签操作。标题是顶层 `title`，整组属性使用 `examples` 的 `fields`。禁止借 `fields.tabs` 覆盖旧页。旧建议和会话仍按 v1 读取。
+Agent 工具 v20 与本地 MCP 1.10.0 共用 `noteCreateInstructions`、`noteEditInstructions`、`tabInstructions` 和原生操作。外部操作范围由 `reviewEvents.ts` 的 `externalEditActions` 约束工具发布、暂存与历史识别。标题使用 `note-update` 的 `fields.title`，单页标题用顶层 `title`，组名用 `block-update` 的 `fields.title`。单页支持增删改和排序，禁止借 `fields.tabs` 覆盖旧页。旧建议和会话仍按 v1 读取。
 
-`tabDrafts.ts` 只在当轮或当前连接尚未提交的插入建议中匹配笔记、组和新页 ID。插入标签组返回默认页的 ID、标题和容器，新增单页也返回容器。只在临时状态预演所属建议，保留现有选区限制、读取检查、资源、公式和符号校验。组合成功后用相同建议 ID 替换待审稿，组内页写入已生成的 `edit.block`，单页子块写入内部可选字段 `edit.tabBlocks`。这两个快照都不能由工具直接传入。审批重验内容、引用和稳定 ID。提交或资料库版本改变后，旧草稿不再提供目标。
+`read_block` 可用 `includeDescendants` 返回子块的原生字段。按当前快照、笔记 ID、块 ID 和是否含后代分别记录分页范围。仅在返回成功且已覆盖整个投影时登记已读。删除按完整子树检查，移动和撤回按稳定位置核对。操作覆盖、嵌套隐私、分页及撤回回归见 `externalContent.test.ts`、`server/mewikiMcp.test.ts` 和 `e2e/mewiki-mcp.spec.ts`。
 
-版本审阅以笔记、组和页的稳定 ID 定位。不同页可独立改名，同一页名的多个版本按整个标题处理，冲突时支持手动合并。撤回改名只还原标题。新增页保留插入位置、完整子块及引用，撤回时核对后续编辑、相对位置和引用关系。回归见 `src/ai/externalTabs.test.ts`、`server/mewikiMcp.test.ts` 和 `e2e/mewiki-mcp.spec.ts`。
+新建笔记使用 `propose_edit` 的 `note-create`。只接收 `fields.title` 和可选的 `library`（默认 research）、`tags`、`content`。保留内置 `propose_note` 的既有创建语义。Markdown 解析时禁用备份快照，规范化后的块树保存在内部 `edit.noteBlocks`，由创建建议生成的 `generatedId` 固定笔记身份，`before` 为 null。新笔记的后续插入只在临时上下文授权草稿本身，其他笔记引用仍需完整读取来源。会话恢复逐层校验块树。外部审阅按生成的笔记 ID 分组，批准前不写入正文。相同身份和内容重复应用按已一致处理，禁止覆盖其他内容。撤回时校验创建后快照和后来建立的引用，再次应用复用原 ID。
+
+`insertionDrafts.ts` 只在当轮或当前连接尚未提交的插入建议中匹配笔记、组和新页 ID。插入标签组返回默认页的 ID、标题和容器，新增单页也返回容器。只在临时状态预演所属建议，保留现有选区限制、读取检查、资源、公式和符号校验。组合成功后用相同建议 ID 替换待审稿，组内页写入已生成的 `edit.block`，单页子块写入内部可选字段 `edit.tabBlocks`。这两个快照都不能由工具直接传入。审批重验内容、引用和稳定 ID。提交或资料库版本改变后，旧草稿不再提供目标。
+
+版本审阅以笔记、组和页的稳定 ID 定位。不同页可独立改名，同一页名的多个版本按整个标题处理，冲突时支持手动合并。撤回改名只还原标题。新增页保留插入位置、完整子块及引用，撤回时核对后续编辑、相对位置和引用关系。回归见 `src/ai/externalNotes.test.ts`、`src/ai/externalTabs.test.ts`、`server/mewikiMcp.test.ts` 和 `e2e/mewiki-mcp.spec.ts`。
 
 ## 本地资料库存储
 
 SQLite 工作区的笔记目录可能包含尚未载入正文的条目。打开 AI 工作区前由 `ResearchNotebook` 等待当前 controller 补齐正文，避免将占位条目传入快照、建议或撤回。读取完整状态不扩大对话授权。外部 MCP 经 `ResearchLibraryStore.read(libraryId)` 获取带修订号的已保存版本，不直接读取旧 JSON。审阅后仍由 controller 校验基线并保存，旧版来源不能静默覆盖新修订。回归覆盖见 `server/mewikiMcp.test.ts`、`server/sqliteLibrary.test.ts` 和 `e2e/sqlite-library.spec.ts`。
 
+## 草稿引用与多块合引
+
+Agent v24 和本地 MCP 1.14.0 的 `make_note_reference` 接受同一篇笔记的 `noteId` 和 `blockIds`，也接受当前批次的 `refs` 别名数组。复用正文的 `researchNoteLinkMarkdown`，自定义 `title` 作为链接文字。每个目标都要有读取权限。单项链接沿用原定位，普通段落使用仅含一个块 ID 的选择。审批依据 `researchTextNoteReferences` 解析出的稳定地址逐块建立依赖，撤回、删除时检查组内每个来源。测试见 `draftReferences.test.ts`、`proposalDependencies.test.ts` 和 `server/mewikiMcp.test.ts`。
+
+Agent v23 和本地 MCP 1.13.0 使用 `draftWorkspace.ts` 构造当前批次的草稿视图。显式草稿读取隔离分页与原文权限，普通读取仍基于正式库。写作时仅为本批创建的笔记和块提供稳定 ID，原始建议保留正式版基线。别名由 `draftReferences.ts` 在字段与权限校验前转换为原生行内链接、引用块或公式依据。AI 工具的实时草稿读取不复用过期结果。别名仅用于暂存和外部审批记录，不能作为正式内容的地址。
+
+`proposalDependencies.ts` 由建议中冻结的来源推导依赖，不信任模型声明的关系。审阅预览、关联确认、批准顺序、冲突隔离和撤回保护使用实际引用。MCP 续写按同库外部批次的 conversationId 和磁盘 revision 读取。仅允许未处理批次。成功重交时，`aiConversationDisk.ts` 在一次索引更新里归档旧稿并登记新稿，保留原会话和历史。审批仍通过原 controller 保存。验收见[草稿引用](../wiki/22-ai-workspace.md#让智能体引用还没审批的定理)。
+
+## 修饰块
+
+Agent v22 与本地 MCP 1.12.0 共用原生 `decoration` 块，操作见[修饰块示例](../wiki/22-ai-workspace.md#让智能体插入留白和分页符)。`readableAiNote` 用标记区分留白和分页，`read_block` 通过 `aiBlockFields` 投影实际字段。高度范围沿用 `researchDecoration.ts` 的整数边界。审阅用名称和高度表示空白区域。类型和高度按一组处理，避免分页符覆盖后来的高度修改，撤回按原高度恢复。测试见 `externalContent.test.ts`、`nativeReview.test.ts`、`reviewVersions.test.ts` 和 `server/mewikiMcp.test.ts`。
+
 ## 可视化公式
 
-Agent 和 MCP 共用原生公式字段与建议生成流程。新增公式或更新已有可视化公式时，只有 TeX 的请求在生成建议时经 convertFormulaTex 拆分。自动匹配只使用本轮完整读取的符号，存在歧义或未匹配时保留独立 latex 项。含结果来源的旧公式需要显式提交完整 parts。已有纯源码公式的文字更新沿用原模式。parts、layout 和派生 tex 一同参与冲突检查，审批和重放使用建议中固定的公式项。撤回仍按原实体快照恢复。见[公式编辑](../wiki/06-formulas.md)。
+Agent v21 和本地 MCP 1.11.0 共用 `visualFormulaInstructions` 和建议生成入口。查询 `formula` 插入或更新契约会返回可直接作为 `fields` 的 `formulaExample`。新增公式、更新可视化公式及 `note-create` 的 Markdown 独立公式在只提供 TeX 时由 `convertFormulaTex` 拆分。只匹配本轮完整读取的符号，歧义或未匹配的符号保留为局部 `latex` 项。内置旧工具 `propose_note` 在创建或追加独立公式时提示改用 `propose_edit`。行内公式和代码示例沿用原路径。
+
+`prepareFormulaFields` 在生成建议时对显式和自动生成的 `parts` 统一调用 `assertEditableFormulaParts`，遇到多行排版或顶层等式、运算符被包进单个片段时，返回项下标和拆分提示。矩阵与分段函数的内部换行保留。既有片段按原文和出现次数豁免，旧纯源码公式只改 `tex` 时延续源码模式。含结果来源的公式必须提交完整 `parts` 并保留来源。审批和重放使用已固定的公式项与派生 `tex`，撤回按原快照恢复。规则仅在生成建议时执行，不加入笔记读取、手工编辑和历史回放。见[公式编辑](../wiki/06-formulas.md)和[智能体写入示例](../wiki/22-ai-workspace.md#让外部智能体写入可编辑公式)。
 
 ## 流程块
 
@@ -316,6 +340,10 @@ Token 使用记录由 `usage.ts` 维护，会话 v1 增加可选 `usageHistory`�
 外部智能体通过 `externalReview.ts` 使用已有 Agent 工具与只读投影。同一个连接绑定一个资料库版本，暂存建议检查目标读取权限，提交在本地资料库锁内确认版本后归档为独立对话，使用现有审阅与撤回。stdio 启动入口为 `scripts/mewiki-mcp.mjs`。线上适配见[远程 MCP 开发交接](REMOTE_MCP_HANDOFF.md)。
 
 MCP 的 `get_capabilities` 返回绑定资料库、模块工具和 `contentCatalog.ts` 的内容类型。目录覆盖 `nativeSchema.ts` 的全部块类型及 Markdown 子类，字段仍由 `get_edit_schema` 提供。MCP 只发布已支持的编辑动作。词条完整读取、笔记分类查询和理论地图继续共用现有 Agent 工具；MCP 长连接按单次响应计读取上限。回执带库 ID 及可选名称。回归见 `server/mewikiMcp.test.ts` 和 `e2e/mewiki-mcp.spec.ts`。
+
+本地 MCP 1.6.0 将文献库接入稳定目标 `literature` 和原生编辑链。`search_literature` 分页投影可搜索题录字段，`read_literature_entry` 在读取预算检查通过后登记完整读取权限。长题录按 `offset` 和 `nextOffset` 传输 `entryJson` 片段，读取区间需覆盖整条题录；`literature-save`／`literature-delete` 在 schema、目标权限和引用保护之后创建建议。审阅按目标类型及稳定 ID 分组，防止文献 ID 和笔记 ID 相同而混组；应用、并发冲突、版本记录和撤回应复用 `AiNativeProposal` 及 native effects。外部编辑字段不包含 PDF，不能创建或读取附件原件，修改题录会保留已有 PDF。维护入口为 `src/ai/nativeSchema.ts`、`nativeTools.ts`、`nativeEdits.ts`、`reviewMerge.ts` 和 `externalReviewBatch.ts`，回归覆盖 MCP CRUD、批准、撤回及重放。
+
+MCP 1.7.0 与 Agent v18 的 `make_literature_reference` 是只读工具。它按输入顺序校验 1～100 个不同的文献 ID 及可选正整数页码，复用 `literatureReferenceMarkdown` 生成一组 `referenceMarkdown`。生成角标不授予题录修改权限。编辑段落以 `read_block.fields.text` 为准，阅读投影中的编号和参考文献由渲染器生成。新文献可使用同一连接本批 `literature-save` 回执中的 `entryId`，批准时按题录在前、正文在后的顺序校验，避免单独接受正文后引用不存在的文献。正文仍通过原生笔记建议审阅和撤回，无需新增块类型。
 
 公式目录和编辑 schema 将 `conditions` 描述为正文 Markdown，`showExplanation` 控制在公式下方显示。`read_note` 在授权读取的结果中生成 `referenceMarkdown`，与 `read_dictionary_entry` 的符号和术语 Markdown 一起供正文及公式说明引用。
 

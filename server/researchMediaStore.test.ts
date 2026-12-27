@@ -59,11 +59,12 @@ async function upload(
   media: ResearchMediaStore,
   directory: string,
   data = png,
+  mimeType = "image/png",
 ) {
   const session = await media.startUpload({
     directory,
-    name: "试验 图像.png",
-    mimeType: "image/png",
+    name: mimeType === "image/svg+xml" ? "图.svg" : "试验 图像.png",
+    mimeType,
     size: data.length,
     sha256: hash(data),
   });
@@ -84,6 +85,15 @@ async function upload(
 }
 
 describe("research media storage", () => {
+  it("validates the complete SVG including content after the usual header buffer", async () => {
+    const { media, directory } = await fixture();
+    const start = '<svg xmlns="http://www.w3.org/2000/svg" width="100pt" height="75pt"><!--' + 'x'.repeat(1024 * 1024) + '-->';
+    const data = Buffer.from(start + '<rect width="1" height="1"/></svg>');
+    const asset = await upload(media, directory, data, "image/svg+xml");
+    expect(asset).toMatchObject({ mimeType: "image/svg+xml", width: 133, height: 100 });
+    expect((await readFile(path.join(directory, 'assets', asset.id + '.svg'))).equals(data)).toBe(true);
+    await expect(upload(media, directory, Buffer.from(start + '<script/></svg>'), "image/svg+xml")).rejects.toThrow(/SVG/);
+  });
   it("stores original bytes in the configured object bucket and restores a missing local cache", async () => {
     const { root } = await fixture();
     const objects = new Map<string, Buffer>();
@@ -362,6 +372,20 @@ describe("research media storage", () => {
         (await media.content(directory, asset.id, false)).filename,
       ),
     ).toEqual(source);
+  });
+
+  it("rechecks a download that finished while its previous status was being read", async () => {
+    const { media, directory } = await fixture();
+    const url = "https://example.org/finished.png";
+    const id = hash(Buffer.from(url));
+    const previous = { id, url, bytes: 1, status: "downloading" as const };
+    const read = vi.spyOn(media as unknown as {
+      storedRemote(directory: string, id: string): Promise<typeof previous | (Omit<typeof previous, "status"> & { status: "complete" })>;
+    }, "storedRemote");
+    read.mockResolvedValueOnce(previous).mockResolvedValueOnce({ ...previous, status: "complete" });
+    expect((await media.remoteStatus(directory, id)).status).toBe("complete");
+    read.mockResolvedValue({ ...previous });
+    expect((await media.remoteStatus(directory, id)).status).toBe("paused");
   });
 
   it("downloads remote images into the library and records provenance", async () => {

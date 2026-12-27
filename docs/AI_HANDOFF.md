@@ -1,5 +1,23 @@
 # MeWiki AI 接手指南
 
+多块行内引用使用本地 MCP 1.14.0 和 Agent v24。通过 `make_note_reference` 的 `refs` 或 `noteId` 与 `blockIds` 指定同一篇中的多个块，`title` 自定义本处文字。审批和撤回逐块检查。见[操作示例](wiki/22-ai-workspace.md#把多个内容块合成一个行内引用)、`src/ai/draftReferences.test.ts`、`src/ai/proposalDependencies.test.ts` 和 `server/mewikiMcp.test.ts`。
+
+草稿引用使用本地 MCP 1.13.0 和 Agent v23。入口为 `src/ai/draftWorkspace.ts`、`draftReferences.ts`、`proposalDependencies.ts` 与 `externalReview.ts`。正式内容保留原生引用。待审续写用回执中的批次 ID，重交时须检查磁盘版本。参见[操作示例](wiki/22-ai-workspace.md#让智能体引用还没审批的定理)、`server/mewikiMcp.test.ts`、`src/ai/draftWorkspace.test.ts` 和 `e2e/ai-draft-review.spec.ts`。
+
+修饰块由 `src/domain/researchDecoration.ts` 定义，`ResearchDecorationBlock` 负责留白与分隔线，`ResearchNotePages` 按正文分页符组织纸张。视图偏好按库和笔记保存在本机，不写入笔记。MCP 1.12.0 与 Agent v22 支持两种修饰块，审批、撤回与普通块共用。操作见[修饰块](wiki/04-content-blocks.md#修饰块)，回归见 `src/domain/researchDecoration.test.ts`、`src/ai/nativeReview.test.ts` 和 `e2e/research-decoration.spec.ts`。
+
+本地 MCP 1.11.0 与 Agent v21 在生成建议时检查公式项，拦截整段多行推导退回单个 LaTeX 片段的情况。规则位于 `src/ai/formulaWriting.ts`，不改变普通编辑器、历史回放和资料格式。回归见 `src/ai/formulaWriting.test.ts`、`server/mewikiMcp.test.ts` 和 `e2e/mewiki-mcp.spec.ts`。操作见[可编辑公式](wiki/22-ai-workspace.md#让外部智能体写入可编辑公式)。
+
+本地 MCP 1.10.0 支持修改笔记标题与属性、删除整篇、删除或移动内容块和标签页。用 `read_block` 的 `includeDescendants` 读取嵌套内容，大块按 `nextOffset` 分页。使用示例见[笔记改名与整块删除](wiki/22-ai-workspace.md#让外部智能体改名移动和删除内容)。回归入口为 `src/ai/externalContent.test.ts`、`server/mewikiMcp.test.ts` 和 `e2e/mewiki-mcp.spec.ts`。
+
+本地 MCP 1.9.0 提供符号、术语和文献的增改、删除及批量审阅。修改已有词条先用 `read_dictionary_entry` 读取，新增符号的 `entryId` 可在同一批中用于术语关联。远程适配须同时支持分类型的审阅记录、关联检查和撤回。详见[操作手册](wiki/22-ai-workspace.md#让外部智能体管理术语符号和文献)。
+
+外部送审从 MCP 1.8.0 起保留本连接跨保存的草稿，使用 `get_review_draft` 预检和核对回执。空段落等原生占位行按快照规则保留。回归入口为 `src/ai/externalReviewDraft.test.ts`、`e2e/mewiki-mcp.spec.ts` 和[操作手册](wiki/22-ai-workspace.md#外部智能体送审前检查与重试)。
+
+文献角标使用 MCP 1.7.0 与 Agent v18 的只读工具 `make_literature_reference`。从 `search_literature` 取稳定 ID，或使用同一连接本批新建文献回执的 `entryId`。将返回的 `referenceMarkdown` 插入 `read_block.fields.text` 原文，保留已有链接，避免写回预览编号。题录和正文可同批批准，单独审批时先批准题录。操作示例见[第 22 章](wiki/22-ai-workspace.md#让智能体插入文献角标)，回归见 `server/mewikiMcp.test.ts` 和 `e2e/mewiki-mcp.spec.ts`。
+
+通用文献库与外部 Agent 管理（2026-12-23）：文献条目扩展为 CSL 常见类型与题录字段，交换模块支持 BibTeX、RIS、CSL-JSON 的导入预览及导出；导入按 DOI、引用键或 MeWiki 稳定 ID 匹配，冲突阻止，更新保留稳定 ID、正文引用和 PDF。编辑面板按文献类型露出常用字段，其他字段折叠；有正文引用的条目不能删除。MCP 1.6.0 支持分页搜索、完整读取及 literature-save／literature-delete 建议，写入仍经用户审批。外部写 schema 不开放 PDF 附件字段。审阅版本以 target type＋ID 分组。维护见第 12／22 章、`docs/ai/ARCHITECTURE.md`、`docs/ai/REMOTE_MCP_HANDOFF.md`；回归见 `literatureExchange.test.ts`、`nativeEdits.test.ts`、`externalReviewBatch.test.ts`、`server/mewikiMcp.test.ts` 和 `e2e/literature.spec.ts`。
+
 流程块（2026-11-24）：新增原生 `flow` 正文类型，支持正文内 Callout 步骤卡、递归横切与竖切、交换位置、四边锚点与分支标签。流程全文、布局和连线保存在 Markdown 块快照和资料库备份；旧坐标用于推导行列。AI 原生字段投影、内容 schema、插入与更新建议、审阅保存和撤回均沿用既有授权路径。图文导出输出静态全文和关系清单，本地 Markdown 图片纳入选图；插件宿主协议不扩展。手册见[第 14 章](wiki/14-diagrams.md#流程块)与[内容类型样例](wiki/21-content-showcase.md#流程块)，维护见[AI 架构](ai/ARCHITECTURE.md#流程块)、[开发说明](DEVELOPMENT.md#流程图放大预览)。验收为流程块单测、全量单测、隔离 Edge 流程和样例导出；构建及当前本地服务分别验证。
 
 全产品主题（2026-11-24）：MeGit 系列色卡以本地语义变量落在 `src/styles/appearance.css`。设置支持跟随系统／浅色／深色，按浏览器来源在所有资料库和窗口共享，不改变笔记、资料权限、Agent 工具或建议保存。地图、Markdown、图表和 AI 审阅随主题；自定义标签页颜色、PDF 原页和导出模板继续独立。导出捕获使用 `data-mewiki-paper` 隔离；维护见[开发说明](DEVELOPMENT.md#应用设置页)，验证见 `e2e/ui-clarity.spec.ts` 和 `e2e/document-surfaces.spec.ts`。

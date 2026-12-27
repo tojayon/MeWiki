@@ -26,6 +26,21 @@ function fixture() {
 }
 
 describe('原生选区快照', () => {
+  it('keeps an inline group as one link without including the referenced text or attachments', async () => {
+    const { state, owner } = fixture();
+    const text = '参见[定理一](#research-note/fixture-summary?blocks=rule&blocks=figure&label=1)';
+    owner.blocks = [{ type: 'paragraph', id: 'definition', text }];
+    state.notes.find(note => note.id === 'fixture-summary')!.blocks = [
+      { type: 'paragraph', id: 'rule', text: '未选中的定理原文' },
+      { type: 'media', id: 'figure', kind: 'image', source: { type: 'asset', assetId: 'private-image' } },
+    ];
+    const saved = await freezeSelection(state, address);
+    const fixed = await readSelection(saved);
+    expect(fixed.notes[0].blocks).toMatchObject([{ text }]);
+    expect(fixed.notes.find(note => note.id === 'fixture-summary')?.blocks).toEqual([]);
+    expect(JSON.stringify(saved)).not.toMatch(/未选中的定理原文|private-image/);
+  });
+
   it('保留子块、公式绑定、推导、引用和词典，排除兄弟块、普通链接正文、附件和资料库元数据',async()=>{
     const {state,owner}=fixture();
     const ref = await freezeSelection(state,address);

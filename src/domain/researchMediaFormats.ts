@@ -1,10 +1,12 @@
 import { fontHeaderInfo, isUserFontMime, userFontMimes } from './researchFonts.ts';
+import { SVG_MIME, svgImageInfo } from './researchSvgImage.ts';
 export type ResearchMediaKind = "image" | "audio" | "video" | "pdf" | "file";
 
 export const mediaKindLabels = { image: "图片", audio: "音频", video: "视频", pdf: "PDF 文档", file: "附件" } as const;
 export const mediaMimeExtensions: Record<string, string> = {
   ...Object.fromEntries(Object.entries(userFontMimes).map(([extension, mime]) => [mime, extension])),
   "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif",
+  [SVG_MIME]: "svg",
   "audio/mpeg": "mp3", "audio/wav": "wav", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/webm": "weba",
   "video/mp4": "mp4", "video/webm": "webm",
   "application/pdf": "pdf", "application/octet-stream": "bin", "application/postscript": "ai",
@@ -31,6 +33,7 @@ export function mediaKindFromMime(mime: string): ResearchMediaKind | undefined {
 export function mediaFileMime(file: { name: string; type: string }): string {
   const mime = canonicalMediaMime(file.type);
   const extension = file.name.split(".").at(-1)?.toLowerCase() ?? "";
+  if (extension === "svg" && ["application/xml", "text/xml", "text/plain", "image/svg"].includes(mime)) return SVG_MIME;
   if (!mime || mime === "application/octet-stream") return Object.hasOwn(extensionMimes, extension) ? extensionMimes[extension] : "application/octet-stream";
   // Unknown formats are downloadable originals only. Never serve active formats inline.
   if (Object.hasOwn(mediaMimeExtensions, mime)) return mime;
@@ -90,6 +93,10 @@ export function mediaHeaderInfo(bytes: Uint8Array, declaredMime: string, totalBy
   }
   const kind = mediaKindFromMime(mime);
   const text = (start: number, length: number) => String.fromCharCode(...bytes.subarray(start, start + length));
+  if (mime === SVG_MIME) {
+    if (bytes.length !== totalBytes) throw new Error("SVG 文件无效，请选择完整的 UTF-8 SVG 图片。");
+    return svgImageInfo(bytes);
+  }
   if (kind === "image") return imageHeaderInfo(bytes);
   if (kind === "pdf") {
     if (!/^(?:\uFEFF)?\s*%PDF-\d\.\d/.test(new TextDecoder().decode(bytes.subarray(0, 1024)))) throw new Error("文件内容不是 PDF，请选择原始 PDF 文档。");

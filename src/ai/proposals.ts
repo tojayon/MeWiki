@@ -1,3 +1,4 @@
+import { checkLiteratureReferences } from './literatureReferences.ts';
 import { createResearchNote, normalizeResearchBlock, removeResearchBlock, updateResearchNote, type ResearchNote, type ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { findResearchBlock, updateResearchBlockTree } from '../domain/researchBlockTree.ts';
 import { parseMarkdownBlocks } from '../domain/researchMarkdown.ts';
@@ -5,6 +6,7 @@ import { addTermEntry, createTermEntry, deleteTermEntry, listTermUses, termEntry
 import { applyNativeProposal, type AiNativeProposal } from './nativeProposals.ts';
 import { guardRemovedContent, nativeEditEffects, nativeEntity, nativeFingerprint, restoreNativeEffects, type AiNativeEffect, type AiNativeEntity, type AiNativeTarget } from './nativeEdits.ts';
 import { noteEditDependenciesUnchanged } from './editDependencies.ts';
+import { checkDraftNoteReferences } from './proposalDependencies.ts';
 import { currentNoteLibrary, type ResearchNoteLibrary } from '../domain/researchNoteLibraries.ts';
 
 export const AI_MAX_CONTENT = 40000;
@@ -46,6 +48,10 @@ export function createNoteProposal(state: ResearchNotebookState, libraryId: stri
     if (!block || !['paragraph', 'heading', 'markdown'].includes(block.type)) throw new Error('只能修改现有文字内容块。');
     if (input.operation === 'delete-text') deleteTextBlock(state, before!.id, block.id);
   }
+  checkLiteratureReferences(state, content, () => {
+    const block = before && findResearchBlock(before.blocks, input.blockId ?? '')?.block;
+    return input.operation === 'replace-text' && block && 'text' in block ? block.text ?? '' : '';
+  });
   return { id: newId(), libraryId, kind: input.operation as 'create' | 'append' | 'replace-text' | 'delete-text',
     targetId: before?.id ?? newId(), title: aiText(input.operation === 'create' ? input.title : before!.title || '未命名笔记', 300),
     content, ...(input.blockId ? { blockId: input.blockId } : {}), before: before ? structuredClone(before) : null,
@@ -98,9 +104,11 @@ export function applyAiProposal(state: ResearchNotebookState, proposal: AiPropos
     if (proposal.kind === 'replace-text' || proposal.kind === 'delete-text') {
       const block = current && findResearchBlock(current.blocks, proposal.blockId ?? '')?.block;
       if (!block || !['paragraph', 'heading', 'markdown'].includes(block.type)) throw new Error('只能修改现有文字内容块。');
+      if (proposal.kind === 'replace-text') checkLiteratureReferences(state, proposal.content, () => 'text' in block ? block.text ?? '' : '');
       next = proposal.kind === 'delete-text' ? deleteTextBlock(state, proposal.targetId, block.id)
         : updateResearchNote(state, proposal.targetId, { blocks: updateResearchBlockTree(current!.blocks, block.id, item => ({ ...item, text: proposal.content } as typeof item)) });
     } else {
+      checkLiteratureReferences(state, proposal.content);
       const blocks = parseMarkdownBlocks(proposal.content, '', newId, normalizeResearchBlock, false);
       if (!blocks.length || blocks.length > 250) throw new Error('AI 建议的内容块数量无效。');
       if (proposal.kind === 'create') {
@@ -110,6 +118,7 @@ export function applyAiProposal(state: ResearchNotebookState, proposal: AiPropos
       } else next = updateResearchNote(state, proposal.targetId, { blocks: [...current!.blocks, ...blocks] });
     }
   }
+  checkDraftNoteReferences(state, next);
   const result = proposal.kind === 'term' ? next.terms?.find(term => term.id === proposal.targetId) : next.notes.find(note => note.id === proposal.targetId);
   return { state: next, change: { proposalId: proposal.id, libraryId, target: proposal.kind === 'term' ? 'term' : 'note', targetId: proposal.targetId, before, after: fingerprint(result), baseline: JSON.stringify(proposal.before), effects: nativeEditEffects(state, next) } };
 }

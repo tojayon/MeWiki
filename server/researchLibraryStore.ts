@@ -375,15 +375,43 @@ export class ResearchLibraryStore {
     const root = directory ? path.join(directory, ".mewiki", "ai-conversations-v1") : this.settingsFile + ".ai-conversations-v1";
     return path.join(root, key);
   }
-  archiveExternalAiReview(libraryId: string, directory: string, revision: string, session: AiSession) {
+  /** One reader per MCP connection. The tool context clones the snapshot before use. */
+  createExternalAiReader(libraryId: string, directory: string) {
+    let cached: (LibraryStamp & { notebook: ResearchNotebookState }) | undefined;
+    return () => this.serial(async () => {
+      const bound = await this.configured(libraryId);
+      if (!bound || bound !== directory)
+        throw new ResearchLibraryError("资料库目录已改变，请重启 MCP 连接。", 409);
+      if (!await sqliteExists(bound)) {
+        cached = undefined;
+        return this.jsonFile(bound);
+      }
+      // Check the head and load any replacement in the same read transaction.
+      const snapshot = sqliteLibrary(bound, false, db =>
+        cached && cached.revision === db.head().revision ? cached : db.read());
+      cached = snapshot;
+      return snapshot;
+    });
+  }
+  readExternalAiReview(libraryId: string, directory: string, conversationId: string) {
+    return this.mutate(async () => {
+      const bound = await this.binding(directory, libraryId);
+      return await diskAiConversations(this.aiConversationDirectory(libraryId, bound), libraryId, "resume-external",
+        { conversationId }, atomicWrite, this.reviewCommit(libraryId, bound)) as { revision: string; session: AiSession };
+    });
+  }
+  archiveExternalAiReview(libraryId: string, directory: string, revision: string, session: AiSession,
+    replaces?: { conversationId: string; revision: string }) {
     return this.mutate(async () => {
       const bound = await this.binding(directory, libraryId);
       const latest = await sqliteExists(bound)
         ? sqliteLibrary(bound,false,db => db.head().revision)
         : (await this.jsonFile(bound)).revision;
+      // Only this mismatch is guaranteed to precede any archive write.
       if (latest !== revision)
-        throw new ResearchLibraryError("资料库已更新，请重新读取目标并提交建议。", 409);
-      await diskAiConversations(this.aiConversationDirectory(libraryId, bound), libraryId, "archive", { session }, atomicWrite, this.reviewCommit(libraryId, bound));
+        throw Object.assign(new ResearchLibraryError("资料库已更新，请重新读取目标并提交建议。", 409),
+          { code: "REVIEW_REVISION_CHANGED" });
+      await diskAiConversations(this.aiConversationDirectory(libraryId, bound), libraryId, "archive", { session, replaces }, atomicWrite, this.reviewCommit(libraryId, bound));
     });
   }
   catalog(): Promise<LibraryCatalog> {

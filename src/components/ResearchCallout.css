@@ -8,6 +8,7 @@
 .research-callout-body > .research-markdown > :first-child { margin-top: 0; }
 .research-callout-body > .research-markdown > :last-child { margin-bottom: 0; }
 .research-callout-body > .research-note-blocks:not(:first-child) { margin-top: 4px; }
+.is-readonly .research-callout-body > .research-note-blocks > .research-note-block { padding-inline: 0; }
 .research-callout-body > .research-note-blocks > .research-note-insert-tail { min-height: 30px; padding-block: 2px; }
 .research-callout-body > .research-note-blocks > .research-note-insert-tail:only-child > .research-block-insert > .research-block-insert-trigger { opacity: 0; }
 .research-note-block[data-block-actions-active="true"] .research-callout-body > .research-note-blocks > .research-note-insert-tail > .research-block-insert > .research-block-insert-trigger { opacity: 1; }

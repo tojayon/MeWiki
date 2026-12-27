@@ -45,6 +45,33 @@ async function openFixture(page: Page, { withNestedFormula = false, withTabs = f
   return panel;
 }
 
+test("aligns nested callout content with the original body in reading mode", async ({ page }, info) => {
+  const panel = await openFixture(page, { withNestedFormula: true });
+  const body = panel.locator('[data-block-id="theorem"] > .research-callout > .research-callout-body');
+  const original = body.locator(":scope > .research-markdown");
+  const paragraph = body.locator('[data-block-id="nested-after"] > .research-markdown');
+  const formula = body.locator('[data-formula-id="nested"]');
+  const bounds = async (element: Locator) => element.evaluate(node => {
+    const { left, right } = node.getBoundingClientRect();
+    return { left, right };
+  });
+  const editBounds = await bounds(paragraph);
+  await runNotebookAction(panel, "切换为只读模式");
+  await expect(body.getByRole("button", { name: "在提示块中插入" })).toHaveCount(0);
+  await body.screenshot({ path: info.outputPath("callout-alignment.png") });
+  for (const width of [1440, 420]) {
+    await page.setViewportSize({ width, height: 960 });
+    const text = await bounds(original);
+    expect(await bounds(paragraph)).toEqual(text);
+    const math = await bounds(formula);
+    expect((math.left + math.right) / 2).toBeCloseTo((text.left + text.right) / 2, 0);
+  }
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await enableNotebookEditing(panel);
+  await expect(body.getByRole("button", { name: "在提示块中插入" })).toBeVisible();
+  expect(await bounds(paragraph)).toEqual(editBounds);
+});
+
 test("undoes complete block deletions in order and saves the original ids and positions", async ({ page }) => {
   const panel = await openFixture(page, { withNestedFormula: true });
   const callout = panel.locator('[data-block-id="theorem"]');

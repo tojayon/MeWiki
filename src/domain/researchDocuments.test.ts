@@ -11,7 +11,8 @@ describe("research documents and links", () => {
     expect(validateMediaFile({ name: "package.zip", type: "application/zip", size: 100 })).toBe("application/zip");
     expect(validateMediaFile({ name: "result.dat", type: "", size: 1_000_000_000 })).toBe("application/octet-stream");
     expect(mediaFileKind({ name: "page.html", type: "text/html" })).toBe("file");
-    expect(mediaFileKind({ name: "drawing.svg", type: "image/svg+xml" })).toBe("file");
+    expect(mediaFileKind({ name: "drawing.svg", type: "image/svg+xml" })).toBe("image");
+    expect(mediaFileKind({ name: "drawing.SVG", type: "" })).toBe("image");
   });
   it("verifies PDF headers and never guesses PDF from ordinary bytes", () => {
     expect(mediaHeaderInfo(new TextEncoder().encode("%PDF-1.7\n"), "application/pdf")).toEqual({ mimeType: "application/pdf" });

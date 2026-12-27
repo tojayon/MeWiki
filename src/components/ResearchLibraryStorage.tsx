@@ -1,3 +1,4 @@
+import { downloadFile } from "../state/downloadFile.ts";
 import { useLocale } from "../i18n/react.ts";
 import {t, localizeError, getLocale as interfaceLocale } from "../i18n/locale.ts";
 import { useEffect, useRef, useState } from "react";
@@ -126,43 +127,10 @@ export default function ResearchLibraryStorage({
     }
   };
   const saveBackup = async (url: string, filename: string) => {
-    const anchor = document.createElement("a");
-    const source = new URL(url, location.href);
-    const desktop = document.documentElement.hasAttribute("data-mewiki-backup-progress");
-    const id = source.pathname.split("/").at(-1);
-    if (desktop && source.protocol === "http:") source.searchParams.set("desktopBackup", "1");
-    anchor.href = source.href;
-    anchor.download = filename;
-    if (!desktop) {
-      anchor.click();
-      setNotice("备份已交给浏览器下载。");
-      return;
-    }
-    await new Promise<void>((resolve, reject) => {
-      const cleanup = () => {
-        window.clearTimeout(startTimeout);
-        window.removeEventListener("mewiki-backup-download", receive);
-      };
-      const receive = (event: Event) => {
-        const progress = (event as CustomEvent<{ id: string; state: string; loaded: number; total: number }>).detail;
-        if (progress?.id !== id) return;
-        window.clearTimeout(startTimeout);
-        if (progress.state === "writing") {
-          setBackupProgress({ loaded: Math.max(0, progress.loaded), total: Math.max(0, progress.total) });
-        } else {
-          cleanup();
-          if (progress.state === "complete") resolve();
-          else reject(new Error("备份下载中断或已取消，请重新导出。"));
-        }
-      };
-      const startTimeout = window.setTimeout(() => {
-        cleanup();
-        reject(new Error("未收到桌面下载状态，请检查下载列表。"));
-      }, 30000);
-      window.addEventListener("mewiki-backup-download", receive);
-      anchor.click();
-    });
-    setNotice("备份已保存。");
+    const result = await downloadFile(url, filename, setBackupProgress);
+    if (result === "interrupted") throw new Error("备份下载中断或已取消，请重新导出。");
+    if (result === "unknown") throw new Error("未收到桌面下载状态，请检查下载列表。");
+    setNotice(result === "saved" ? "备份已保存。" : "备份已交给浏览器下载。");
   };
   const download = async () => {
     setBackupProgress({ loaded: 0, total: 0 });

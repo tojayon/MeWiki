@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import type { ResearchNotebookBlock } from "./researchNotebook.ts";
 import { readCalloutMarker } from "./researchCallout.ts";
+import { parseDecorationMarkdown } from "./researchDecoration.ts";
 import type { ResearchExampleTab } from "./researchExamples.ts";
 
 export const researchMarkdownKinds = [
@@ -326,6 +327,13 @@ function parseStandardMarkdownBlocks(
     }
     if (index > sharedStart && index <= sharedEnd) continue;
     const text = slice(node);
+    if (node.type === "html") {
+      const decoration = parseDecorationMarkdown(node.value.trim(), makeId);
+      if (decoration) {
+        blocks.push(decoration);
+        continue;
+      }
+    }
     if (node.type === "heading") {
       const first = node.children[0]?.position?.start.offset;
       const last = node.children.at(-1)?.position?.end.offset;

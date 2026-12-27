@@ -24,13 +24,9 @@ const call = createExternalAiReview({
   simulationStatus: () => simulationStatus(origin),
   libraryId,
   libraryName: profile.name,
-  async read() {
-    const location = await store.read(libraryId);
-    if (location.directory !== directory) throw new Error('资料库目录已改变，请重启 MCP 连接。');
-    if (!location.file) throw new Error(location.error || '无法读取指定资料库。');
-    return location.file;
-  },
-  archive: (revision, session) => store.archiveExternalAiReview(libraryId, directory, revision, session),
+  read: store.createExternalAiReader(libraryId, directory),
+  resume: conversationId => store.readExternalAiReview(libraryId, directory, conversationId),
+  archive: (revision, session, replaces) => store.archiveExternalAiReview(libraryId, directory, revision, session, replaces),
 });
 
 const server = new Server({ name: 'mewiki-mcp', version: externalAiVersion }, {

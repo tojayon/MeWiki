@@ -1,0 +1,51 @@
+.research-note-content-preview {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--mewiki-ui-border);
+  border-radius: 4px;
+  background: var(--mewiki-ui-surface);
+  color: var(--mewiki-ui-ink);
+  box-shadow: 0 8px 28px var(--mewiki-ui-shadow);
+  text-align: left;
+}
+.research-note-content-preview:popover-open { display: flex; flex-direction: column; }
+.research-note-content-preview:focus { outline: none; }
+.research-note-content-preview > header {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  padding: 7px 12px 7px 20px;
+  border-bottom: 1px solid var(--mewiki-ui-border);
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+.research-note-content-preview > header > strong {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(var(--mewiki-interface-unit, 1px) * 14);
+}
+.research-note-preview-body {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+  margin-inline: 6px;
+  padding: 18px 14px;
+  line-height: 1.65;
+  font-size: calc(var(--mewiki-document-unit, 1px) * 15);
+}
+.research-note-preview-body > p[role=status] { color: var(--mewiki-ui-muted); }
+.research-note-content-preview > [data-edge=se]::after {
+  content: "";
+  position: absolute;
+  inset: 0 2px 2px 0;
+  background: linear-gradient(135deg, transparent 42%, var(--mewiki-ui-muted) 44% 52%, transparent 54% 70%, var(--mewiki-ui-muted) 72% 80%, transparent 82%);
+}
