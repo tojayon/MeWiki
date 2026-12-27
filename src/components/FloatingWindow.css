@@ -1,0 +1,10 @@
+.research-window-resize { position: absolute; z-index: 1; border: 0; padding: 0; background: transparent; touch-action: none; }
+.research-window-resize:is([data-edge=n], [data-edge=s]) { left: 9px; right: 9px; height: 6px; cursor: ns-resize; }
+.research-window-resize:is([data-edge=e], [data-edge=w]) { top: 9px; bottom: 9px; width: 6px; cursor: ew-resize; }
+.research-window-resize:is([data-edge=n], [data-edge=ne], [data-edge=nw]) { top: 0; }
+.research-window-resize:is([data-edge=s], [data-edge=se], [data-edge=sw]) { bottom: 0; }
+.research-window-resize:is([data-edge=e], [data-edge=ne], [data-edge=se]) { right: 0; }
+.research-window-resize:is([data-edge=w], [data-edge=nw], [data-edge=sw]) { left: 0; }
+.research-window-resize:is([data-edge=ne], [data-edge=nw], [data-edge=se], [data-edge=sw]) { width: 9px; height: 9px; }
+.research-window-resize:is([data-edge=ne], [data-edge=sw]) { cursor: nesw-resize; }
+.research-window-resize:is([data-edge=nw], [data-edge=se]) { cursor: nwse-resize; }

@@ -3,8 +3,7 @@ import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { formatTermReference, resolveDictionaryReference, resolveTermReferenceSymbol, termReferenceSelection } from "./researchTerms.ts";
-import { parseResearchNoteLink } from "./researchNoteLinks.ts";
-import { resolveResearchNoteAtom } from "./researchNoteAtoms.ts";
+import { parseResearchNoteLink, researchNoteLinkTitle } from "./researchNoteLinks.ts";
 import { resolveSymbolEntry } from "./researchDictionary.ts";
 import type { ResearchNotebookState } from "./researchNotebook.ts";
 
@@ -74,7 +73,7 @@ export function cleanResearchMarkdownReferences(source: string, state: Pick<Rese
         } else {
           if (combination) return;
           const note = noteLink && state.notes.find(note => note.id === noteLink.noteId);
-          const noteTitle = noteLink?.atom ? note && resolveResearchNoteAtom(note.blocks, noteLink.atom)?.title : note && note.title;
+          const noteTitle = noteLink && !noteLink.customLabel && researchNoteLinkTitle(noteLink, note ?? undefined);
           text = escapeResearchMarkdownLabel(noteTitle || (privateUrl.test(label) ? "" : label));
         }
       }

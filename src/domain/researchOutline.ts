@@ -30,3 +30,13 @@ export function buildResearchOutline(blocks: ResearchNotebookBlock[]): ResearchO
     return { ...heading, depth, number: `${counters.join(".")}.` };
   });
 }
+
+export function groupResearchHeadings(outline: readonly ResearchOutlineHeading[]): Map<string, ResearchOutlineHeading[]> {
+  const groups = new Map<string, ResearchOutlineHeading[]>();
+  for (const heading of outline) {
+    const group = groups.get(heading.blockId);
+    if (group) group.push(heading);
+    else groups.set(heading.blockId, [heading]);
+  }
+  return groups;
+}

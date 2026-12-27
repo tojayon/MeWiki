@@ -1264,7 +1264,7 @@ export function serializeResearchMarkdown(
     ? cleanResearchMarkdownReferences(originalReadable, { notes, symbols, terms }, "combined-terms")
     : originalReadable;
   const readable = renderLiteratureMarkdown(withTerms, literature);
-  const snapshot = readable !== originalReadable || readable.includes(`${researchNoteLinkUrl(note.id)}?atom=`) || flattenResearchBlocks(note.blocks).some(
+  const snapshot = readable !== originalReadable || readable.includes(`${researchNoteLinkUrl(note.id)}?`) || flattenResearchBlocks(note.blocks).some(
     (block) => block.type === "noteEmbed" || block.type === "external" || block.type === "examples" || block.type === "media" || block.type === "bookmark" || isResearchRichBlock(block)
       || block.type === "callout" && !!block.blocks?.length
       || block.type === "formula" && (typeof block.showExplanation === "boolean" || !!block.conditions?.trim() || !!block.derivationReferences?.length),

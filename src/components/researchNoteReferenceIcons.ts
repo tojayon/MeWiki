@@ -1,6 +1,7 @@
 import type { ResearchNoteAtomKind } from '../domain/researchNoteAtoms.ts';
 
-export const noteReferenceIconPaths: Record<ResearchNoteAtomKind | 'note', string> = {
+export const noteReferenceIconPaths: Record<ResearchNoteAtomKind | 'note' | 'blocks', string> = {
+  blocks: 'M3 3h18v7H3z M3 14h18v7H3z M7 6.5h8 M7 17.5h5',
   note: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M8 13h8 M8 17h6',
   heading: 'M4 5v14m9-14v14M4 12h9m3-2 2-2h2v10',
   flow: 'M3 3h7v7H3z M14 14h7v7h-7z M10 6h7v8',

@@ -1,6 +1,6 @@
 import { useLocale } from "../i18n/react.ts";
 import { t } from "../i18n/locale.ts";
-import { Children, createElement, isValidElement, memo, useContext, useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type ComponentProps, type MouseEvent as ReactMouseEvent } from "react";
+import { Children, createElement, isValidElement, memo, useContext, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type ComponentProps, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -17,9 +17,9 @@ import "highlight.js/styles/github-dark.css";
 import "./ResearchMarkdown.css";
 import "./ResearchNoteLinks.css";
 import { ResearchNoteLinkContext } from "./ResearchNoteLinkContext.ts";
-import { parseResearchNoteLink } from "../domain/researchNoteLinks.ts";
+import { parseResearchNoteLink, researchNoteLinkTitle } from "../domain/researchNoteLinks.ts";
 import { isLocationHref } from "../domain/researchLocation.ts";
-import { resolveResearchNoteAtom } from '../domain/researchNoteAtoms.ts';
+import ResearchNoteLinkPreview from './ResearchNoteLinkPreview.tsx';
 import { ResearchNoteReferenceIcon } from './ResearchNoteReferenceIcon.tsx';
 import { aiProductModuleId } from '../ai/productCatalog.ts';
 import { dictionaryReferenceKind, resolveDictionaryReference, formatTermReference, resolveTermReferenceSymbol, termForSymbol, termReferenceSelection, type ResearchTermEntry, type TermReferenceSelection } from "../domain/researchTerms.ts";
@@ -106,7 +106,7 @@ function ResearchTermReference({ entry, href, source, selection }: { entry: Rese
           close(true);
           return true;
         } : undefined} />
-    </ResearchTermDisplayContext.Provider>, trigger.closest("dialog") ?? document.body)}
+    </ResearchTermDisplayContext.Provider>, trigger.closest(".research-note-content-preview, dialog") ?? document.body)}
   </>;
 }
 
@@ -148,14 +148,13 @@ function ResearchSymbolReference({ href, source, entry, bindings }: { href?: str
     </button>
     {target && context && createPortal(<FormulaSymbolPopover state={context.state} part={{ type: "symbol", entryId: entry.id, bindings }} target={target} onCancel={close}
       onEdit={edit ? () => { close(); edit(target); } : undefined}
-      onOpenFormula={address => { close(); context.openNote(address.noteId, address.formulaId, target); }} />, target.closest("dialog") ?? document.body)}
+      onOpenFormula={address => { close(); context.openNote(address.noteId, address.formulaId, target); }} />, target.closest(".research-note-content-preview, dialog") ?? document.body)}
   </>;
 }
 
-function NoteAnchor({ href, children, raw, ...props }: ComponentProps<"a"> & { raw: string }) {
-  useLocale();
-  const context = useContext(ResearchNoteLinkContext);
-  const citations = parseLiteratureReference(href);
+type AnchorProps = ComponentProps<"a"> & { raw: string };
+
+function NoteAnchor({ href, children, raw, ...props }: AnchorProps) {
   if (isLocationHref(href)) return <a {...props} href={href} data-reference-href={href} className="research-location-link"
     target="_blank" rel="noopener noreferrer" onClick={event => {
       event.stopPropagation();
@@ -164,8 +163,27 @@ function NoteAnchor({ href, children, raw, ...props }: ComponentProps<"a"> & { r
         window.open(href, "_blank", "noopener,noreferrer");
       }
     }}>{children}</a>;
-  if (citations) return <ResearchLiteratureReference href={href} items={citations} staticView={context?.staticCitations} />;
+  if (href?.startsWith("webbench-asset:")) return <ResearchMediaInlineLink href={href}>{children}</ResearchMediaInlineLink>;
+  // Ordinary URLs have no dependency on the current notebook snapshot.
+  const link = parseResearchNoteLink(href);
+  const citations = parseLiteratureReference(href);
   const moduleId = href && aiProductModuleId(href);
+  if (!link && !citations && !moduleId && !dictionaryReferenceKind(href)) {
+    return <a {...props} href={href} target={href?.startsWith("#") ? undefined : "_blank"} rel="noopener noreferrer">{children}</a>;
+  }
+  return <NotebookAnchor {...props} href={href} raw={raw} link={link} citations={citations} moduleId={moduleId}>{children}</NotebookAnchor>;
+}
+
+function NotebookAnchor({ href, children, raw, link, citations, moduleId, ...props }: AnchorProps & {
+  link: ReturnType<typeof parseResearchNoteLink>;
+  citations: ReturnType<typeof parseLiteratureReference>;
+  moduleId?: string | null;
+}) {
+  useLocale();
+  const context = useContext(ResearchNoteLinkContext);
+  const note = link ? context?.notes.find(note => note.id === link.noteId) : undefined;
+  const sourceTitle = link && researchNoteLinkTitle(link, note);
+  if (citations) return <ResearchLiteratureReference href={href} items={citations} staticView={context?.staticCitations} />;
   if (moduleId) return <a {...props} href={href} onClick={event => { event.preventDefault(); event.stopPropagation(); context?.openProductModule?.(moduleId); }} aria-disabled={!context?.openProductModule || undefined}>{children}</a>;
   const dictionary = resolveDictionaryReference(href, context?.symbols ?? [], context?.terms ?? []);
   if (dictionary.kind === "term") {
@@ -182,18 +200,53 @@ function NoteAnchor({ href, children, raw, ...props }: ComponentProps<"a"> & { r
     const source = standaloneResearchReferenceSource(raw, `$${resolveSymbolEntry(entry, bindings).tex}$`, href!);
     return <ResearchSymbolReference href={href} source={source} entry={entry} bindings={bindings} />;
   }
-  const link = parseResearchNoteLink(href);
-  if (href?.startsWith("webbench-asset:")) return <ResearchMediaInlineLink href={href}>{children}</ResearchMediaInlineLink>;
-  if (!link) return <a {...props} href={href} target={href?.startsWith("#") ? undefined : "_blank"} rel="noopener noreferrer">{children}</a>;
-  const note = context?.notes.find(note => note.id === link.noteId);
-  const atom = note && link.atom && resolveResearchNoteAtom(note.blocks, link.atom);
-  const enabled = !!note && (!link.atom || !!atom);
+  if (!link) return <>{children}</>;
+  const label = link.customLabel ? children : sourceTitle || children;
   const noteTitle = note?.title || t('未命名笔记');
-  return <a {...props} href={href} data-reference-href={href} className="research-note-link" aria-disabled={!enabled || undefined}
-    title={enabled ? t`在右侧打开：${atom ? `${noteTitle} · ${atom.title}` : noteTitle}` : note ? t('引用内容已移除') : t("目标笔记已移除")}
-    onClick={event => { event.preventDefault(); event.stopPropagation(); if (enabled) context?.openNote(link.noteId, link.atom?.blockId, event.currentTarget, link.atom); }}>
-    <ResearchNoteReferenceIcon kind={link.atom?.kind} /><span>{atom ? atom.title : !link.atom && note ? noteTitle : children}</span>
-  </a>;
+  const title = sourceTitle ? link.blockIds ? sourceTitle : t`在右侧打开：${link.atom ? `${noteTitle} · ${sourceTitle}` : noteTitle}`
+    : note ? t('引用内容已移除') : t("目标笔记已移除");
+  return <NoteLinkAnchor {...props} href={href} title={title} link={link} available={!!sourceTitle}>{label}</NoteLinkAnchor>;
+}
+
+function NoteLinkAnchor({ href, children, link, available, ...props }: ComponentProps<"a"> & {
+  link: NonNullable<ReturnType<typeof parseResearchNoteLink>>; available: boolean;
+}) {
+  const context = useContext(ResearchNoteLinkContext);
+  const trigger = useRef<HTMLAnchorElement>(null);
+  const id = useId();
+  const [preview, setPreview] = useState<HTMLAnchorElement>();
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), [href]);
+  const close = (restore?: boolean) => {
+    if (restore) trigger.current?.focus({ preventScroll: true });
+    setPreview(undefined);
+  };
+  return <>
+    <a {...props} ref={trigger} href={href} data-reference-href={href} className={`research-note-link${available ? '' : ' is-missing'}`}
+      aria-haspopup="dialog" aria-expanded={!!preview} aria-controls={preview ? id : undefined}
+      onClick={event => {
+        event.preventDefault(); event.stopPropagation();
+        const anchor = event.currentTarget;
+        window.clearTimeout(timer.current);
+        const activate = () => {
+          if (!anchor.isConnected) return;
+          if (link.blockIds || !available) setPreview(anchor);
+          else context?.openNote(link.noteId, link.atom?.blockId, anchor, link.atom);
+        };
+        // Wait for a potential second click before replacing the reading pane.
+        if (!event.detail) activate();
+        else if (event.detail === 1) timer.current = window.setTimeout(activate, 400);
+      }}
+      onDoubleClick={event => {
+        event.preventDefault(); event.stopPropagation();
+        window.clearTimeout(timer.current);
+        setPreview(event.currentTarget);
+      }}>
+      <ResearchNoteReferenceIcon kind={link.blockIds ? "blocks" : link.atom?.kind} /><span>{children}</span>
+    </a>
+    {preview && context && href && createPortal(<ResearchNoteLinkPreview id={id} target={preview}
+      href={href} onClose={close} />, preview.closest('.research-note-content-preview, dialog') ?? preview.ownerDocument.body)}
+  </>;
 }
 
 function CodeBlock({ children }: ComponentProps<"pre">) {
@@ -263,4 +316,10 @@ export default memo(function ResearchMarkdown({ text, inline = false, headings, 
     return { ...markdownComponents, h1: heading, h2: heading, h3: heading, h4: heading, h5: heading, h6: heading };
   }, [headings, inline, text]);
   return <Markdown remarkPlugins={activeRemarkPlugins} rehypePlugins={rehypePlugins} remarkRehypeOptions={remarkRehypeOptions()} components={numberedComponents} urlTransform={url => aiProductModuleId(url) || /^webbench-asset:[a-f0-9]{64}(#page=[1-9]\d*)?$/.test(url) || dictionaryReferenceKind(url) || parseLiteratureReference(url) ? url : defaultUrlTransform(url)} skipHtml>{text}</Markdown>;
+}, (previous, next) => {
+  if (previous.text !== next.text || previous.inline !== next.inline || previous.changes !== next.changes) return false;
+  const a = previous.headings, b = next.headings;
+  if (a === b || next.inline || !a?.length && !b?.length) return true;
+  return !!a && !!b && a.length === b.length && a.every((heading, i) =>
+    heading.offset === b[i].offset && heading.id === b[i].id && heading.number === b[i].number);
 });

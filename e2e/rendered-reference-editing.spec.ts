@@ -169,6 +169,14 @@ for (const width of [1440, 390]) for (const [kind, reference] of endingReference
     expect(after.height).toBeLessThanOrEqual(before.height + 2);
     await expectEditorSource(editor, text);
     await editor.locator(`[data-reference-kind="${kind}"]`).press("F2");
+    if (kind === "note") {
+      const preview = page.getByTestId("research-note-group-preview");
+      await expect(preview).toBeVisible();
+      const bounds = (await preview.boundingBox())!;
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+      await preview.getByRole("button", { name: "编辑引用内容", exact: true }).click();
+    }
     await page.getByRole("dialog", { name: "编辑引用", exact: true }).getByRole("button", { name: "删除此引用", exact: true }).click();
     await expectEditorSource(editor, prefix);
     await expect(block).toHaveCount(1);
@@ -209,6 +217,23 @@ test("preserves natural wrapping without an extra row after a paragraph-ending r
   await page.screenshot({ path: info.outputPath("wrapped-reference-phone.png") });
 });
 
+test("double-clicks a rendered table reference and edits only the chosen occurrence", async ({ page }) => {
+  const text = "| 名称 |\n| --- |\n| [甲](#research-note/visual-target?label=1) 和 [乙](#research-note/visual-target?label=1) |";
+  const { block } = await openReferences(page, text, false);
+  await block.getByRole("link", { name: "乙", exact: true }).dblclick();
+  const preview = page.getByTestId("research-note-group-preview");
+  await expect(preview).toContainText("这篇笔记暂无内容。");
+  const change = page.getByRole("dialog", { name: "编辑引用", exact: true });
+  await expect(change).toHaveCount(0);
+  await preview.getByRole("button", { name: "编辑引用内容", exact: true }).click();
+  const label = change.getByRole("textbox", { name: "显示文字" });
+  await expect(label).toHaveValue("乙");
+  await label.fill("第二处");
+  await change.getByRole("button", { name: "应用引用修改" }).click();
+  const editor = block.getByRole("textbox", { name: "单元格内容", exact: true });
+  await expectEditorSource(editor, "[甲](#research-note/visual-target?label=1) 和 [第二处](#research-note/visual-target?label=1)");
+});
+
 test("keeps an ending table reference on one row and removes only the selected link", async ({ page }) => {
   const text = "| 名称 |\n| --- |\n| 参见 [来源](#research-note/visual-target) |";
   const { block } = await openReferences(page, text, false);
@@ -216,6 +241,7 @@ test("keeps an ending table reference on one row and removes only the selected l
   const editor = block.getByRole("textbox", { name: "单元格内容", exact: true });
   await expect.poll(() => editor.evaluate(element => element.scrollHeight <= element.clientHeight + 1)).toBe(true);
   await editor.locator('[data-reference-kind="note"]').press("F2");
+  await page.getByTestId("research-note-group-preview").getByRole("button", { name: "编辑引用内容", exact: true }).click();
   await page.getByRole("dialog", { name: "编辑引用", exact: true }).getByRole("button", { name: "删除此引用", exact: true }).click();
   await expectEditorSource(editor, "参见 ");
   await editor.press("Enter");

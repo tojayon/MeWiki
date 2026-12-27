@@ -297,12 +297,15 @@ export default function ResearchTableBlock({ value, model, label, headings, onCh
       if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target) || event.target.closest(".research-reference-editor")) return;
       if (event.target.closest('[role="button"].research-dictionary-term-reference, button.research-dictionary-symbol-reference, .research-literature-reference, a.research-location-link')) return;
       const reference = event.target.closest<HTMLElement>("[data-reference-href]");
+      if (event.detail && reference?.matches("a.research-note-link")) {
+        event.preventDefault(); event.stopPropagation(); return;
+      }
       if (!reference || !editRenderedReference(reference)) return;
       event.preventDefault(); event.stopPropagation();
     }}
     onDoubleClickCapture={event => {
       if (swapping || !(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return;
-      const reference = event.target.closest<HTMLElement>("button.research-literature-reference[data-reference-href]");
+      const reference = event.target.closest<HTMLElement>("button.research-literature-reference[data-reference-href], a.research-note-link");
       if (!reference || !editRenderedReference(reference)) return;
       event.preventDefault(); event.stopPropagation();
     }}
@@ -310,8 +313,9 @@ export default function ResearchTableBlock({ value, model, label, headings, onCh
       if (event.key === "Escape" && swapping && (visibleSwap || event.target instanceof Element && event.target.closest("[data-table-swap]"))) {
         event.preventDefault(); event.stopPropagation(); clearSwap(); return;
       }
-      if (!swapping && event.key === "F2" && !event.nativeEvent.isComposing && event.keyCode !== 229 && event.target instanceof Element && event.currentTarget.contains(event.target)) {
-        const reference = event.target.closest<HTMLElement>("button.research-literature-reference[data-reference-href], a.research-location-link");
+      if (!swapping && (event.key === "F2" || event.key === "Enter") && !event.nativeEvent.isComposing && event.keyCode !== 229 && event.target instanceof Element && event.currentTarget.contains(event.target)) {
+        const reference = event.target.closest<HTMLElement>(event.key === "Enter" ? "a.research-note-link" :
+          "button.research-literature-reference[data-reference-href], a.research-location-link, a.research-note-link");
         if (reference && editRenderedReference(reference)) {
           event.preventDefault(); event.stopPropagation(); return;
         }

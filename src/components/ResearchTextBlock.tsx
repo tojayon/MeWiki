@@ -126,15 +126,16 @@ function SourceTextBlock({ value, label, readOnly = false, kind = "paragraph", p
   return <div className="research-editable-text research-markdown" data-kind={kind} data-plain-text={plainText}
     role={editing ? undefined : "textbox"} aria-label={editing ? undefined : label} aria-multiline={editing ? undefined : true} tabIndex={editing ? undefined : 0}
     onKeyDownCapture={event => {
-      if (editing || event.key !== "F2" || event.nativeEvent.isComposing || !(event.target instanceof Element)) return;
-      const reference = event.target.closest<HTMLElement>(".research-dictionary-symbol-reference[data-reference-href], .research-literature-reference[data-reference-href], a.research-location-link");
+      if (editing || event.nativeEvent.isComposing || !(event.target instanceof Element)) return;
+      if (event.key !== "F2" && !(event.key === "Enter" && event.target.closest("a.research-note-link"))) return;
+      const reference = event.target.closest<HTMLElement>(".research-dictionary-symbol-reference[data-reference-href], .research-literature-reference[data-reference-href], a.research-location-link, a.research-note-link");
       if (!reference?.dataset.referenceHref || !event.currentTarget.contains(reference)) return;
       event.preventDefault(); event.stopPropagation();
       startInlineEdit(reference);
     }}
     onDoubleClickCapture={event => {
       if (editing || !(event.target instanceof Element)) return;
-      const reference = event.target.closest<HTMLElement>("button.research-literature-reference[data-reference-href]");
+      const reference = event.target.closest<HTMLElement>("button.research-literature-reference[data-reference-href], a.research-note-link");
       if (!reference || !event.currentTarget.contains(reference)) return;
       event.preventDefault(); event.stopPropagation();
       startInlineEdit(reference);
@@ -145,7 +146,7 @@ function SourceTextBlock({ value, label, readOnly = false, kind = "paragraph", p
       const reference = event.target.closest<HTMLElement>("[data-reference-href]");
       if (!reference?.dataset.referenceHref) return;
       event.preventDefault(); event.stopPropagation();
-      startInlineEdit(reference);
+      if (!reference.matches("a.research-note-link") || !event.detail) startInlineEdit(reference);
     }}
     onPointerDown={(event) => {
       if (editing || !(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return;

@@ -13,7 +13,7 @@ import katex from "katex";
 import { Code2, Pilcrow } from "lucide-react";
 import { createReferenceDocument, referenceDocumentSource, referenceClipboardSource, referencePositionAt, referenceSourceOffset, referenceEditorSchema, referenceClipboardType, writeResearchReferenceClipboard } from "../domain/researchReferenceEditor.ts";
 import { findResearchNoteMention, insertResearchNoteMention } from "../domain/researchNoteLinks.ts";
-import { listResearchNoteAtoms } from '../domain/researchNoteAtoms.ts';
+import ResearchNoteLinkPreview from "./ResearchNoteLinkPreview.tsx";
 import { findResearchSymbolMention, insertResearchSymbolMention, searchResearchSymbols } from "../domain/researchSymbolMentions.ts";
 import { findResearchTermMention, insertResearchTermMention, searchResearchTerms, type TermReferenceSelection } from "../domain/researchTerms.ts";
 import { getNoteLibrary } from "../domain/researchNoteLibraries.ts";
@@ -63,7 +63,7 @@ interface Props {
   onPaste?: (event: ClipboardEvent, source: string) => void;
   headings?: readonly ResearchOutlineHeading[];
 }
-type Inspection = { node: EditorNode; position: number; target: HTMLElement; detail?: boolean; inlineTex?: string; inlineSymbol?: InlineSymbolEdit };
+type Inspection = { node: EditorNode; position: number; target: HTMLElement; detail?: boolean; editingNote?: boolean; inlineTex?: string; inlineSymbol?: InlineSymbolEdit };
 
 function insertionSlice(source: string) {
   const doc = createReferenceDocument(source);
@@ -406,7 +406,7 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
             if (position !== undefined) { clearMention(); actions.current.setInspect({ node: current, position, target: dom, detail: detail && !referencePresentation(current, latest.current.context).missing && ["term", "symbol"].includes(current.attrs.kind) }); }
           };
           const doubleClick = (event: Event) => {
-            if (["term", "symbol", "citation", "location"].includes(current.attrs.kind)) inspect(event);
+            if (["term", "symbol", "citation", "location", "note"].includes(current.attrs.kind)) inspect(event);
           };
           const click = (event: MouseEvent) => {
             if (current.attrs.kind !== "location") return;
@@ -623,12 +623,12 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
   const tokens = search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const choices: MentionChoice[] = !mention ? [] : mention.kind === "symbol" ? searchResearchSymbols(context?.symbols ?? [], search).map(symbol => ({ kind: "symbol", symbol }))
     : mention.kind === "term" ? searchResearchTerms(context?.terms ?? [], search).map(term => ({ kind: "term", term }))
-    : (context?.notes ?? []).filter(note => (note.id !== context?.sourceNoteId || listResearchNoteAtoms(note.blocks).length) && tokens.every(token => [note.title, ...(note.tags ?? []), getNoteLibrary(note) === "foundation" ? t("基础理论") : t("研究记录")].join(" ").toLocaleLowerCase().includes(token))).map(note => ({ kind: "note", note }));
+    : (context?.notes ?? []).filter(note => (note.id !== context?.sourceNoteId || note.blocks.some(block => block.type !== "paragraph" || block.text.trim())) && tokens.every(token => [note.title, ...(note.tags ?? []), getNoteLibrary(note) === "foundation" ? t("基础理论") : t("研究记录")].join(" ").toLocaleLowerCase().includes(token))).map(note => ({ kind: "note", note }));
   const pick = (choice: MentionChoice, selection?: TermReferenceSelection) => {
     const current = mentionRef.current; if (!current) return;
     const value = handle.current.value, found = detect(value, handle.current.selectionStart);
     if (!found || found.start !== current.start || found.end !== current.end || found.kind !== current.kind) { cancelMention(); return; }
-    const result = choice.kind === "note" ? { ...insertResearchNoteMention(value, current, choice.note, choice.atom), end: current.end } : choice.kind === "term" ? { ...insertResearchTermMention(value, current, choice.term, selection), end: current.end } : insertResearchSymbolMention(value, current, choice.symbol);
+    const result = choice.kind === "note" ? { ...insertResearchNoteMention(value, current, choice.note, choice.atom, choice), end: current.end } : choice.kind === "term" ? { ...insertResearchTermMention(value, current, choice.term, selection), end: current.end } : insertResearchSymbolMention(value, current, choice.symbol);
     clearMention(); dismissed.current = JSON.stringify([result.text, result.caret]);
     handle.current.replaceRange(result.text.slice(current.start, result.caret), current.start, result.end); viewRef.current?.focus();
   };
@@ -700,7 +700,10 @@ const ResearchReferenceEditor = forwardRef<ResearchReferenceEditorHandle, Props>
     {inspection && !citationInspection && createPortal(<div ref={panel} onBlur={event => {
       if (!event.relatedTarget) return;
       if (!sessionContains(event.relatedTarget)) finishBlur(event.relatedTarget);
-    }}>{inspection.node.attrs.kind === "location" ?
+    }}>{inspection.node.attrs.kind === "note" && !inspection.editingNote && context ?
+      <ResearchNoteLinkPreview target={inspection.target} href={inspection.node.attrs.href} onClose={closeInspection}
+        onEdit={() => setInspect({ ...inspection, editingNote: true })} />
+    : inspection.node.attrs.kind === "location" ?
       <LocationPopover key={inspection.position} target={inspection.target} link={{ href: inspection.node.attrs.href, label: inspection.node.attrs.label, path: inspection.node.attrs.path || inspection.node.attrs.label }}
         onApply={changeReference} onCancel={closeInspection} onPick={label => {
           const view = viewRef.current;

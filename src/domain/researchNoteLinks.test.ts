@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createResearchNote, parseResearchMarkdown, serializeResearchMarkdown, type ResearchNotebookBlock } from "./researchNotebook.ts";
-import { buildResearchNoteBacklinks, findResearchNoteMention, insertResearchNoteMention, parseResearchNoteLink, researchNoteLinkId, researchNoteLinkMarkdown, researchNoteLinkUrl, researchTextNoteLinks } from "./researchNoteLinks.ts";
+import { buildResearchNoteBacklinks, findResearchNoteMention, insertResearchNoteMention, parseResearchNoteLink, researchNoteLinkId, researchNoteLinkMarkdown, researchNoteLinkUrl, researchTextNoteLinks, researchTextNoteReferences } from "./researchNoteLinks.ts";
+import { researchReferenceTokens } from './researchReferenceEditor.ts';
+import { cleanResearchMarkdownReferences } from './researchMarkdownReferences.ts';
 import { listResearchNoteAtoms, resolveResearchNoteAtom } from './researchNoteAtoms.ts';
 
 it('resolves stable targets within tabs and tracks the owning note as a backlink', () => {
@@ -37,6 +39,54 @@ it('keeps self-targeted atom links with a Markdown reimport and preserves links 
 });
 
 describe("笔记双链", () => {
+  it('round-trips grouped targets as one token and one backlink, preserving the label as plain text', () => {
+    const note = { id: '定理/表?x', title: '原题' };
+    const blockIds = ['first+one', 'A:B & C', 'eq(1)?#'];
+    const label = '定理 [A] | x_y *1* &amp; $x$';
+    const { text, caret } = insertResearchNoteMention('据 @ 可得', { start: 2, end: 3, query: '' }, note, undefined, { blockIds, label });
+    expect(text.slice(caret)).toBe(' 可得');
+    expect(researchReferenceTokens(text)).toMatchObject([{ kind: 'note', label }]);
+    expect(parseResearchNoteLink(researchReferenceTokens(text)[0].href)).toEqual({ noteId: note.id, blockIds, customLabel: true });
+    expect(researchTextNoteReferences(text)).toEqual([{ noteId: note.id, blockIds }]);
+    const table = '| 定理 |\n| --- |\n| ' + text + ' |';
+    expect(researchReferenceTokens(table)).toMatchObject([{ kind: 'note', label }]);
+    const source = createResearchNote('使用定理');
+    source.blocks = [{ type: 'paragraph', id: 'use', text }];
+    expect(buildResearchNoteBacklinks([source], note.id)).toMatchObject([{ noteId: source.id, blockId: 'use' }]);
+  });
+
+  it('preserves fixed labels and continues following renames for automatic links', () => {
+    const note = createResearchNote('原题');
+    note.blocks = [{ type: 'heading', id: 'a', level: 1, text: '新标题' }];
+    const atom = { blockId: 'a', title: '原标题', kind: 'heading' as const };
+    const links = [undefined, atom].flatMap(target => [
+      researchNoteLinkMarkdown(note, target, { label: '指定文字' }),
+      researchNoteLinkMarkdown(note, target, { label: '  ' }),
+    ]);
+    note.title = '新题';
+    expect(cleanResearchMarkdownReferences(links.join('，'), { notes: [note], symbols: [] })).toBe('指定文字，新题，指定文字，新标题');
+  });
+
+  it('keeps self-references attached to both original blocks when reimported', () => {
+    const note = createResearchNote('自引');
+    const options = { label: '定理一', blockIds: ['condition', 'conclusion'] };
+    const link = researchNoteLinkMarkdown(note, undefined, options);
+    const other = researchNoteLinkMarkdown({ ...note, id: 'other' }, undefined, options);
+    note.blocks = [{ type: 'paragraph', id: 'condition', text: '条件' }, { type: 'paragraph', id: 'conclusion', text: '结论' },
+      { type: 'paragraph', id: 'use', text: [link, other, '`' + link + '`'].join(' ') }];
+    const imported = parseResearchMarkdown(serializeResearchMarkdown(note));
+    expect(imported.id).not.toBe(note.id);
+    expect(imported.blocks.slice(0, 2)).toEqual(note.blocks.slice(0, 2));
+    expect(imported.blocks[2]).toMatchObject({ text: [researchNoteLinkMarkdown(imported, undefined, options), other, '`' + link + '`'].join(' ') });
+  });
+
+  it('rejects invalid, ambiguous and oversized grouped link destinations', () => {
+    for (const query of ['blocks=', 'blocks=x&blocks=x', 'blocks=x&child=a', 'blocks=a&atom=heading&block=a',
+      'blocks=%00', 'blocks=%GG', 'label=0', 'blocks=x&label=1&label=1', Array.from({ length: 201 }, (_, i) => 'blocks=' + i).join('&')]) {
+      expect(parseResearchNoteLink('#research-note/target?' + query)).toBeNull();
+    }
+  });
+
   it("uses stable encoded IDs and escapes Markdown titles", () => {
     const note = { id: "库/笔记 #1", title: "[模型](甲)\\乙" };
     const markdown = researchNoteLinkMarkdown(note);
