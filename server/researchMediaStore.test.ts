@@ -364,6 +364,20 @@ describe("research media storage", () => {
     ).toEqual(source);
   });
 
+  it("rechecks a download that finished while its previous status was being read", async () => {
+    const { media, directory } = await fixture();
+    const url = "https://example.org/finished.png";
+    const id = hash(Buffer.from(url));
+    const previous = { id, url, bytes: 1, status: "downloading" as const };
+    const read = vi.spyOn(media as unknown as {
+      storedRemote(directory: string, id: string): Promise<typeof previous | (Omit<typeof previous, "status"> & { status: "complete" })>;
+    }, "storedRemote");
+    read.mockResolvedValueOnce(previous).mockResolvedValueOnce({ ...previous, status: "complete" });
+    expect((await media.remoteStatus(directory, id)).status).toBe("complete");
+    read.mockResolvedValue({ ...previous });
+    expect((await media.remoteStatus(directory, id)).status).toBe("paused");
+  });
+
   it("downloads remote images into the library and records provenance", async () => {
     const { directory, library } = await fixture();
     const server = createServer((_request, response) => {

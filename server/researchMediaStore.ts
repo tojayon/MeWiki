@@ -1501,8 +1501,11 @@ export class ResearchMediaStore {
   }
   async remoteStatus(expected: string, id: string) {
     const directory = await this.directory(expected);
-    const job = await this.storedRemote(directory, id);
+    let job = await this.storedRemote(directory, id);
     if (job.status === "downloading" && !this.downloads.has(directory + id)) {
+      // The worker may have published its final record and exited during the read.
+      job = await this.storedRemote(directory, id);
+      if (job.status !== "downloading" || this.downloads.has(directory + id)) return publicJob(job);
       job.status = "paused";
       job.message = "下载已暂停，可继续上次的下载。";
     }
