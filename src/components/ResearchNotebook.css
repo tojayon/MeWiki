@@ -606,6 +606,41 @@
   padding-right: 40px;
   min-height: 115px;
 }
+@media screen {
+  /* The mobile reading area has no side rails. Only reserve space for visible controls. */
+  .research-notebook-layout.is-mobile .research-reading-rail {
+    --phone-note-inset: 0px;
+  }
+  .is-mobile .research-reading-rail .research-note-content-frame[data-drawers-enabled="true"] {
+    --theory-edge-inset: 30px;
+    --phone-note-inset: var(--theory-edge-inset);
+  }
+  .research-notebook-layout.is-mobile .research-reading-rail [data-reading-pane-id] .research-note-scroll {
+    padding-inline: var(--phone-note-inset);
+    scrollbar-gutter: auto;
+  }
+  .is-mobile .research-reading-rail .research-note-sheet > .research-note-blocks-with-controls {
+    margin-inline: 0;
+    padding-inline-start: 27px;
+  }
+  .is-mobile .research-reading-rail :is(.research-note-scroll, .research-note-sheet, .research-theory-drawer-body)
+    > .research-note-blocks-with-controls > .research-note-block {
+    padding-inline-start: 1px;
+  }
+  .is-mobile .research-reading-rail .is-readonly :is(.research-note-scroll, .research-note-sheet, .research-theory-drawer-body)
+    > .research-note-blocks-with-controls {
+    padding-inline-start: 0;
+  }
+  .is-mobile .research-reading-rail .is-readonly .research-note-blocks-with-controls > .research-note-block {
+    padding-inline: 6px;
+  }
+  .is-mobile .research-reading-rail .is-readonly .research-example-body > .research-note-blocks-with-controls {
+    margin-inline-start: 0;
+  }
+  .is-mobile .research-reading-rail .is-readonly :is(.research-example-body, .research-callout) {
+    padding-inline: 8px;
+  }
+}
 .research-note-block:focus-within {
   background: var(--mewiki-ui-sidebar);
 }
