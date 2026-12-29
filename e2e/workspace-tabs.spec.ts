@@ -165,7 +165,7 @@ test('closes the last tab and allows the same note to be opened again', async ({
   await expect(tabs.getByRole('button', { name: '导航笔记甲', exact: true })).toHaveAttribute('aria-current', 'page');
 });
 
-test('activates an existing reading split and closes the temporary vertical panel after selection', async ({ page }, info) => {
+test('activates an existing reading split and closes the phone sidebar after selection', async ({ page }, info) => {
   const workspace = await setup(page, true);
   await workspace.getByRole('link', { name: '参考笔记乙', exact: true }).click();
   const split = workspace.locator('[data-reading-note-id="tabs-second"]');
@@ -173,8 +173,9 @@ test('activates an existing reading split and closes the temporary vertical pane
   const splitTabs = workspace.getByRole('tablist', { name: 'Pane 2', exact: true });
   await expect(splitTabs.getByRole('tab', { name: '参考笔记乙', exact: true })).toBeInViewport();
   await expect(workspace.getByRole('tablist', { name: 'Pane 1', exact: true })).not.toBeInViewport();
-  const trigger = workspace.locator('.research-sidebar-ribbon.is-right').getByRole('tab', { name: 'Manage tabs', exact: true });
+  const trigger = workspace.locator('.research-mobile-right-toggle');
   await trigger.click();
+  await workspace.getByRole('tab', { name: 'Manage tabs', exact: true }).click();
   const tabs = workspace.getByRole('tabpanel', { name: 'Manage tabs', exact: true });
   await expect(tabs.getByRole('button', { name: '参考笔记乙', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.screenshot({ path: info.outputPath('narrow-dark.png') });

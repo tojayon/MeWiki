@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { createNotebookFixture } from '../src/domain/testUtils/notebook.ts';
 import { openAiWorkspace } from './helpers/ai.ts';
 import { createAiSession } from '../src/ai/session.ts';
+import { seedReviewSession } from './helpers/aiReviewFixture.ts';
 import { createNoteProposal } from '../src/ai/proposals.ts';
 import { closeSettingsPage, openSettingsSection } from './helpers/settings.ts';
 
@@ -136,6 +137,14 @@ test('keeps English docked controls reachable on narrow and short screens', asyn
   await ai.getByRole('button', { name: 'Switch to floating window', exact: true }).click();
   await expect(ai).toHaveAttribute('data-placement', 'floating');
   await expect(ai.getByLabel('Task instructions', { exact: true })).toHaveValue('A draft that stays available in the docked sidebar.');
+  await page.setViewportSize({ width: 390, height: 620 });
+  const left = page.locator('.research-mobile-left-toggle');
+  await left.click();
+  await expect(page.locator('#research-notebook-sidebar')).toBeVisible();
+  await expect(ai).toBeHidden();
+  await left.click();
+  await expect(ai.getByLabel('Task instructions', { exact: true })).toHaveValue('A draft that stays available in the docked sidebar.');
+  await expect(ai).toBeVisible();
 });
 
 test('isolates docking preferences by library and restores the original library chat', async ({ page }) => {
@@ -157,7 +166,7 @@ test('isolates docking preferences by library and restores the original library 
 test('retains central rendered review and approve/undo while docking and resizing to narrow screens', async ({ page }, info) => {
   const ai = await setup(page);
   const state = createNotebookFixture(), proposal = createNoteProposal(state, 'default', { operation: 'create', title: '嵌入审阅测试', content: '需要用户同意的新增笔记。' });
-  await page.addInitScript(session => localStorage.setItem('mewiki:library:default:ai-session:v1', JSON.stringify(session)), { ...createAiSession('default'), status: 'complete' as const, proposals: [proposal] });
+  await seedReviewSession(page, { ...createAiSession('default'), status: 'complete' as const, proposals: [proposal] });
   await page.reload(); await expect(ai).toBeVisible();
   await ai.getByRole('button', { name: '嵌入右侧栏', exact: true }).click();
   await ai.locator('.mewiki-ai-proposal-card summary').click();
@@ -166,21 +175,23 @@ test('retains central rendered review and approve/undo while docking and resizin
   await expect(review.getByText('需要用户同意的新增笔记。', { exact: true })).toBeVisible();
   await expect(ai).toBeVisible();
   await page.setViewportSize({ width: 390, height: 620 });
-  await page.getByRole('button', { name: '收起笔记左侧面板', exact: true }).click();
+  const right = page.locator('.research-mobile-right-toggle');
+  await expect(ai).toBeHidden();
+  await right.click();
   await expect(ai).toBeVisible(); await expect(ai).not.toHaveAttribute('inert');
-  await expect(ai.locator(':scope > footer .research-outline-toggle')).toBeVisible();
-  await ai.getByRole('button', { name: '收起AI 工作区', exact: true }).click();
+  await expect(right).toHaveAccessibleName('收起AI 工作区');
+  await right.click();
   await expect(ai).toBeHidden();
   await expect(review.getByRole('button', { name: '返回编辑', exact: true })).toBeInViewport();
   await page.screenshot({ path: info.outputPath('ai-docked-narrow-review.png') });
   await review.getByRole('button', { name: '返回编辑', exact: true }).click();
-  await page.locator('.research-sidebar-ribbon.is-right').getByRole('tab', { name: '智能助理', exact: true }).click();
+  await right.click();
   await expect(ai).toBeVisible(); await expect(ai).not.toHaveAttribute('inert');
   await ai.getByRole('button', { name: '查看修改', exact: true }).click();
-  await page.locator('.research-sidebar-ribbon.is-right').getByRole('tab', { name: '智能助理', exact: true }).click();
+  await right.click();
   await review.getByRole('button', { name: '应用建议', exact: true }).click();
   await expect(review).toHaveCount(0);
-  await page.locator('.research-sidebar-ribbon.is-right').getByRole('tab', { name: '智能助理', exact: true }).click();
+  await right.click();
   await expect(ai).toBeVisible();
   await ai.getByRole('button', { name: '撤回此修改', exact: true }).click();
   await expect(ai.locator('.mewiki-ai-proposal')).toHaveAttribute('data-status', 'undone');
@@ -201,7 +212,7 @@ test('restores a previously visible outline when undocking', async ({ page }) =>
 test('keeps a newly docked chat and its panel switch usable during narrow central review', async ({ page }) => {
   const ai = await setup(page);
   const proposal = createNoteProposal(createNotebookFixture(), 'default', { operation: 'create', title: '窄屏切换测试', content: '只供本地验证。' });
-  await page.addInitScript(session => localStorage.setItem('mewiki:library:default:ai-session:v1', JSON.stringify(session)), { ...createAiSession('default'), proposals: [proposal] });
+  await seedReviewSession(page, { ...createAiSession('default'), proposals: [proposal] });
   await page.reload(); await expect(ai).toBeVisible();
   await page.setViewportSize({ width: 390, height: 620 });
   await ai.locator('.mewiki-ai-proposal-card summary').click();
@@ -209,15 +220,14 @@ test('keeps a newly docked chat and its panel switch usable during narrow centra
   const review = page.getByTestId('mewiki-ai-review'); await expect(review).toBeVisible();
   await ai.getByRole('button', { name: '嵌入右侧栏', exact: true }).click();
   await expect(ai).toBeVisible(); await expect(ai).not.toHaveAttribute('inert');
-  await ai.getByRole('button', { name: '收起AI 工作区', exact: true }).click();
-  const ribbon = page.locator('.research-sidebar-ribbon.is-right');
-  const expand = ribbon.locator('.research-outline-toggle');
+  const expand = page.locator('.research-mobile-right-toggle');
+  await expand.click();
   await expect(expand).toBeFocused();
-  await ribbon.getByRole('tab', { name: '智能助理', exact: true }).click();
+  await expand.click();
   await expect(ai).toBeVisible();
   await page.keyboard.press('Escape'); await expect(ai).toBeHidden();
   await expand.click(); await expect(ai).toBeVisible();
-  await ai.getByRole('button', { name: '收起AI 工作区', exact: true }).click();
+  await expand.click();
   await review.getByRole('button', { name: '返回编辑', exact: true }).click();
   await expand.click();
   await expect(ai).toBeVisible(); await expect(ai).not.toHaveAttribute('inert');

@@ -31,7 +31,9 @@ async function expectCompact(header: Locator) {
   await expect(header).toHaveClass(/is-compact/);
   await expect(header.getByRole("button")).toHaveCount(1);
   const panel = header.page().getByTestId("research-notebook");
-  const left = panel.locator(".research-notebook-sidebar-toggle"), more = header.getByRole("button", { name: "更多笔记功能", exact: true }), right = panel.locator(".research-outline-toggle");
+  const left = panel.locator(".research-notebook-sidebar-toggle, .research-mobile-left-toggle");
+  const more = header.getByRole("button", { name: "更多笔记功能", exact: true });
+  const right = panel.locator(".research-outline-toggle, .research-mobile-right-toggle");
   for (const control of [left, more, right]) await expect(control).toBeInViewport();
   const bounds = (await header.boundingBox())!, title = (await header.getByLabel("笔记标题", { exact: true }).boundingBox())!;
   expect(title.width).toBeGreaterThan(0);
@@ -238,8 +240,6 @@ test("collects foundation actions on a phone and preserves menu keyboard behavio
   await expect(menu.getByRole("menuitem", { name: "切换为只读模式", exact: true })).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "批量选择内容块", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
-  await panel.getByRole("button", { name: "收起文章大纲", exact: true }).click();
-  await panel.getByRole("button", { name: "收起笔记左侧面板", exact: true }).click();
   await expect(panel.getByRole("button", { name: "展开文章大纲", exact: true })).toBeVisible();
   await expect(panel.getByRole("button", { name: "展开笔记左侧面板", exact: true })).toBeVisible();
   await expect(header).toHaveClass(/is-compact/);

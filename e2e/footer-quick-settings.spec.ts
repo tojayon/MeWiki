@@ -155,8 +155,7 @@ test('reports an unsaved plugin preference in the card and retains the previous 
 test('keeps one anchored card usable in a temporary sidebar on narrow and short screens', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 620 });
   const { panel, footer } = await setup(page);
-  await panel.getByRole('button', { name: '收起笔记左侧面板', exact: true }).click();
-  await panel.locator('.research-notebook-mode-tabs').getByRole('tab', { name: '研究记录', exact: true }).click();
+  await panel.locator('.research-mobile-left-toggle').click();
   const language = footer.getByRole('button', { name: '界面语言', exact: true });
   await language.click(); await expect(page.getByRole('dialog', { name: '界面语言', exact: true })).toBeVisible();
   const plugins = footer.getByRole('button', { name: '插件管理', exact: true }); await plugins.click();

@@ -45,11 +45,11 @@ async function openWorkspace(page: Page) {
   await expect(page.getByLabel("笔记标题", { exact: true })).toHaveValue("记录 00");
 }
 
-test("shows five icon tabs and keeps both dictionary toolbars on one row", async ({ page }, info) => {
+test("shows workspace icon tabs and keeps both dictionary toolbars on one row", async ({ page }, info) => {
   await openWorkspace(page);
   const navigation = page.getByRole("tablist", { name: "科研笔记视图", exact: true });
-  const names = ["符号", "术语", "基础理论", "研究记录", "理论地图"];
-  await expect(navigation.getByRole("tab")).toHaveCount(5);
+  const names = ["符号", "术语", "图片库", "文献库", "基础理论", "研究记录", "理论地图"];
+  await expect(navigation.getByRole("tab")).toHaveCount(names.length);
   for (const name of names) {
     const tab = navigation.getByRole("tab", { name, exact: true });
     await expect(tab).toHaveAttribute("title", name);
@@ -58,6 +58,7 @@ test("shows five icon tabs and keeps both dictionary toolbars on one row", async
   }
   for (const viewport of [{ width: 1440, height: 800 }, { width: 720, height: 600 }, { width: 390, height: 680 }]) {
     await page.setViewportSize(viewport);
+    if (viewport.width < 720) await page.locator(".research-mobile-left-toggle").click();
     for (const kind of ["符号", "术语"]) {
       await navigation.getByRole("tab", { name: kind, exact: true }).click();
       const sidebar = page.locator(kind === "符号" ? "#research-dictionary-sidebar" : "#research-term-dictionary-sidebar");
@@ -98,6 +99,7 @@ test("right-aligns dictionary text and makes long and tall symbol previews fully
   await page.reload();
   for (const viewport of [{ width: 1440, height: 800 }, { width: 390, height: 720 }]) {
     await page.setViewportSize(viewport);
+    if (viewport.width < 720) await page.locator(".research-mobile-left-toggle").click();
     for (const kind of ["符号", "术语"]) {
       await page.getByRole("tab", { name: kind, exact: true }).click();
       const sidebar = page.locator(kind === "符号" ? "#research-dictionary-sidebar" : "#research-term-dictionary-sidebar");
@@ -382,15 +384,21 @@ test("fits the bottom sidebar switch and global actions without horizontal overf
   const footer = page.getByRole("toolbar", { name: "页面设置", exact: true });
   for (const viewport of [{ width: 1440, height: 760 }, { width: 390, height: 620 }]) {
     await page.setViewportSize(viewport);
+    if (viewport.width < 720) await page.locator(".research-mobile-left-toggle").click();
     const settings = footer.getByRole("button", { name: "应用设置", exact: true });
     const library = footer.getByRole("button", { name: /当前资料库.*切换资料库/ });
     await expect(settings).toBeInViewport();
     await expect(library).toBeInViewport();
     const bounds = (await footer.boundingBox())!;
     const toggle = footer.getByRole("button", { name: "收起笔记左侧面板", exact: true });
-    await expect(toggle).toBeInViewport();
-    const action = (await toggle.boundingBox())!;
-    expect(bounds.x + bounds.width - action.x - action.width).toBeLessThanOrEqual(9);
+    if (viewport.width < 720) {
+      await expect(toggle).toBeHidden();
+      await expect(footer).toHaveAttribute("aria-orientation", "horizontal");
+    } else {
+      await expect(toggle).toBeInViewport();
+      const action = (await toggle.boundingBox())!;
+      expect(bounds.x + bounds.width - action.x - action.width).toBeLessThanOrEqual(9);
+    }
     const slot = (await footer.locator(".research-sidebar-account-slot").boundingBox())!;
     const account = (await footer.getByRole("button", { name: "用户账户", exact: true }).boundingBox())!;
     expect(slot.width).toBeGreaterThanOrEqual(account.width - 0.5);

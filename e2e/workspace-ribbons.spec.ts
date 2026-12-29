@@ -4,6 +4,7 @@ import { createResearchNote } from '../src/domain/researchNotebook.ts';
 import { createSymbolEntry } from '../src/domain/researchDictionary.ts';
 import { expandAiProposalCards, openAiWorkspace } from './helpers/ai.ts';
 import { createAiSession } from '../src/ai/session.ts';
+import { seedReviewSession } from './helpers/aiReviewFixture.ts';
 import { createNoteProposal } from '../src/ai/proposals.ts';
 import { runNotebookAction } from './helpers/researchNotebook.ts';
 
@@ -215,8 +216,8 @@ test('groups global actions in the left footer and removes the center toolbar bo
   await page.screenshot({ path: info.outputPath('workspace-actions.png') });
 });
 
-for (const english of [false, true]) test(`places double chevrons at the inner bottom edges and preserves keyboard focus${english ? ' on a narrow English page' : ''}`, async ({ page }, info) => {
-  if (english) await page.setViewportSize({ width: 390, height: 680 });
+for (const english of [false, true]) test(`places double chevrons at the inner bottom edges and preserves keyboard focus${english ? ' at the tablet breakpoint in English' : ''}`, async ({ page }, info) => {
+  if (english) await page.setViewportSize({ width: 720, height: 680 });
   const panel = await setup(page, english), left = panel.locator('.research-sidebar-footer');
   const outline = panel.locator('#research-note-outline');
   const collapseLeft = english ? 'Collapse note left panel' : '收起笔记左侧面板';
@@ -263,7 +264,7 @@ for (const english of [false, true]) test(`places double chevrons at the inner b
   await leftToggle.press('Enter');
   await expect(leftToggle).toHaveAccessibleName(collapseLeft);
   await expect(leftToggle).toBeFocused();
-  await page.screenshot({ path: info.outputPath(english ? 'panel-switches-phone.png' : 'panel-switches-desktop.png') });
+  await page.screenshot({ path: info.outputPath(english ? 'panel-switches-tablet.png' : 'panel-switches-desktop.png') });
 });
 
 test('keeps ribbon switches reachable during narrow AI review without copying them into its toolbar', async ({ page }, info) => {
@@ -274,29 +275,30 @@ test('keeps ribbon switches reachable during narrow AI review without copying th
   });
   const state = await page.evaluate(() => JSON.parse(localStorage.getItem('mewiki:research-notebook')!));
   const proposal = createNoteProposal(state, 'default', { operation: 'replace-text', noteId: 'ribbon-source', blockId: 'ribbon-text', content: '新的审阅正文。' });
-  await page.evaluate(session => localStorage.setItem('mewiki:library:default:ai-session:v1', JSON.stringify(session)), { ...createAiSession('default'), proposals: [proposal] });
+  await seedReviewSession(page, { ...createAiSession('default'), proposals: [proposal] });
   await page.reload();
   const ai = await openAiWorkspace(page); await expandAiProposalCards(ai);
   await ai.getByRole('button', { name: '查看修改', exact: true }).click();
-  await page.setViewportSize({ width: 390, height: 680 });
-  const review = page.getByTestId('mewiki-ai-review'), left = panel.locator('.research-notebook-mode-tabs'), right = panel.locator('.research-sidebar-ribbon.is-right');
-  await expect(review).toBeVisible();
-  await expect(review.locator('.research-notebook-sidebar-toggle, .research-outline-toggle')).toHaveCount(0);
-  // Keep the floating chat away from the edge switches under test.
   await ai.getByRole('button', { name: '嵌入右侧栏', exact: true }).click();
   await expect(ai.locator(':scope > footer .research-outline-toggle')).toHaveAccessibleName('收起AI 工作区');
   await expect(panel.locator('.research-outline-toggle')).toHaveCount(1);
   await panel.getByRole('button', { name: '收起AI 工作区', exact: true }).click();
-  for (const control of [panel.locator('.research-notebook-sidebar-toggle'), right.locator('.research-outline-toggle')]) {
+  await page.setViewportSize({ width: 390, height: 680 });
+  const review = page.getByTestId('mewiki-ai-review');
+  const left = panel.locator('.research-mobile-left-toggle'), right = panel.locator('.research-mobile-right-toggle');
+  await expect(review).toBeVisible();
+  await expect(review.locator('.research-mobile-left-toggle, .research-mobile-right-toggle')).toHaveCount(0);
+  for (const control of [left, right]) {
     await expect(control).toBeVisible(); await expect(control).toBeEnabled();
     await control.focus(); await expect(control).toBeFocused();
   }
-  await right.getByRole('tab', { name: '大纲', exact: true }).click();
+  await right.click();
+  await panel.getByRole('tab', { name: '大纲', exact: true }).click();
   await expect(panel.locator('#research-note-outline')).toBeVisible();
-  await page.keyboard.press('Escape'); await expect(right.getByRole('tab', { name: '大纲', exact: true })).toBeFocused();
-  await left.getByRole('tab', { name: '研究记录', exact: true }).click();
+  await page.keyboard.press('Escape'); await expect(right).toBeFocused();
+  await left.click();
   await expect(panel.locator('#research-notebook-sidebar')).toBeVisible();
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape'); await expect(left).toBeFocused();
   await page.screenshot({ path: info.outputPath('panel-switches-ai-review-phone.png') });
 });
 
@@ -372,9 +374,7 @@ test('keeps the right outline scrollable with a clear scrollbar lane and no hori
   });
   await page.setViewportSize({ width: 390, height: 520 });
   await page.reload();
-  await page.getByRole('button', { name: '收起文章大纲', exact: true }).click();
-  const right = page.locator('.research-sidebar-ribbon.is-right');
-  await right.getByRole('tab', { name: '大纲', exact: true }).click();
+  await page.locator('.research-mobile-right-toggle').click();
   const outline = page.locator('#research-note-outline');
   const list = outline.getByRole('navigation', { name: '文章标题', exact: true });
   await expect(list).toHaveCSS('scrollbar-width', 'thin');
@@ -393,21 +393,66 @@ test('keeps the right outline scrollable with a clear scrollbar lane and no hori
   await page.screenshot({ path: info.outputPath('outline-scrollbar-dark.png') });
 });
 
-test('keeps only one edge overlay open on a phone and restores collapsed preferences after reload', async ({ page }, info) => {
-  await page.setViewportSize({ width: 390, height: 640 }); const panel = await setup(page);
-  await panel.getByRole('button', { name: '收起笔记左侧面板', exact: true }).click();
-  await panel.getByRole('button', { name: '收起文章大纲', exact: true }).click();
-  const left = panel.locator('.research-notebook-mode-tabs'), right = panel.locator('.research-sidebar-ribbon.is-right');
-  await left.getByRole('tab', { name: '研究记录', exact: true }).click();
-  const list = panel.locator('#research-notebook-sidebar'); await expect(list).toBeVisible();
-  const box = (await list.boundingBox())!; expect(box.x).toBeGreaterThanOrEqual(44); expect(box.x + box.width).toBeLessThanOrEqual(346);
-  await right.getByRole('tab', { name: '大纲', exact: true }).click();
-  await expect(list).toBeHidden(); await expect(panel.locator('#research-note-outline')).toBeVisible();
+test('uses the full phone width and closes floating sidebars after navigating or tapping outside', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  const panel = await setup(page);
+  const left = panel.locator('.research-mobile-left-toggle'), right = panel.locator('.research-mobile-right-toggle');
+  const list = panel.locator('#research-notebook-sidebar'), outline = panel.locator('#research-note-outline');
+  const article = panel.locator('.research-reading-rail');
+  await expect(list).toBeHidden();
+  await expect(outline).toBeHidden();
+  await expect(panel.locator('.research-sidebar-ribbon:visible')).toHaveCount(0);
+  await expect(left).toBeInViewport(); await expect(right).toBeInViewport();
+  const leftBox = (await left.boundingBox())!, rightBox = (await right.boundingBox())!;
+  expect(leftBox.x).toBeLessThan(16);
+  expect(390 - rightBox.x - rightBox.width).toBeLessThan(16);
+  expect(Math.abs(leftBox.y - rightBox.y)).toBeLessThan(2);
+  expect(leftBox.y).toBeLessThan(44);
+  await expect(article).toHaveCSS('width', '390px');
+  await page.screenshot({ path: info.outputPath('phone-reading.png') });
+  await left.click();
+  await expect(page.getByTestId('mewiki-ai-launcher')).toBeHidden();
+  await expect(list).toBeVisible();
+  await expect(panel.locator('.research-notebook-mode-tabs')).toHaveAttribute('aria-orientation', 'horizontal');
+  await expect(article).toHaveCSS('width', '390px');
+  await right.click();
+  await expect(list).toBeHidden(); await expect(outline).toBeVisible();
+  await expect(article).toHaveCSS('width', '390px');
   expect(await panel.locator('.research-notebook-layout').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath('workspace-ribbons-phone.png') });
-  await page.reload(); await expect(left).toBeVisible(); await expect(right).toBeVisible();
-  await expect(panel.locator('#research-note-outline')).toHaveCount(0);
+  await outline.getByRole('button', { name: /导航标题/ }).click();
+  await expect(outline).toBeHidden();
+  await right.click();
+  await expect(outline).toBeVisible();
+  await page.mouse.click(8, 300);
+  await expect(outline).toBeHidden();
+  await expect(page.getByTestId('mewiki-ai-launcher')).toBeVisible();
+  await left.click();
+  await list.getByRole('button', { name: '另一篇研究记录', exact: true }).click();
+  await expect(panel.getByLabel('笔记标题', { exact: true })).toHaveValue('另一篇研究记录');
   await expect(list).toBeHidden();
+  await expect(article).toHaveCSS('width', '390px');
+});
+
+test('preserves independent desktop sidebar preferences across mobile navigation and reload', async ({ page }) => {
+  const panel = await setup(page);
+  const list = panel.locator('#research-notebook-sidebar'), outline = panel.locator('#research-note-outline');
+  await panel.getByRole('button', { name: '收起文章大纲', exact: true }).click();
+  await page.setViewportSize({ width: 719, height: 640 });
+  const left = panel.locator('.research-mobile-left-toggle'), right = panel.locator('.research-mobile-right-toggle');
+  await expect(left).toBeVisible(); await expect(right).toBeVisible();
+  await expect(list).toBeHidden(); await expect(outline).toBeHidden();
+  await left.click();
+  await expect(list).toBeVisible();
+  await right.click();
+  await expect(outline).toBeVisible();
+  await page.reload();
+  await expect(left).toBeVisible(); await expect(right).toBeVisible();
+  await expect(list).toBeHidden(); await expect(outline).toBeHidden();
+  await page.setViewportSize({ width: 720, height: 640 });
+  await expect(left).toBeHidden(); await expect(right).toBeHidden();
+  await expect(list).toBeVisible(); await expect(outline).toBeHidden();
+  await expect(panel.locator('.research-sidebar-ribbon.is-right')).toHaveAttribute('aria-orientation', 'vertical');
 });
 
 test('opens the docked assistant from the right ribbon without recreating its input', async ({ page }, info) => {
@@ -459,34 +504,26 @@ test('navigates symbols, terms, foundations, maps and the manual from the collap
   await expect(panel.getByLabel('笔记标题', { exact: true })).toHaveValue('界面与阅读');
 });
 
-test('keeps left ribbon tools below the tabs and accessible with or without a temporary panel', async ({ page }, info) => {
+test('keeps phone tools at the bottom of the overlay while filtering and using quick settings', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 640 });
   const panel = await setup(page), tabs = panel.locator('.research-notebook-mode-tabs');
-  await panel.getByRole('button', { name: '收起笔记左侧面板', exact: true }).click();
-  await panel.getByRole('button', { name: '收起文章大纲', exact: true }).click();
+  const left = panel.locator('.research-mobile-left-toggle');
   const list = panel.locator('#research-notebook-sidebar');
   const footer = panel.getByRole('toolbar', { name: '页面设置', exact: true });
   const language = footer.getByRole('button', { name: '界面语言', exact: true });
-  await expect(list).toBeHidden();
-  await expect(footer).toHaveAttribute('aria-orientation', 'vertical');
-  const buttons = await footer.getByRole('button').all();
-  const boxes = await Promise.all(buttons.map(button => button.boundingBox()));
-  const rail = (await tabs.boundingBox())!;
-  const bottom = (await panel.boundingBox())!;
-  const account = (await footer.getByRole('button', { name: '用户账户', exact: true }).boundingBox())!;
-  const toggle = (await footer.locator('.research-notebook-sidebar-toggle').boundingBox())!;
-  for (const box of boxes) {
-    expect(box!.y).toBeGreaterThanOrEqual(rail.y + rail.height);
-    if (box!.y !== toggle.y) expect(box!.x + box!.width / 2).toBe(rail.x + rail.width / 2);
-    expect(box!.y).toBeLessThanOrEqual(account.y);
-  }
-  expect(rail.x + rail.width - toggle.x - toggle.width).toBeLessThanOrEqual(4);
-  expect(bottom.y + bottom.height - account.y - account.height).toBeLessThanOrEqual(4);
+  await expect(list).toBeHidden(); await expect(footer).toBeHidden();
+  await left.click();
+  await expect(list).toBeVisible();
+  await expect(footer).toHaveAttribute('aria-orientation', 'horizontal');
+  await expect(footer.locator('.research-notebook-sidebar-toggle')).toBeHidden();
+  const tabBox = (await tabs.boundingBox())!, listBox = (await list.boundingBox())!, footerBox = (await footer.boundingBox())!;
+  expect(tabBox.y + tabBox.height).toBeLessThanOrEqual(listBox.y + 1);
+  expect(listBox.y + listBox.height).toBeLessThanOrEqual(footerBox.y + 1);
+  for (const button of await footer.getByRole('button').all()) await expect(button).toBeInViewport();
   await language.click();
   await expect(page.getByRole('dialog', { name: '界面语言', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(language).toBeFocused();
-  await tabs.getByRole('tab', { name: '研究记录', exact: true }).click();
   await list.getByRole('button', { name: '全部折叠分类', exact: true }).click();
   await expect(list).toBeVisible(); await expect(list.locator('[data-research-choice]:visible')).toHaveCount(0);
   await list.getByRole('button', { name: '全部展开分类', exact: true }).click();
@@ -499,7 +536,8 @@ test('keeps left ribbon tools below the tabs and accessible with or without a te
   await expect(page.getByRole('dialog', { name: '界面语言', exact: true })).toBeVisible();
   await page.keyboard.press('Escape'); await expect(list).toBeVisible();
   await page.keyboard.press('Escape'); await expect(list).toBeHidden();
-  await tabs.getByRole('tab', { name: '研究记录', exact: true }).click(); await expect(list).toBeVisible();
+  await expect(footer).toBeHidden();
+  await left.click(); await expect(list).toBeVisible();
 });
 
 test('localizes both ribbons and shows recipes without moving the note', async ({ page }, info) => {

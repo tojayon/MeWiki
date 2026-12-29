@@ -7,6 +7,7 @@ import { normalizeResearchNotebook } from '../src/domain/researchNotebook.ts';
 import { createNoteProposal } from '../src/ai/proposals.ts';
 import { createNativeProposal } from '../src/ai/nativeProposals.ts';
 import { createAiSession } from '../src/ai/session.ts';
+import { seedReviewSession } from './helpers/aiReviewFixture.ts';
 import { expandAiProposalCards, openAiWorkspace, setAiReferenceScope } from './helpers/ai.ts';
 
 async function useNarrowReview(page: Page) {
@@ -842,6 +843,7 @@ test('closes the enlarged diagram with Escape before leaving the AI review', asy
 });
 
 test('previews appended text and opens the new foundation note after approval', async ({ page }, info) => {
+  await seedReviewSession(page, createAiSession('default'));
   await setup(page);
   const ai = await suggestEdits(page, [
     { operation: 'append', noteId: 'fixture-definition', content: '页尾补充的新条件。' },
@@ -862,17 +864,19 @@ test('previews appended text and opens the new foundation note after approval', 
   await expect(review.getByRole('heading', { name: '新建审阅草稿', exact: true })).toBeVisible();
   await expect(review.getByText('笔记分区 · 基础理论', { exact: true })).toBeVisible();
   await expect(review.locator('.mewiki-ai-review-after ins')).toContainText('新笔记中的文字。');
+  await ai.getByRole('button', { name: '嵌入右侧栏', exact: true }).click();
   await useNarrowReview(page);
+  await expect(ai).toBeHidden();
   await expect(review.getByRole('button', { name: '应用建议', exact: true })).toBeInViewport();
   const box = (await review.boundingBox())!;
-  expect(box.x).toBeGreaterThanOrEqual(44);
-  expect(box.width).toBeGreaterThan(280);
-  expect(box.x + box.width).toBeLessThanOrEqual(390 - 44);
+  expect(box.x).toBe(0);
+  expect(box.width).toBe(390);
   expect(await review.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath('ai-review-mobile.png') });
   expect(await page.evaluate(() => localStorage.getItem('mewiki:research-notebook'))).not.toContain('新笔记中的文字');
   await review.getByRole('button', { name: '应用建议', exact: true }).click();
   await expect(review).toHaveCount(0);
+  await page.locator('.research-mobile-left-toggle').click();
   await expect(page.getByRole('tab', { name: '基础理论', exact: true }).first()).toHaveAttribute('aria-selected', 'true');
   await expect.poll(() => page.evaluate(() => {
     const state = JSON.parse(localStorage.getItem('mewiki:research-notebook')!);

@@ -84,11 +84,12 @@ for (const english of [false, true]) {
     if (english) await page.setViewportSize({ width: 390, height: 680 });
     const panel = await setup(page, english, true), footer = panel.locator('.research-sidebar-footer');
     const manualName = english ? 'User manual' : '使用手册', manual = footer.getByRole('button', { name: manualName, exact: true });
+    if (english) await panel.locator('.research-mobile-left-toggle').click();
     await expect(manual).toBeVisible();
     await expect(panel.locator('.research-notebook-mode-tabs img')).toHaveCount(0);
     await expect(panel.locator('.research-reading-rail').getByRole('button', { name: manualName, exact: true })).toHaveCount(0);
     await expect(footer.getByRole('button').nth(5)).toHaveAccessibleName(manualName);
-    const actions = await footer.getByRole('button').all(); expect(actions).toHaveLength(7);
+    const actions = await footer.getByRole('button').all(); expect(actions).toHaveLength(english ? 6 : 7);
     for (const button of actions) {
       await expect(button).toBeInViewport(); await expect(button.locator('svg')).toHaveCount(1);
       expect((await button.textContent())?.trim()).toBe(''); expect(await button.getAttribute('title')).toBeTruthy();
@@ -112,6 +113,7 @@ for (const english of [false, true]) {
     await expect(panel.getByLabel(english ? 'Note title' : '笔记标题', { exact: true })).toHaveValue('界面检查笔记');
     await page.screenshot({ path: info.outputPath(`workspace-footer-${english ? 'en' : 'zh'}.png`) });
     await manual.press('Enter'); await expect(panel.locator('#research-manual-sidebar')).toHaveCount(0);
+    if (english && !await footer.isVisible()) await panel.locator('.research-mobile-left-toggle').click();
     await footer.locator('.mewiki-library-switcher').click();
     const libraries = page.getByRole('dialog', { name: english ? 'Switch library' : '切换资料库', exact: true });
     await expect(libraries).toBeVisible();
@@ -119,10 +121,13 @@ for (const english of [false, true]) {
     await expect(page.getByTestId('mewiki-library-manager')).toBeVisible();
   });
 
-  test(`keeps right tabs keyboard accessible with the collapse action in the footer in ${english ? 'narrow English' : 'desktop Chinese'}`, async ({ page }, info) => {
+  test(`keeps right tabs keyboard accessible in ${english ? 'the narrow English overlay' : 'the desktop Chinese sidebar'}`, async ({ page }, info) => {
     if (english) await page.setViewportSize({ width: 390, height: 680 });
     const panel = await setup(page, english), header = panel.locator('#research-note-outline > header');
-    const tabs = header.getByRole('tablist'), footer = panel.locator('#research-note-outline > footer');
+    const mobileToggle = panel.locator('.research-mobile-right-toggle');
+    if (english) await mobileToggle.click();
+    const tabs = english ? panel.getByRole('tablist').filter({ has: page.getByRole('tab', { name: 'Outline', exact: true }) }) : header.getByRole('tablist');
+    const footer = panel.locator('#research-note-outline > footer');
     const collapse = footer.locator('.research-outline-toggle');
     const labels = english ? ['Outline', 'Backlinks', 'Variable recipe', 'Manage tabs'] : ['大纲', '反向链接', '变量配方', '标签页管理'];
     for (const label of labels) {
@@ -130,8 +135,13 @@ for (const english of [false, true]) {
       await expect(tab).toHaveAttribute('title', label); await expect(tab.locator('svg')).toHaveCount(1);
       expect((await tab.textContent())?.trim()).toBe(''); await expect(tab).toBeInViewport();
     }
-    const frame = (await footer.boundingBox())!, button = (await collapse.boundingBox())!;
-    expect(button.x - frame.x).toBeLessThanOrEqual(8);
+    if (english) {
+      await expect(tabs).toHaveAttribute('aria-orientation', 'horizontal');
+      await expect(collapse).toBeHidden();
+    } else {
+      const frame = (await footer.boundingBox())!, button = (await collapse.boundingBox())!;
+      expect(button.x - frame.x).toBeLessThanOrEqual(8);
+    }
     await expect(header.locator('.research-outline-toggle')).toHaveCount(0);
     await tabs.getByRole('tab', { name: labels[0], exact: true }).focus(); await page.keyboard.press('ArrowRight');
     await expect(tabs.getByRole('tab', { name: labels[1], exact: true })).toBeFocused();
@@ -140,6 +150,14 @@ for (const english of [false, true]) {
     await expect(panel.getByRole('tabpanel', { name: labels[3], exact: true })).toBeVisible();
     await page.keyboard.press('Home'); await expect(tabs.getByRole('tab', { name: labels[0], exact: true })).toBeFocused();
     await page.screenshot({ path: info.outputPath(`workspace-right-tabs-${english ? 'en' : 'zh'}.png`) });
+    if (english) {
+      await page.keyboard.press('Escape');
+      await expect(panel.locator('#research-note-outline')).toBeHidden();
+      await expect(mobileToggle).toBeFocused();
+      await mobileToggle.press('Enter');
+      await expect(tabs).toBeVisible();
+      return;
+    }
     await collapse.click(); await expect(panel.locator('#research-note-outline')).toHaveCount(0);
     const expand = panel.locator('.research-sidebar-ribbon.is-right .research-outline-toggle');
     await expect(expand).toBeFocused(); await expand.press('Enter'); await expect(collapse).toBeFocused();

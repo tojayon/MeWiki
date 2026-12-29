@@ -97,7 +97,6 @@ test("saves independent explanations, discards canceled edits and keeps preview 
 test("creates and reads explanations for empty positions on a narrow screen without overflow", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 1100 });
   const { panel, diagram } = await openDictionary(page);
-  await panel.getByRole("button", { name: "收起笔记左侧面板", exact: true }).click();
   await panel.getByRole("button", { name: "新建符号词条", exact: true }).click();
   await panel.getByLabel("符号词条名称", { exact: true }).fill("空位置也有说明");
   await panel.getByLabel("符号模板", { exact: true }).fill("\\eta^{[x1]}_{[x2]}[x3]");
@@ -119,11 +118,8 @@ test("creates and reads explanations for empty positions on a narrow screen with
   await expect(panel.getByRole("heading", { name: "空位置也有说明", exact: true })).toBeVisible();
   await expect(diagram.getByLabel("右下角标 x2说明", { exact: true })).toContainText("即使当前未填写取值");
   expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-  await panel.getByRole("button", { name: "收起笔记左侧面板", exact: true }).click();
-  const leftRibbon = panel.locator(".research-notebook-mode-tabs.research-sidebar-ribbon");
-  const rightRibbon = panel.locator(".research-sidebar-ribbon.is-right");
-  await expect(leftRibbon).toBeVisible();
-  await expect(rightRibbon).toBeVisible();
+  await expect(panel.locator(".research-mobile-left-toggle")).toBeVisible();
+  await expect(panel.locator(".research-mobile-right-toggle")).toBeVisible();
   await expect.poll(() => diagram.evaluate(element => {
     const detail = element.closest(".research-symbol-detail")!;
     const style = getComputedStyle(detail);
@@ -131,12 +127,9 @@ test("creates and reads explanations for empty positions on a narrow screen with
     return Math.abs(element.getBoundingClientRect().width - availableWidth);
   })).toBeLessThanOrEqual(1);
   const diagramBox = (await diagram.boundingBox())!;
-  const leftBox = (await leftRibbon.boundingBox())!;
-  const rightBox = (await rightRibbon.boundingBox())!;
-  expect(leftBox.width).toBeCloseTo(44, 0);
-  expect(rightBox.width).toBeCloseTo(44, 0);
-  expect(diagramBox.x).toBeGreaterThanOrEqual(leftBox.x + leftBox.width);
-  expect(diagramBox.x + diagramBox.width).toBeLessThanOrEqual(rightBox.x);
+  expect(diagramBox.x).toBeGreaterThanOrEqual(0);
+  expect(diagramBox.x + diagramBox.width).toBeLessThanOrEqual(390);
+  await expect(panel.locator(".research-symbol-pane:visible")).toHaveCSS("width", "390px");
   expect(await diagram.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   for (const position of positions) {
     const explanation = diagram.getByLabel(position + "说明", { exact: true });
