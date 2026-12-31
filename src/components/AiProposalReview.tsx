@@ -220,7 +220,7 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
   // Each proposal gets one decision group on a visible comparison, including no-op fields.
   const itemLocations = group.map(item => {
     let location = aiReviewLocation(item, noteReview?.changes.find(change => change.proposalId === item.id));
-    const metadata = (note: ResearchNote | null) => note ? { ...getResearchNoteMetadata(note), frontmatter: note.frontmatter, annotations: note.theory?.annotations, relations: note.theory?.relations } : {};
+    const metadata = (note: ResearchNote | null) => note ? { ...getResearchNoteMetadata(note), folderId: note.folderId ?? '', frontmatter: note.frontmatter, annotations: note.theory?.annotations, relations: note.theory?.relations } : {};
     const left = (noteReview ? metadata(noteReview.before) : preview?.before ?? {}) as Record<string, unknown>;
     const right = (noteReview ? metadata(noteReview.after) : preview?.after ?? {}) as Record<string, unknown>;
     const changedField = (keys: string[], a = left, b = right) => keys.find(key => nativeFingerprint(a[key]) !== nativeFingerprint(b[key])) ?? keys[0];

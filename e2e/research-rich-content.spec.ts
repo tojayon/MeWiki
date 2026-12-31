@@ -619,6 +619,9 @@ test("fits a tall diagram after its nested tab opens and the reading area resize
   await expect(dialog).toBeHidden();
   await page.getByRole("tab", { name: "符号", exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
+  // Narrow viewports collapse the navigation rail, including the library tabs.
+  const expand = page.getByRole("button", { name: "展开笔记左侧面板", exact: true });
+  await expand.click();
   await page.getByRole("tab", { name: "研究记录", exact: true }).click();
   for (const name of ["收起文章大纲", "收起笔记左侧面板"]) {
     const toggle = page.getByRole("button", { name, exact: true });

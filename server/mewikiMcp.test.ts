@@ -15,6 +15,7 @@ it('submits proposals over MCP without changing the notebook or replacing active
   const settingsFile = path.join(root, 'settings.json');
   const store = new ResearchLibraryStore({ settingsFile });
   const notebook = createNotebookFixture();
+  notebook.folders = [{ id: 'folder-1', library: 'research', name: '实验计划', parentId: null, order: 0 }];
   notebook.terms = [...(notebook.terms ?? []), { id: 'mcp-term', name: '校验信号', meaning: '用于验证工具链。', aliases: ['验证信号'], symbolId: 'example-matrix' }];
   const profile = await store.registerLibrary({ name: 'MCP fixture', directory: path.join(root, 'notes'), mode: 'create', notebook });
   const libraryId = profile.id;
@@ -49,7 +50,13 @@ it('submits proposals over MCP without changing the notebook or replacing active
     };
     const capabilities = await read('get_capabilities');
     expect(capabilities.mcpVersion).toBe(client.getServerVersion()?.version);
-    expect(capabilities.mcpVersion).toBe('1.14.0');
+    expect(capabilities.mcpVersion).toBe('1.16.0');
+    expect(client.getInstructions()).toContain('foldersOnly:true');
+    expect((await read('list_notes', { library: 'research', foldersOnly: true })).items)
+      .toMatchObject([{ id: 'folder-1', name: '实验计划', path: '实验计划' }]);
+    for (const action of ['note-create', 'note-update']) {
+      expect((await read('get_edit_schema', { action })).fields.properties.folderId.type).toBe('string');
+    }
     expect(capabilities.instructions).toContain('pageBreak');
     expect(capabilities.review.tools).toEqual(['resume_review_draft', 'validate_review_draft', 'get_review_draft', 'discard_review_items', 'submit_review']);
     expect(tools.find(tool => tool.name === 'get_review_draft')?.annotations?.readOnlyHint).toBe(true);

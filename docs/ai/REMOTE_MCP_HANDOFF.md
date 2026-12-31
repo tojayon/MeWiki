@@ -22,11 +22,13 @@
 
 本地 MCP 1.7.0 提供只读工具 `make_literature_reference`。远程端接入时，限定来源为当前授权资料库和本连接本批已暂存的新题录。按稳定 ID 与可选页码生成 `referenceMarkdown`，用现有笔记建议写入正文。批准时复核文献可用性，覆盖同批批准、先批题录、单独批准含待审文献的正文、跨连接与跨库拒绝。通过验证后再在 `literature.tools` 发布该能力。示例见[让智能体插入文献角标](../wiki/22-ai-workspace.md#让智能体插入文献角标)。
 
-本地 MCP 1.5.0 支持 `note-create`。服务版需先接通创建建议、会话恢复、审批和撤回，再在 `review.actions` 声明支持。仅接收标题、分区、标签与可选 Markdown 正文，禁止客户端指定目标 ID 或 `noteBlocks`。服务端固定当前用户和资料库，`library` 仅表示该库内分区。用回执中的 `noteId` 组装同批内容，保留原 `proposalId`，提交后整篇只占一项。核对同名不覆盖、其他连接不能追加、后续编辑和引用保护，以及跨库拒绝。示例见[外部新建笔记](../wiki/22-ai-workspace.md#让外部智能体新建笔记)。
+本地 MCP 1.5.0 支持 `note-create`。服务版需先接通创建建议、会话恢复、审批和撤回，再在 `review.actions` 声明支持。仅接收标题、分区、目录、标签与可选 Markdown 正文，禁止客户端指定目标 ID 或 `noteBlocks`。服务端固定当前用户和资料库，`library` 仅表示该库内分区。用回执中的 `noteId` 组装同批内容，保留原 `proposalId`，提交后整篇只占一项。核对同名不覆盖、其他连接不能追加、后续编辑和引用保护，以及跨库拒绝。示例见[外部新建笔记](../wiki/22-ai-workspace.md#让外部智能体新建笔记)。
 
 本地 MCP 1.6.0 增加通用文献库搜索、完整读取及 `literature-save`／`literature-delete` 建议。服务版在自身的账户／库授权、会话恢复、审批和撤回链全部可用之前，不得在能力声明中发布这些操作。接入时沿用稳定文献 ID，修改或删除前检查完整读取记录，保存前校验 DOI／引用键唯一性与正文引用保护；按“目标类型＋稳定 ID”分开文献和笔记审阅。PDF 不开放原件读取或创建，题录更新应保留已有附件引用；也不能通过 proposal 字段替换附件。批准、版本记录和撤回应走现有授权事务。
 
 接入本地 MCP 1.4.0 的标签页能力时，同步更新工具与审批两端。读取正文 `examples` 的 `tabs`，改名用 `tab-update` 和顶层 `title`，新增用 `tab-insert` 和可选 `beforeTabId`。向新页继续插入时原样传回 `container`，新建整组则使用回执中 `tabs[i].container`。同一批次的子块经校验合入新页或新组，返回 `combined: true` 和所属建议 ID。转发层须保持同一会话绑定、回执和建议的内部快照字段，不能让客户端直接提交 `tabBlocks`、`block` 或 `fields.tabs`。回归需覆盖旧页改名保留引用、同批新增页和引用、过期草稿、重开审批与撤回。
+
+本地 MCP 1.16.0 用 `list_notes` 的 `foldersOnly:true` 分页查询目录，已归档笔记附带 `folderId` 与 `folderPath`。`note-create` 和 `note-update` 可指定同分区的 `fields.folderId`，空字符串移至未归档。接入时按授权范围过滤目录，待审、批准和撤回时检查分区与稳定 ID，禁止用显示路径定位或自动创建目录。服务版完成目录存储、范围校验、审阅与撤回后再对外声明支持。参见[笔记目录](../wiki/22-ai-workspace.md#让智能助理整理笔记目录)。
 
 长笔记可用 `read_note_sections` 分页查看标题树，随后携带 `sectionId` 读取章节原生块。外部接入沿用同一资料库授权与 `submit_review`；聊天内的 `update_edit_task` 由觅维会话管理。
 
@@ -34,7 +36,7 @@
 
 公式推导依据使用 `fields.derivationReferences`，每组包含 `title`、`sourceNoteId` 和非空 `blockIds`。通过 `get_edit_schema` 查询 `blockType: "formula"`。修改时先 `read_block` 核对已有公式，新增或变更的每组须先完整 `read_note` 读取授权来源笔记，再 `read_block` 逐一核对所选块。通过 `propose_edit` 传入完整分组数组，省略该字段保留原值，传入 `[]` 清空。调用 `submit_review` 交由用户审阅。
 
-术语有可用关联符号时，`read_dictionary_entry` 还返回 `entry.linkedSymbol` 与 `entry.referenceWithSymbolMarkdown`。直接复制组合 Markdown 可在正文或公式解释说明同时显示术语和符号。符号读取中可用 `entry.linkedTerm` 查找术语定义。这些字段经同一个已授权资料库快照解析。
+术语有可用关联符号时，`read_dictionary_entry` 还返回 `entry.linkedSymbol` 与 `entry.referenceWithSymbolMarkdown`。直接复制组合 Markdown 可在正文或公式解释说明同时显示术语和符号。本地 MCP 1.15.0 中，`entry.linkedTerm` 只概括默认实例。`entry.linkedTerms` 最多返回前 50 个关联及实例写法，数量见 `linkedTermCount`。`term-save` 支持 `symbolBindings` 与 `symbolMatch`。使用 `x1`、`x2` 和 `x3` 分别表示右上角、右下角和右侧变量。链接同时携带指定的位置取值。保留待选公式项的 `pending`。这些字段经同一个已授权资料库快照解析。
 
 ## 对话历史中的批量审阅
 

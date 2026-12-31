@@ -6,6 +6,7 @@ import { aiBlockFields, aiFlowStepFields, aiLiteratureFields, aiMapFields, aiNot
 import { findResearchBlock } from '../domain/researchBlockTree.ts';
 import { defaultSpacerHeight } from '../domain/researchDecoration.ts';
 import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
+import { noteFolderPath } from '../ai/noteFolders.ts';
 import { localizeError, t } from '../i18n/locale.ts';
 import { useLocale } from '../i18n/react.ts';
 import { ResearchNoteLinkContext } from './ResearchNoteLinkContext.ts';
@@ -82,9 +83,12 @@ function SuggestionEditor({ id, proposal, state, disabled, onSave, onCancel, onS
   const [draft, setDraft] = useState(() => sourceOf(proposal)), current = useRef(draft);
   const [readers] = useState<Readers>(() => new Map()), [error, setError] = useState(''), [saving, setSaving] = useState(false);
   const fields = fieldsOf(proposal);
+  const library = draft.fields?.library ?? state.notes.find(note => note.id === proposal.targetId)?.library ?? 'research';
+  const folders = new Map(state.folders?.filter(folder => folder.library === library).map(folder => [folder.id, folder]));
   const decoration = fields === aiBlockFields.decoration;
   const changeField = (key: string, next: unknown) => {
     const values = { ...current.current.fields, [key]: next };
+    if (key === 'library' && 'folderId' in values && next !== library) values.folderId = '';
     if (decoration && key === 'kind') {
       if (next === 'pageBreak') delete values.height;
       else if (next === 'spacer') values.height ??= proposal.kind === 'native' ? proposal.edit.fields.height ?? defaultSpacerHeight : defaultSpacerHeight;
@@ -114,7 +118,12 @@ function SuggestionEditor({ id, proposal, state, disabled, onSave, onCancel, onS
       <fieldset disabled={disabled || saving} inert={disabled || saving} className="mewiki-ai-adjustment-fields">
         {draft.title !== undefined && <AdjustmentField name="title" value={draft.title} schema={{ type: 'string', maxLength: 1000 }} path={['title']} readers={readers} onChange={title => update({ ...current.current, title: String(title) })} />}
         {draft.content !== undefined && <AdjustmentField name="content" value={draft.content} schema={{ type: 'string', maxLength: 40000 }} path={['content']} readers={readers} onChange={content => update({ ...current.current, content: String(content) })} />}
-        {Object.entries(draft.fields ?? {}).map(([key, value]) => <AdjustmentField key={key} name={key} value={value} schema={fields[key] ?? {}} path={['fields', key]} readers={readers}
+        {Object.entries(draft.fields ?? {}).map(([key, value]) => key === 'folderId' ? <label key={key} className="mewiki-ai-adjust-field">
+          <span>{t('所属目录')}</span><select value={String(value ?? '')} onChange={event => changeField(key, event.currentTarget.value)}>
+            <option value="">{t('未归档')}</option>
+            {[...folders.keys()].map(id => <option key={id} value={id}>{noteFolderPath(folders, id)}</option>)}
+          </select>
+        </label> : <AdjustmentField key={key} name={key} value={value} schema={fields[key] ?? {}} path={['fields', key]} readers={readers}
           onChange={next => changeField(key, next)} />)}
       </fieldset>
     </ResearchNoteLinkContext.Provider>{error && <p role="alert">{localizeError(error)}</p>}

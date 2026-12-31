@@ -20,6 +20,7 @@ import { ResearchBibliography } from "./ResearchLiterature.tsx";
 import ExternalContentCard from '../integrations/ExternalContentCard.tsx';
 import ResearchCallout from "./ResearchCallout.tsx";
 import ResearchExamples from "./ResearchExamples.tsx";
+import type { ResearchSymbolEntry } from "../domain/researchDictionary.ts";
 import ResearchFormulaComposer from "./ResearchFormulaComposer.tsx";
 import ResearchMediaBlock from "./ResearchMediaBlock.tsx";
 import ResearchBookmarkBlock from "./ResearchBookmarkBlock.tsx";
@@ -42,7 +43,7 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
   onActivate: () => void; onClose: () => void; onDetach: () => void;
   onSelectBlockActions: (pane: HTMLElement, target: EventTarget | null) => void;
   onOpenNote: NonNullable<ContextType<typeof ResearchNoteLinkContext>>['openNote'];
-  onPatchBlock: (noteId: string, blockId: string, patch: Record<string, unknown>) => void;
+  onPatchBlock: (noteId: string, blockId: string, patch: Record<string, unknown>, newSymbol?: ResearchSymbolEntry) => void;
   onInsertBlock: (noteId: string, blockId: string, position: BlockInsertPosition, type: ResearchContentType, options?: BlockInsertOptions, container?: ResearchBlockContainer) => void;
   onChangeBlockType: (noteId: string, blockId: string, type: ResearchContentType) => void;
   onDeleteBlock: (block: ResearchNotebookBlock, button: HTMLButtonElement, pane: HTMLElement | null) => void;
@@ -124,7 +125,7 @@ export default function ResearchReadingPane({ pane, note, state, active, target,
     {block.type === "bookmark" && <ResearchBookmarkBlock block={block} readOnly={!editing} onPatch={patch => patchBlock(block.id, patch)} />}
     {block.type === "decoration" && <ResearchDecorationBlock block={block} readOnly={!editing} onPatch={patch => patchBlock(block.id, patch)} />}
     {isResearchRichBlock(block) && <ResearchRichBlock block={block} readOnly={!editing} onPatch={patch => patchBlock(block.id, patch)} />}
-    {block.type === "formula" && <ResearchFormulaComposer block={block} state={state} owner={{ noteId: note.id, formulaId: block.id }} readOnly={!editing} onPatch={patch => patchBlock(block.id, patch)} onOpenFormula={address => onOpenNote(address.noteId, address.formulaId)} />}
+    {block.type === "formula" && <ResearchFormulaComposer block={block} state={state} owner={{ noteId: note.id, formulaId: block.id }} readOnly={!editing} onPatch={(patch, newSymbol) => onPatchBlock(note.id, block.id, patch, newSymbol)} onOpenFormula={address => onOpenNote(address.noteId, address.formulaId)} />}
       {block.type === "examples" && <ResearchExamples block={block} readOnly={!editing} onPatch={patch => patchBlock(block.id, patch)} selectedTabId={tabs.selected[block.id]} onSelect={tabId => setTabs(current => ({ ...current, selected: { ...current.selected, [block.id]: tabId } }))} renderBlocks={(blocks, owner) => <div className="research-note-blocks">{blocks.map(child => render(child, owner))}{editing && <ResearchBlockInsert atEnd insertionLabel={t("在标签页中插入")} canInsertEvidence={canInsertEvidence} onInsert={(type, _position, options) => onInsertBlock(note.id, blocks.at(-1)?.id ?? block.id, 'below', type, options, owner)} onChangeType={() => {}} />}</div>} />}
     {block.type === "evidence" && <article className="research-evidence-block"><strong>{block.runTitle}</strong><span>t = {block.time.toFixed(6)} s</span>{block.note && <ResearchMathText text={block.note} />}</article>}
     {block.type === 'external' && <ExternalContentCard block={block} readOnly={!editing} onNote={note => patchBlock(block.id, { note })} onReplace={content => patchBlock(block.id, { ...content })} />}

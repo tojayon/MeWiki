@@ -69,7 +69,7 @@ test("creates the first term from the browsed sidebar while a note remains open"
   await expect(page.getByRole("region", { name: "术语词条详情", exact: true })).toContainText("原子概念");
 });
 
-test("shows symbols already linked to another term as unavailable in the association picker", async ({ page }) => {
+test("shows symbols already linked to another term and saves an indexed variant", async ({ page }) => {
   const state = createResearchNotebook();
   const occupied = createSymbolEntry({ name: "受控对象状态向量", notation: "\\boldsymbol{x}(t)", meaning: "受控对象在物理时刻的状态向量", slots: [] }, "term-symbol-occupied");
   const available = createSymbolEntry({ name: "自由控制量", notation: "\\boldsymbol{u}(t)", meaning: "可关联到当前术语的符号", slots: [] }, "term-symbol-available");
@@ -97,7 +97,7 @@ test("shows symbols already linked to another term as unavailable in the associa
   await picker.getByRole("searchbox", { name: "搜索关联符号", exact: true }).fill("受控对象状态向量");
   const occupiedOption = picker.getByRole("option", { name: /受控对象状态向量/ });
   await expect(occupiedOption).toBeVisible();
-  await expect(occupiedOption).toBeDisabled();
+  await expect(occupiedOption).toBeEnabled();
   await expect(occupiedOption).toContainText("已关联术语：状态变量");
 
   await picker.getByRole("searchbox", { name: "搜索关联符号", exact: true }).fill("自由控制量");
@@ -106,6 +106,16 @@ test("shows symbols already linked to another term as unavailable in the associa
   await availableOption.click();
   await expect(picker).toBeHidden();
   await expect(panel.getByRole("button", { name: "关联符号", exact: true })).toHaveAttribute("title", /自由控制量/);
+  await panel.getByRole("button", { name: "关联符号", exact: true }).click();
+  await picker.getByRole("searchbox").fill("受控对象状态向量");
+  await occupiedOption.click();
+  await panel.getByRole("textbox", { name: /右下角标/ }).fill("a");
+  await panel.getByRole("checkbox", { name: /参与匹配.*右下角标/ }).check();
+  await panel.getByRole("button", { name: "保存术语定义", exact: true }).click();
+  await expect(panel.getByRole("button", { name: "编辑术语", exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("mewiki:research-notebook")!).terms[1])).toMatchObject({
+    symbolId: occupied.id, symbolBindings: { x2: "a" }, symbolMatch: ["x2"],
+  });
 });
 
 for (const kind of ["term", "symbol"] as const) test(`opens the referenced ${kind} after leaving an earlier dictionary draft`, async ({ page }) => {
@@ -467,4 +477,35 @@ test("keeps the term on one line and uses the full detail width", async ({ page 
   const detailBox = await detail.locator(".research-term-detail").evaluate(element => element.getBoundingClientRect());
   const viewportBox = await panel.locator(".research-symbol-detail").evaluate(element => element.getBoundingClientRect());
   expect(detailBox.width / viewportBox.width).toBeGreaterThan(0.9);
+});
+
+test("symbol merge previews before applying and leaves two independently linked terms", async ({ page }) => {
+  const state = createResearchNotebook();
+  state.view = "dictionary";
+  state.open = true;
+  state.symbols = ["x", "u"].map(key => createSymbolEntry({ name: "示例 " + key, notation: "z_{" + key + "}(t)", category: "custom", meaning: key, slots: [] }, "merge-" + key));
+  state.terms = state.symbols.map(entry => ({ name: entry.name, meaning: entry.meaning, aliases: [], id: "t-" + entry.id, symbolId: entry.id }));
+  state.activeSymbolId = "merge-x";
+  state.activeTermId = undefined;
+  await page.addInitScript(value => {
+    if (!localStorage.getItem("mewiki:research-notebook")) localStorage.setItem("mewiki:research-notebook", JSON.stringify(value));
+  }, state);
+  await page.route(/\/api\/research-library(?:\?|$)/, route => route.fulfill({ json: { directory: null, file: null } }));
+  await page.goto("/");
+  const merge = page.getByRole("button", { name: "合并符号词条", exact: true });
+  await merge.click();
+  const form = page.getByRole("region", { name: "合并符号词条" });
+  await expect(form).toContainText("示例 u");
+  await form.getByRole("button", { name: "取消" }).click();
+  await merge.click();
+  await form.getByLabel("合并后名称").fill("示例合并");
+  await form.getByRole("button", { name: "确认合并" }).click();
+  await expect(page.locator(".research-symbol-title")).toHaveText("示例合并");
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("mewiki:research-notebook")!).terms)).toMatchObject([
+    { symbolId: "merge-x", symbolBindings: { x2: "x" }, symbolMatch: ["x2"] },
+    { symbolId: "merge-x", symbolBindings: { x2: "u" }, symbolMatch: ["x2"] },
+  ]);
+  await page.reload();
+  await expect(page.locator(".research-symbol-title")).toHaveText("示例合并");
+  await expect(page.locator(".symbol-linked-terms")).toContainText("示例 u");
 });

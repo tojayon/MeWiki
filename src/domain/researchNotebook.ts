@@ -73,6 +73,8 @@ import {
   type ResearchNoteLibrary,
   type ResearchNoteType,
 } from "./researchNoteLibraries.ts";
+import { normalizeResearchFolders, type ResearchFolder } from "./researchFolders.ts";
+import { isMeWikiManualNote } from "./meWikiManual.ts";
 import {
   defaultTabsAppearance,
   examplesText,
@@ -164,6 +166,8 @@ export interface ResearchNote {
   frontmatter?: ResearchFrontmatter;
   theory?: TheoryKnowledge;
   library?: ResearchNoteLibrary;
+  folderId?: string;
+  order?: number;
   researchType?: ResearchNoteType;
   basisNoteIds?: string[];
 }
@@ -178,6 +182,7 @@ export interface ResearchNotebookState {
   symbols: ResearchSymbolEntry[];
   terms?: ResearchTermEntry[];
   notes: ResearchNote[];
+  folders?: ResearchFolder[];
   imageLibrary?: ResearchLibraryImage[];
   literature?: ResearchLiteratureEntry[];
   modelLibraryVersion?: number;
@@ -803,7 +808,7 @@ function validBlockContent(value: unknown): ResearchNotebookBlock | null {
                 >["operator"],
               },
             ];
-          if (value.type === "latex" && typeof value.tex === "string" && !formulaLatexError(value.tex)) return [{ type: "latex", tex: value.tex }];
+          if (value.type === "latex" && typeof value.tex === "string" && !formulaLatexError(value.tex)) return [{ type: "latex", tex: value.tex, ...(value.pending === true ? { pending: true } : {}) }];
           if (value.type === "lineBreak") return [{ type: "lineBreak" }];
           if (value.type === "alignmentPoint")
             return [{ type: "alignmentPoint" }];
@@ -898,6 +903,8 @@ export function normalizeResearchNotebook(
     !Array.isArray(state.notes)
   )
     return fallback();
+  const folders = normalizeResearchFolders(state.folders);
+  const folderLibraries = new Map(folders.map(folder => [folder.id, folder.library]));
   const notes = state.notes.flatMap((item): ResearchNote[] => {
     if (!item || typeof item !== "object") return [];
     const note = item as Record<string, unknown>;
@@ -912,10 +919,15 @@ export function normalizeResearchNotebook(
       return valid ? [valid] : [];
     });
     const now = new Date().toISOString();
+    const library = note.library === "foundation" ? "foundation" : "research";
+    const validLocation = !isMeWikiManualNote({ id: note.id }) &&
+      (note.folderId === undefined || (typeof note.folderId === "string" && folderLibraries.get(note.folderId) === library));
     return [
       {
         id: note.id,
         title: note.title,
+        ...(validLocation && typeof note.folderId === "string" ? { folderId: note.folderId } : {}),
+        ...(validLocation && typeof note.order === "number" && Number.isSafeInteger(note.order) && note.order >= 0 ? { order: note.order } : {}),
         createdAt: typeof note.createdAt === "string" ? note.createdAt : now,
         updatedAt: typeof note.updatedAt === "string" ? note.updatedAt : now,
         blocks,
@@ -1010,6 +1022,7 @@ export function normalizeResearchNotebook(
       ? { activeTermId: state.activeTermId }
       : {}),
     notes: migratedNotes,
+    ...(Array.isArray(state.folders) ? { folders } : {}),
     ...(Array.isArray(state.imageLibrary) ? { imageLibrary: normalizeResearchImageLibrary(state.imageLibrary) } : {}),
     ...(Array.isArray(state.literature) ? { literature: normalizeLiterature(state.literature) } : {}),
     ...(state.noteFilters

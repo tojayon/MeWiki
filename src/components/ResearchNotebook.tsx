@@ -105,6 +105,7 @@ import {
 } from "../domain/researchNotebook.ts";
 import DeviceInspectorModal from "./DeviceInspectorModal.tsx";
 import ResearchPdfWindowProvider from "./ResearchPdfWindow.tsx";
+import { addSymbolEntry, type ResearchSymbolEntry } from "../domain/researchDictionary.ts";
 import ResearchFormulaComposer from "./ResearchFormulaComposer.tsx";
 import ResearchDictionary from "./ResearchDictionary.tsx";
 import ResearchSymbolBacklinks from "./ResearchSymbolBacklinks.tsx";
@@ -137,7 +138,6 @@ import {
   type FormulaAddress,
 } from "../domain/researchFormulaLinks.ts";
 import {
-  ResearchNoteListTools,
   ResearchNoteOrganizationBar,
   ResearchNoteOrganizationPanel,
   ResearchNoteTags,
@@ -158,6 +158,7 @@ import { closeWorkspaceSessionTab, moveWorkspaceTab, readWorkspaceSession, saveW
 import { activatePrimaryReadingTab, adjacentTab, importReadingTabs, transferReadingTab } from '../state/researchPaneTabs.ts';
 import { useWorkspaceScroll } from '../state/useWorkspaceScroll.ts';
 import ResearchNoteTree from "./ResearchNoteTree.tsx";
+import { useNoteBrowseMode } from "./useNoteBrowseMode.ts";
 import ResearchNoteMoreMenu, {
   type ResearchNoteMenuAction,
 } from "./ResearchNoteMoreMenu.tsx";
@@ -494,6 +495,7 @@ export default function ResearchNotebook({
   }, [contentKey]);
   const showingNoteSidebar = sidebarView === "notes" || sidebarView === "foundations";
   const sidebarNoteLibrary: ResearchNoteLibrary = sidebarView === "foundations" ? "foundation" : "research";
+  const noteBrowse = useNoteBrowseMode(workspace.profile.id, sidebarNoteLibrary, state);
   const manualSidebarState = useMemo(() => sidebarView === "manual" ? ensureMeWikiManual(state) : state, [sidebarView, state]);
   const integration = useIntegration();
   const confirmDelete = useDeleteConfirmation();
@@ -1588,7 +1590,7 @@ export default function ResearchNotebook({
     });
   };
 
-  const patchNoteBlock = (noteId: string, blockId: string, patch: Record<string, unknown>) => {
+  const patchNoteBlock = (noteId: string, blockId: string, patch: Record<string, unknown>, newSymbol?: ResearchSymbolEntry) => {
     // A blur and a settings commit can run before React renders the first change.
     const current = ensureTheoryMaps(controller.getSnapshot().notebook);
     const currentNote = current.notes.find(item => item.id === noteId);
@@ -1601,7 +1603,9 @@ export default function ResearchNotebook({
       return { ...block, ...patch } as ResearchNotebookBlock;
     });
     if (blocks === currentNote.blocks) return;
-    const next = updateResearchNote(current, noteId, { blocks });
+    const base = newSymbol ? addSymbolEntry(current, newSymbol) : current;
+    if (newSymbol && base === current) return;
+    const next = updateResearchNote(base, noteId, { blocks });
     latestState.current = next;
     onChange(next);
   };
@@ -1889,9 +1893,9 @@ export default function ResearchNotebook({
       ),
   });
 
-  const createNote = (targetLibrary: ResearchNoteLibrary = currentNoteLibrary(state)) => {
+  const createNote = (targetLibrary: ResearchNoteLibrary = currentNoteLibrary(state), folderId?: string) => {
     const next = prepareLibraryNote(
-      createResearchNote(""),
+      { ...createResearchNote(""), ...(folderId ? { folderId } : {}) },
       targetLibrary,
     );
     setReadOnly(false);
@@ -2114,9 +2118,7 @@ export default function ResearchNotebook({
           }}
           readOnly={readOnly}
           onOpenFormula={openFormula}
-          onPatch={(patch) =>
-            patchBlock(block.id, patch as Record<string, unknown>)
-          }
+          onPatch={(patch, newSymbol) => patchNoteBlock(note.id, block.id, patch, newSymbol)}
         />
       )}
       {block.type === "evidence" && (
@@ -2753,7 +2755,7 @@ export default function ResearchNotebook({
     scope: library.status === 'loading' ? null : workspaceSessionScope,
     shell: notebookShell,
     pageKey: activeImagePageKey ?? currentFormulaKey ?? currentPageKey,
-    sidebarPageKey: JSON.stringify([sidebarView, sidebarNoteLibrary, manualOpen]),
+    sidebarPageKey: JSON.stringify([sidebarView, sidebarNoteLibrary, manualOpen, ...(showingNoteSidebar && noteBrowse.folders ? ['folders'] : [])]),
     panes: synchronizedReading.panes,
     primaryTarget: contentTarget && contentTarget.noteId === note.id ? contentTarget : false,
     readingTarget,
@@ -3073,15 +3075,10 @@ export default function ResearchNotebook({
                     className="research-notebook-sidebar"
                     aria-label={t("研究笔记列表")}
                   >
-                    <ResearchNoteListTools
-                      key={`tools:${sidebarNoteLibrary}`}
-                      state={state}
-                      library={sidebarNoteLibrary}
-                      onChange={onChange}
-                      onCreateNote={() => createNote(sidebarNoteLibrary)}
-                    />
                     <ResearchNoteTree
-                      key={`tree:${sidebarNoteLibrary}`}
+                      key={noteBrowse.key}
+                      browse={noteBrowse}
+                      onCreateNote={folderId => createNote(sidebarNoteLibrary, folderId)}
                       state={state}
                       library={sidebarNoteLibrary}
                       onChange={onChange}

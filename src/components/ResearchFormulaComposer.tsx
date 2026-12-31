@@ -4,7 +4,7 @@ import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, use
 import { X, Check, Copy, Pencil, Settings, Blocks } from "lucide-react";
 import katex from "katex";
 import { Formula } from "./Formula.tsx";
-import { formulaPartsToTex, type FormulaLayout, type FormulaOperator, type FormulaOutput, type FormulaPart } from "../domain/researchDictionary.ts";
+import { formulaPartsToTex, type ResearchSymbolEntry, type FormulaLayout, type FormulaOperator, type FormulaOutput, type FormulaPart } from "../domain/researchDictionary.ts";
 import { insertFormulaPart, removeFormulaPart } from "../domain/formulaEditing.ts";
 import { renderedFormulaTex, type FormulaDerivationReference, type ResearchNotebookBlock, type ResearchNotebookState } from "../domain/researchNotebook.ts";
 import { noteEmbedSelectionError } from "../domain/researchNoteEmbed.ts";
@@ -12,6 +12,7 @@ import { FormulaDerivationReferences, FormulaDerivationSettings } from "./Formul
 import { formulaMetadataError, formulaSourceError, type FormulaAddress } from "../domain/researchFormulaLinks.ts";
 import { FormulaReadSurface, FormulaResultSettings, FormulaSymbolPopover } from "./ResearchFormulaRelations.tsx";
 import { useFormulaPopover } from "./useFormulaPopover.ts";
+import { PendingSymbolPicker } from "./PendingSymbolPicker.tsx";
 import { ResearchFormulaItemEditor } from "./ResearchFormulaItemEditor.tsx";
 import { FORMULA_CLIPBOARD_MIME, cloneFormulaParts, formulaTransferError, moveFormulaSelection, normalizeFormulaSelection, parseFormulaClipboardData, replaceFormulaSelection, serializeFormulaSelection, type FormulaClipboardParseResult, type FormulaRange } from "../domain/formulaTransfer.ts";
 import { FormulaCaretSurface, type FormulaSurfaceApi } from "./ResearchFormulaCaretSurface.tsx";
@@ -105,7 +106,7 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
   readOnly?: boolean;
   preview?: boolean;
   previewReferences?: boolean;
-  onPatch: (patch: Partial<FormulaBlock>) => void;
+  onPatch: (patch: Partial<FormulaBlock>, newSymbol?: ResearchSymbolEntry) => void;
   onOpenFormula: (address: FormulaAddress) => void;
   onComplete?: () => void;
 }) {
@@ -222,8 +223,9 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
     setError("");
   };
   const takeSnapshot = (): FormulaSnapshot => ({ parts: cloneFormulaParts(parts), layout, position, selection: selection ? { ...selection } : null });
-  const commit = (next: FormulaPart[], caret: number, nextLayout = layout, nextSelection: FormulaRange | null = null, record = true, keepEditorOpen = false) => {
-    const current = currentFormula.current;
+  const commit = (next: FormulaPart[], caret: number, nextLayout = layout, nextSelection: FormulaRange | null = null, record = true, keepEditorOpen = false, newSymbol?: ResearchSymbolEntry) => {
+    const latest = currentFormula.current;
+    const current = newSymbol ? { ...latest, state: { ...latest.state, symbols: [...latest.state.symbols, newSymbol] } } : latest;
     const issue = formulaTransferError(next, current.state, current.owner, nextLayout);
     if (issue) { setError(issue); return false; }
     const tex = formulaPartsToTex(next, current.state.symbols, nextLayout).tex;
@@ -236,7 +238,7 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
     const nextParts = cloneFormulaParts(next);
     const nextPosition = Math.max(0, Math.min(next.length, caret));
     currentFormula.current = { ...current, parts: nextParts, layout: nextLayout, fingerprint: history.current.expected, position: nextPosition, selection: nextSelection };
-    onPatch({ parts: nextParts, layout: nextLayout, tex });
+    onPatch({ parts: nextParts, layout: nextLayout, tex }, newSymbol);
     setPosition(nextPosition);
     setSelection(nextSelection);
     selectionAnchor.current = nextSelection?.start ?? null;
@@ -266,6 +268,15 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
       return;
     }
     current.commit(result.parts, result.caret);
+  };
+  const resolvePending = (part: FormulaEditablePart, newSymbol?: ResearchSymbolEntry) => {
+    const session = activeSession.current, current = currentFormula.current;
+    if (!session || session.snapshot !== current.fingerprint) {
+      setError("公式内容已变更，请关闭面板后重新选择编辑位置。");
+      return;
+    }
+    const next = current.parts.map((item, index) => index === session.index ? part : item);
+    commit(next, session.index + 1, current.layout, null, true, false, newSymbol);
   };
   const save = (part: FormulaEditablePart) => {
     const session = activeSession.current, current = currentFormula.current;
@@ -490,9 +501,12 @@ export default function ResearchFormulaComposer({ block, state, owner, readOnly 
       {inspection && parts[inspection.index]?.type === "symbol" && <FormulaSymbolPopover key={inspection.index} state={state} owner={owner} part={parts[inspection.index] as Extract<FormulaPart, { type: "symbol" }>} target={inspection.target} onCancel={closeInspection} onOpenFormula={openFormula} onOpenRecipe={openRecipePanel ? () => {
         openRecipePanel({ owner, part: parts[inspection.index] as Extract<FormulaPart, { type: "symbol" }>, target: inspection.target }); closeInspection();
       } : undefined} />}
-      {!readOnly && active && draft && <ResearchFormulaItemEditor key={active.id} part={draft} mode={active.mode} state={state} owner={owner} initialQuery={active.query} error={localizeError(error)} onOpenFormula={openFormula}
+      {!readOnly && active && draft && (draft.type === "latex" && draft.pending
+        ? <PendingSymbolPicker key={active.id} tex={draft.tex} symbols={state.symbols} getAnchor={() => active.anchor}
+          error={error} onCancel={close} onSave={resolvePending} onEdit={() => setDraft({ type: "latex", tex: draft.tex })} />
+        : <ResearchFormulaItemEditor key={active.id} part={draft} mode={active.mode} state={state} owner={owner} initialQuery={active.query} error={localizeError(error)} onOpenFormula={openFormula}
         getAnchor={() => active.anchor}
-        onCancel={close} onSave={save} onDelete={active.mode === "edit" ? () => removeAt(active.index) : undefined} />}
+        onCancel={close} onSave={save} onDelete={active.mode === "edit" ? () => removeAt(active.index) : undefined} />)}
     </div>
   );
 }

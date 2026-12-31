@@ -4,6 +4,7 @@ import { readableAiNote } from './readable.ts';
 import { flattenResearchBlocks } from '../domain/researchBlockTree.ts';
 import { researchNoteLinkUrl } from '../domain/researchNoteLinks.ts';
 import type { ResearchNote } from '../domain/researchNotebook.ts';
+import { noteFolderInfo, noteFolderPath, readableNoteFolders } from './noteFolders.ts';
 
 export const aiSearchPageFields = (max: number) => ({ offset: { type: 'integer', minimum: 0, maximum: 1000000 }, limit: { type: 'integer', minimum: 1, maximum: max } });
 export const aiNoteLibraryField = { type: 'string', enum: ['foundation', 'research'] };
@@ -16,8 +17,20 @@ function page<T>(context: AiToolContext, items: T[], args: Record<string, unknow
 const lower = (text: string) => text.toLocaleLowerCase();
 export function listAiNotes(context: AiToolContext, args: Record<string, unknown>) {
   const query = typeof args.query === 'string' ? lower(args.query.trim()) : '';
-  const items = context.state.notes.filter(note => context.noteIds.has(note.id) && matchesLibrary(note, args.library) && lower(`${note.title} ${note.tags?.join(' ')}`).includes(query))
-    .sort((a, b) => a.id.localeCompare(b.id)).map(note => ({ id: note.id, title: note.title.slice(0, 1000), library: noteLibrary(note), tags: note.tags?.slice(0, 50).map(tag => tag.slice(0, 100)), url: researchNoteLinkUrl(note.id) }));
+  const folders = readableNoteFolders(context);
+  if (args.foldersOnly) {
+    const items = [...folders.values()].filter(folder => args.library === undefined || folder.library === args.library)
+      .map(({ id, parentId, name, library }) => ({ id, parentId, name: name.slice(0, 1000), library, path: noteFolderPath(folders, id).slice(0, 1000) }))
+      .filter(folder => lower(folder.path).includes(query) || lower(folder.name).includes(query))
+      .sort((a, b) => a.path.localeCompare(b.path) || a.id.localeCompare(b.id));
+    return page(context, items, args, 50);
+  }
+  const items = context.state.notes.filter(note => context.noteIds.has(note.id) && matchesLibrary(note, args.library))
+    .flatMap(note => {
+      const info = noteFolderInfo(folders, note);
+      if (!lower([note.title, ...(note.tags ?? []), info.folderPath].join(' ')).includes(query)) return [];
+      return [{ id: note.id, title: note.title.slice(0, 1000), library: noteLibrary(note), ...info, tags: note.tags?.slice(0, 50).map(tag => tag.slice(0, 100)), url: researchNoteLinkUrl(note.id) }];
+    }).sort((a, b) => a.id.localeCompare(b.id));
   return page(context, items, args, 50);
 }
 export function searchAiNotes(context: AiToolContext, args: Record<string, unknown>) {
@@ -25,6 +38,7 @@ export function searchAiNotes(context: AiToolContext, args: Record<string, unkno
   if (!query || query.length > 200) throw new Error('请输入 1～200 字的检索词。');
   const words = query.split(/\s+/).filter(Boolean), matches = (text: string) => words.every(word => lower(text).includes(word));
   const allowed = context.state.notes.filter(note => context.noteIds.has(note.id));
+  const folders = readableNoteFolders(context);
   const items = allowed.filter(note => matchesLibrary(note, args.library)).flatMap(note => {
     const blocks = flattenResearchBlocks(note.blocks).flatMap(block => {
       const own = block.type === 'examples' ? { ...block, tabs: block.tabs.map(tab => ({ ...tab, blocks: [] })) }
@@ -37,7 +51,7 @@ export function searchAiNotes(context: AiToolContext, args: Record<string, unkno
     const titleMatch = matches(note.title), tagMatch = matches(note.tags?.join(' ') ?? '');
     if (!titleMatch && !tagMatch && !blocks.length) return [];
     const score = (lower(note.title) === query ? 120 : titleMatch ? 60 : 0) + (tagMatch ? 30 : 0) + Math.min(20, blocks.length * 2);
-    return [{ id: note.id, title: note.title.slice(0, 1000), library: noteLibrary(note), url: researchNoteLinkUrl(note.id), score, excerpt: blocks[0]?.excerpt ?? note.title.slice(0, 400), matches: blocks.slice(0, 3), matchCount: blocks.length }];
+    return [{ id: note.id, title: note.title.slice(0, 1000), library: noteLibrary(note), ...noteFolderInfo(folders, note), url: researchNoteLinkUrl(note.id), score, excerpt: blocks[0]?.excerpt ?? note.title.slice(0, 400), matches: blocks.slice(0, 3), matchCount: blocks.length }];
   }).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
   const result = page(context, items, args, 20);
   result.items.forEach(note => context.sourceIds.add(note.id));

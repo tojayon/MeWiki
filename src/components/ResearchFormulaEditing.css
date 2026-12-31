@@ -1,3 +1,7 @@
+.research-formula-pending {
+  background: repeating-linear-gradient(to right, #df8b38 0 4px, transparent 4px 7px) left bottom / 100% 1px no-repeat;
+}
+
 .research-formula-interactive-expression {
   user-select: none;
   -webkit-user-select: none;
@@ -85,3 +89,27 @@
   line-height: 1.5;
 }
 .research-formula-transfer-status { margin: 3px 0 0; }
+
+.research-formula-inline-editor.formula-pending-picker {
+  width: min(300px, calc(100vw - 24px));
+  padding: 10px;
+  gap: 4px;
+}
+.formula-pending-picker > button, .formula-pending-actions button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 30px;
+  gap: 10px;
+  padding: 4px 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.formula-pending-picker button:hover { background: var(--mewiki-ui-hover, #f2f5f9); }
+.formula-pending-actions { border-top: 1px solid var(--mewiki-ui-border); padding-top: 4px; }
+.formula-pending-picker form, .formula-pending-picker label { display: grid; gap: 6px; }
+.formula-pending-picker input, .formula-pending-picker textarea { min-width: 0; padding: 6px; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; }

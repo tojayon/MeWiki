@@ -6,6 +6,8 @@ import { resolveSymbolEntry, type ResearchSymbolEntry } from "./researchDictiona
 import type { ResearchNote, ResearchNotebookBlock, ResearchNotebookState } from "./researchNotebook.ts";
 import { flattenResearchBlocks } from "./researchBlockTree.ts";
 import { invalidateResearchReviews } from "./researchNoteOrganization.ts";
+import { formulaLatexError } from "./formulaLatex.ts";
+import { matchesSymbolPosition, positionValue, symbolPositions } from "./researchSymbolPositions.ts";
 import { normalizeResearchTags } from "./researchTags.ts";
 
 export type ResearchTermStatus = "active" | "deprecated";
@@ -32,6 +34,10 @@ export interface ResearchTermEntry {
   meaning: string;
   atoms?: ResearchTermAtom[];
   symbolId?: string;
+  /** Display overrides. Missing slots inherit the symbol defaults. */
+  symbolBindings?: Record<string, string>;
+  /** Only these explicitly bound slots participate in reverse lookup. */
+  symbolMatch?: string[];
   tags?: string[];
   scope?: string;
   status?: ResearchTermStatus;
@@ -82,6 +88,20 @@ function normalizeTermAtoms(value: unknown): ResearchTermAtom[] | undefined {
   return [...result.values()];
 }
 
+function symbolOverrides(value: unknown) {
+  if (!value || typeof value !== "object") return;
+  const fields = value as Record<string, unknown>;
+  const pairs = symbolPositions.flatMap(({ key }) => typeof fields[key] === "string" ? [[key, fields[key] as string]] : []);
+  return pairs.length ? Object.fromEntries(pairs) as Record<string, string> : undefined;
+}
+
+function termLink(entry: Pick<ResearchTermEntry, "symbolId" | "symbolBindings" | "symbolMatch">) {
+  if (!entry.symbolId || !validReferenceId(entry.symbolId)) return {};
+  const symbolBindings = symbolOverrides(entry.symbolBindings);
+  const symbolMatch = symbolPositions.map(slot => slot.key).filter(key => entry.symbolMatch?.includes(key));
+  return { symbolId: entry.symbolId, ...(symbolBindings && { symbolBindings }), ...(symbolMatch.length && { symbolMatch }) };
+}
+
 export function createTermEntry(
   entry: Omit<ResearchTermEntry, "id">,
   id = createId(),
@@ -95,7 +115,7 @@ export function createTermEntry(
     aliases: aliasEntries ? aliasEntries.map(alias => alias.name) : [...new Set(entry.aliases.map(alias => alias.trim()).filter(Boolean))],
     ...(aliasEntries ? { aliasEntries } : {}),
     meaning: entry.meaning.trim(),
-    ...(entry.symbolId && validReferenceId(entry.symbolId) ? { symbolId: entry.symbolId } : {}),
+    ...termLink(entry),
     ...(atoms?.length ? { atoms } : {}),
     ...(entry.tags?.length ? { tags: normalizeResearchTags(entry.tags) } : {}),
     ...(entry.scope?.trim() ? { scope: entry.scope.trim() } : {}),
@@ -108,7 +128,16 @@ const comparable = (value: string) => value.trim().toLocaleLowerCase();
 export function termEntryError(entry: ResearchTermEntry, existing: readonly ResearchTermEntry[], symbols?: readonly ResearchSymbolEntry[]): string | null {
   if (!entry.name.trim() || !entry.meaning.trim()) return "术语名称和含义不能为空";
   if (entry.symbolId) {
-    if (existing.some(term => term.id !== entry.id && term.symbolId === entry.symbolId)) return "此符号已关联其他术语";
+    const keys = entry.symbolMatch ?? [];
+    if (keys.some(key => !entry.symbolBindings?.[key]?.trim()) || new Set(keys).size !== keys.length)
+      return "请填写参与匹配的角标或变量";
+    const symbol = symbols?.find(item => item.id === entry.symbolId);
+    if (symbol && entry.symbolBindings && formulaLatexError(resolveSymbolEntry(symbol, termSymbolBindings(symbol, entry.symbolBindings)).tex))
+      return "关联符号的角标或变量无效";
+    const conflict = existing.some(term => term.id !== entry.id && term.symbolId === entry.symbolId &&
+      (term.symbolMatch?.length ?? 0) === keys.length && keys.every(key => term.symbolMatch?.includes(key) &&
+        positionValue(term.symbolBindings?.[key] ?? "") === positionValue(entry.symbolBindings?.[key] ?? "")));
+    if (conflict) return keys.length ? "此符号的相同角标已关联其他术语" : "此符号已关联其他术语";
     if (!validReferenceId(entry.symbolId) || symbols && !symbols.some(symbol => symbol.id === entry.symbolId) &&
       !existing.some(term => term.id === entry.id && term.symbolId === entry.symbolId)) return "关联的符号不存在";
   }
@@ -148,6 +177,8 @@ export function normalizeTermEntries(value: unknown): ResearchTermEntry[] {
       ...(Array.isArray(record.aliasEntries) ? { aliasEntries: normalizeTermAliases(record.aliasEntries) } : {}),
       meaning: record.meaning,
       ...(typeof record.symbolId === "string" ? { symbolId: record.symbolId } : {}),
+      symbolBindings: symbolOverrides(record.symbolBindings),
+      symbolMatch: Array.isArray(record.symbolMatch) ? record.symbolMatch : undefined,
       atoms: normalizeTermAtoms(record.atoms),
       tags: Array.isArray(record.tags) ? normalizeResearchTags(record.tags) : undefined,
       ...(typeof record.scope === "string" ? { scope: record.scope } : {}),
@@ -230,7 +261,10 @@ export function dictionaryReferenceUrl(kind: DictionaryReferenceKind, id: string
     const selection = termReferenceSelection(`${base}?${new URLSearchParams(bindings)}`);
     if (selection.form !== "name") query.set("display", selection.form);
     if (selection.form === "alias" && selection.aliasId) query.set("alias", selection.aliasId);
-    if (selection.symbolId) query.set("symbol", selection.symbolId);
+    if (selection.symbolId) {
+      query.set("symbol", selection.symbolId);
+      for (const [key, value] of Object.entries(selection.symbolBindings ?? {})) query.set(key, value);
+    }
   }
   const encoded = query.toString();
   return encoded ? `${base}?${encoded}` : base;
@@ -250,30 +284,45 @@ export function dictionaryReferenceMarkdown(
 }
 
 export type TermReferenceForm = "name" | "full" | "english" | "english-abbreviation" | "chinese-abbreviation" | "alias";
-export interface TermReferenceSelection { form: TermReferenceForm; aliasId?: string; symbolId?: string }
+export interface TermReferenceSelection { form: TermReferenceForm; aliasId?: string; symbolId?: string; symbolBindings?: Record<string, string> }
 
 export function termReferenceSelection(url: string | undefined): TermReferenceSelection {
   if (dictionaryReferenceKind(url) !== "term") return { form: "name" };
   const query = new URLSearchParams(url?.split("?", 2)[1] ?? "");
   const form = query.get("display");
   const symbolId = query.get("symbol");
-  const symbol = symbolId && validReferenceId(symbolId) ? { symbolId } : {};
+  const symbol = termLink({ symbolId: symbolId ?? undefined, symbolBindings: Object.fromEntries(query) });
   if (form === "full" || form === "english" || form === "english-abbreviation" || form === "chinese-abbreviation") return { form, ...symbol };
   const aliasId = query.get("alias");
   if (form === "alias" && aliasId && validReferenceId(aliasId)) return { form, aliasId, ...symbol };
   return { form: "name", ...symbol };
 }
 
-export function termForSymbol(terms: readonly ResearchTermEntry[] | undefined, symbolId: string) {
-  return terms?.find(term => term.symbolId === symbolId);
+export function termForSymbol(terms: readonly ResearchTermEntry[] | undefined, symbolId: string, bindings?: Record<string, string>) {
+  const linked = terms?.filter(term => term.symbolId === symbolId) ?? [];
+  const matches = linked.filter(term => !term.symbolMatch?.length || bindings && term.symbolMatch.every(key => {
+    const expected = term.symbolBindings?.[key];
+    return !!expected && matchesSymbolPosition(key, expected, bindings[key] ?? "");
+  }));
+  // Prefer explicit matches, then the most specific one. Never choose by list order.
+  const score = (term: ResearchTermEntry) => {
+    const keys = term.symbolMatch ?? [];
+    const exact = keys.filter(key => positionValue(term.symbolBindings?.[key] ?? "") === positionValue(bindings?.[key] ?? ""));
+    return keys.length * (symbolPositions.length + 1) + exact.length;
+  };
+  const best = matches.sort((a, b) => score(b) - score(a));
+  return best.length > 1 && score(best[0]) === score(best[1]) ? undefined : best[0];
+}
+
+export function termSymbolBindings(entry: ResearchSymbolEntry, overrides?: Record<string, string>): Record<string, string> {
+  return { ...Object.fromEntries(entry.slots.map(slot => [slot.key, slot.defaultValue])), ...overrides };
 }
 
 export function resolveTermReferenceSymbol(selection: TermReferenceSelection, symbols: readonly ResearchSymbolEntry[]) {
   if (!selection.symbolId) return;
   const entry = symbols.find(symbol => symbol.id === selection.symbolId);
   if (!entry) return;
-  const bindings = Object.fromEntries(entry.slots.map(slot => [slot.key, slot.defaultValue]));
-  return { entry, ...resolveSymbolEntry(entry, bindings) };
+  return { entry, ...resolveSymbolEntry(entry, termSymbolBindings(entry, selection.symbolBindings)) };
 }
 
 export function formatTermReference(entry: ResearchTermEntry, selection: TermReferenceSelection = { form: "name" }): string {
@@ -303,7 +352,7 @@ export function termReferenceFormats(entry: ResearchTermEntry): TermReferenceSel
 export function termReferenceMarkdown(entry: ResearchTermEntry, selection: TermReferenceSelection = { form: "name" }) {
   return dictionaryReferenceMarkdown("term", entry, formatTermReference(entry, selection), {
     display: selection.form, ...(selection.aliasId ? { alias: selection.aliasId } : {}),
-    ...(selection.symbolId ? { symbol: selection.symbolId } : {}),
+    ...(selection.symbolId ? { symbol: selection.symbolId, ...(selection.symbolBindings ?? (entry.symbolId === selection.symbolId ? entry.symbolBindings : undefined)) } : {}),
   });
 }
 

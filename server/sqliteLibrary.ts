@@ -334,6 +334,17 @@ function update(
       put("order", kind, ids);
     }
   }
+  // assertChangeSet checks only the changed notes. A settings-only removal
+  // must not orphan unmodified notes (including deferred bodies).
+  if (delta.settings && prev?.folders?.length) {
+    const scopes = new Map(settings.folders?.map(folder => [folder.id, folder.library]));
+    if (prev.folders.some(folder => scopes.get(folder.id) !== folder.library)) {
+      for (const row of db.prepare("SELECT json_extract(metadata, '$.note.folderId') AS folderId, foundation FROM note_catalog").iterate()) {
+        if (row.folderId !== null && scopes.get(String(row.folderId)) !== (row.foundation ? "foundation" : "research"))
+          throw new ResearchLibraryError("笔记所属目录不存在或不在同一分区。");
+      }
+    }
+  }
   const count = db.prepare(
     "SELECT count(*) AS n FROM entities WHERE kind=? AND until IS NULL",
   );

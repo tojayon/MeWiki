@@ -145,3 +145,10 @@
   .research-symbol-header > .research-note-header-actions { overflow: visible; }
   .research-symbol-header > .research-note-header-actions > .research-page-tools { flex: 1 1 auto; width: max-content; min-width: 0; }
 }
+
+.symbol-linked-terms { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.symbol-linked-terms button[aria-pressed="true"] { color: var(--mewiki-ui-blue, #2563eb); background: var(--mewiki-ui-hover, #edf3fe); }
+
+.research-symbol-detail .symbol-merge { max-width: 530px; display: flex; flex-direction: column; align-items: stretch; gap: 12px; margin: 0 auto; padding: 22px; }
+.symbol-merge .research-formula-inline-editor-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.symbol-merge .research-formula-inline-editor-actions button { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: 4px; border: 1px solid var(--mewiki-ui-border); cursor: pointer; }

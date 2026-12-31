@@ -1,8 +1,8 @@
 import { useIndexedNotes } from "../state/useIndexedNotes.ts";
 import { useLocale } from "../i18n/react.ts";
 import { t } from "../i18n/locale.ts";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, FilterX, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Check, FilterX, FolderTree, Tags, X } from "lucide-react";
 import type { ResearchNotebookState } from "../domain/researchNotebook.ts";
 import { defaultResearchNoteFilters, filterResearchNotes } from "../domain/researchNoteOrganization.ts";
 import { buildResearchTagTree } from "../domain/researchTags.ts";
@@ -11,6 +11,11 @@ import { useFormulaPopover } from "./useFormulaPopover.ts";
 import ResearchClassifiedList from "./ResearchClassifiedList.tsx";
 import { researchNoteChoice } from './researchChoices.ts';
 import { isMeWikiManualNote } from "../domain/meWikiManual.ts";
+import { ResearchNoteListTools } from "./ResearchNoteManagement.tsx";
+import ResearchFolderTree from "./ResearchFolderTree.tsx";
+import "./ResearchFolderTree.css";
+
+import type { useNoteBrowseMode } from "./useNoteBrowseMode.ts";
 
 function RenameNoteTagPopover({ state, library, path, trigger, onChange, onClose }: {
   state: ResearchNotebookState;
@@ -64,9 +69,11 @@ function RenameNoteTagPopover({ state, library, path, trigger, onChange, onClose
   </div>;
 }
 
-export default function ResearchNoteTree({ state, library = currentNoteLibrary(state), onChange, onOpenNote }: {
+export default function ResearchNoteTree({ state, library = currentNoteLibrary(state), browse, onCreateNote, onChange, onOpenNote }: {
   state: ResearchNotebookState;
   library?: ResearchNoteLibrary;
+  browse: ReturnType<typeof useNoteBrowseMode>;
+  onCreateNote: (folderId?: string) => void;
   onChange: (state: ResearchNotebookState) => void;
   onOpenNote: (id: string) => void;
 }) {
@@ -82,16 +89,30 @@ export default function ResearchNoteTree({ state, library = currentNoteLibrary(s
       (index.match(note) ?? filterResearchNotes([note],filters).length > 0))
       .map(note => researchNoteChoice(note,{},locale));
   },[state.notes,library,filters,query,locale,index]);
-  const branches = useMemo(() => buildResearchTagTree(choices, filters.tag), [choices, filters.tag]);
-  return <><ResearchClassifiedList choices={choices} branches={branches} foldingItems={foldingItems} selectedId={state.activeNoteId} activeTags={state.notes.find(note => note.id === state.activeNoteId)?.tags} navigation
+  const branches = useMemo(() => browse.folders ? [] : buildResearchTagTree(choices, filters.tag), [choices, filters.tag, browse.folders]);
+  const active = foldingItems.find(note => note.id === state.activeNoteId && getNoteLibrary(note) === library);
+  const tools = (actions?: ReactNode) => <ResearchNoteListTools state={state} library={library} onChange={onChange}
+    onCreateNote={() => onCreateNote(browse.folders ? active?.folderId : undefined)}>
+    <div className="research-folder-tools">
+      <button type="button" data-ui="icon-action" aria-label={t("目录视图")} title={t("目录视图")}
+        aria-pressed={browse.folders} onClick={() => browse.select(true)}><FolderTree size={16} /></button>
+      <button type="button" data-ui="icon-action" aria-label={t("标签视图")} title={t("标签视图")}
+        aria-pressed={!browse.folders} onClick={() => browse.select(false)}><Tags size={15} /></button>
+      {actions}
+    </div>
+  </ResearchNoteListTools>;
+  const empty = index.error ? <p role="alert">{index.error}</p> : index.pending ? <p role="status">{t("正在读取本地资料库…")}</p> : <div className="research-note-no-results"><p>{t("没有符合条件的笔记")}</p>
+      <button data-ui="icon-action" className="research-small-button" onClick={() => onChange(setLibraryFilters(state, { ...defaultResearchNoteFilters }, library))} aria-label={t("清除筛选")} title={t("清除筛选")}><FilterX size={15} /></button>
+    </div>;
+  if (browse.folders) return <ResearchFolderTree state={state} library={library} choices={choices} active={active} tools={tools}
+    storageKey={browse.key + ':folds'} onCreateNote={onCreateNote} onChange={onChange} onOpenNote={onOpenNote} empty={empty} />;
+  return <>{tools()}<ResearchClassifiedList choices={choices} branches={branches} foldingItems={foldingItems} selectedId={state.activeNoteId} activeTags={active?.tags} navigation
     onRenameTag={(path, trigger) => setRename({ path, trigger })}
     filtering={!!filters.query.trim() || filters.status !== "all" || !!filters.tag}
     filterKey={JSON.stringify([filters.query.trim().toLocaleLowerCase(), filters.status, filters.tag.toLocaleLowerCase()])}
     storageKey="mewiki:research-note-tree-folds" label={t("筛选后的研究笔记")}
     onSelect={choice => onOpenNote(choice.id)}
-    empty={index.error ? <p role="alert">{index.error}</p> : index.pending ? <p role="status">{t("正在读取本地资料库…")}</p> : <div className="research-note-no-results"><p>{t("没有符合条件的笔记")}</p>
-      <button data-ui="icon-action" className="research-small-button" onClick={() => onChange(setLibraryFilters(state, { ...defaultResearchNoteFilters }, library))} aria-label={t("清除筛选")} title={t("清除筛选")}><FilterX size={15} /></button>
-    </div>} />
+    empty={empty} />
     {rename && <RenameNoteTagPopover key={rename.path} {...rename} state={state} library={library}
       onChange={onChange} onClose={() => setRename(null)} />}
   </>;

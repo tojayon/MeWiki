@@ -12,7 +12,7 @@ export function ResearchTermReferenceSymbolToggle({ term, symbolId, onChange }: 
   onChange: (symbolId: string | undefined) => void;
 }) {
   const symbols = useContext(ResearchNoteLinkContext)?.symbols ?? [];
-  const linked = resolveTermReferenceSymbol({ form: "name", symbolId: term.symbolId }, symbols);
+  const linked = resolveTermReferenceSymbol({ form: "name", symbolId: term.symbolId, symbolBindings: term.symbolBindings }, symbols);
   if (!linked && !symbolId) return null;
   return <label className="research-reference-action" title={t("附带关联符号")}>
     <input type="checkbox" aria-label={t("附带关联符号")} checked={!!symbolId} onChange={event => onChange(event.target.checked ? linked?.entry.id : undefined)} />
@@ -26,7 +26,7 @@ export function ResearchTermReferenceSymbolPreview({ term, selection, symbolId }
   symbolId?: string;
 }) {
   const symbols = useContext(ResearchNoteLinkContext)?.symbols ?? [];
-  const attached = resolveTermReferenceSymbol({ form: "name", symbolId }, symbols);
+  const attached = resolveTermReferenceSymbol({ form: "name", symbolId, symbolBindings: selection.symbolBindings ?? (symbolId === term.symbolId ? term.symbolBindings : undefined) }, symbols);
   return <>
     <p className="research-reference-preview" aria-label={t("本次引用预览")}>
       {formatTermReference(term, selection)}{attached && <> <Formula tex={attached.tex} /></>}

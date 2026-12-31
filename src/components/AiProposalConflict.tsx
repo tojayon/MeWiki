@@ -8,7 +8,7 @@ import { t } from '../i18n/locale.ts';
 import ResearchReadOnlyContent from './ResearchReadOnlyContent.tsx';
 import ResearchMarkdown from './ResearchMarkdown.tsx';
 import { ResearchNoteLinkContext } from './ResearchNoteLinkContext.ts';
-import { aiReviewFieldLabel, reviewEntryValue } from './aiReviewFieldLabels.ts';
+import { aiReviewFieldLabel, reviewEntryValue, reviewFolderName } from './aiReviewFieldLabels.ts';
 import { suggestedFields } from '../ai/reviewMerge.ts';
 
 /** Conflicts stay read-only; the three snapshots explain why approval is blocked. */
@@ -45,7 +45,9 @@ export default function AiProposalConflict({ proposal, preview, state, onOpenNot
       if (blockId) return block ? <ResearchReadOnlyContent block={block} note={note} state={state} onOpenNote={onOpenNote} staticView /> : <p>{t('来源内容已移除')}</p>;
       if (proposal.kind === 'native' && proposal.edit.action === 'note-update') {
         const metadata: Record<string, unknown> = { ...getResearchNoteMetadata(note), frontmatter: note.frontmatter };
-        return Object.keys(proposal.edit.fields).map(field => <ResearchMarkdown key={field} text={typeof metadata[field] === 'string' ? metadata[field] as string : JSON.stringify(metadata[field] ?? null)} />);
+        return Object.keys(proposal.edit.fields).map(field => field === 'folderId'
+          ? <div key={field}>{t('所属目录')} · {reviewFolderName(state, note.folderId)}</div>
+          : <ResearchMarkdown key={field} text={typeof metadata[field] === 'string' ? metadata[field] as string : JSON.stringify(metadata[field] ?? null)} />);
       }
       return <><h2>{note.title}</h2>{note.blocks.map(block => <ResearchReadOnlyContent key={block.id} block={block} note={note} state={state} onOpenNote={onOpenNote} staticView />)}</>;
     }

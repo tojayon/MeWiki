@@ -46,10 +46,11 @@ export function combineInsertionDraft(state: ResearchNotebookState, proposal: Ai
   const { edit, targetId } = proposal;
   const after = runNativeEdit(state, child).notes.find(note => note.id === targetId)!;
   if (edit.action === 'note-create') {
-    if (child.action === 'note-update' && Object.keys(child.fields).some(key => !['title', 'tags', 'library'].includes(key)))
-      throw new Error('新笔记送审前只能修改标题、标签和所属分类。');
-    return { ...proposal, title: after.title, edit: { ...edit, fields: { ...edit.fields, title: after.title, tags: after.tags,
-      library: after.library ?? edit.fields.library }, noteBlocks: after.blocks } };
+    if (child.action === 'note-update' && Object.keys(child.fields).some(key => !['title', 'tags', 'library', 'folderId'].includes(key)))
+      throw new Error('新笔记送审前只能修改标题、标签、所属分区和目录。');
+    const { folderId: _folderId, ...fields } = edit.fields;
+    return { ...proposal, title: after.title, edit: { ...edit, fields: { ...fields, title: after.title, tags: after.tags,
+      library: after.library ?? edit.fields.library, ...(after.folderId ? { folderId: after.folderId } : {}) }, noteBlocks: after.blocks } };
   }
   const root = findResearchBlock(after.blocks, edit.action === 'block-insert' ? edit.generatedId : edit.blockId!)?.block;
   if (!root) throw new Error('草稿的目标内容已不存在。');

@@ -9,10 +9,16 @@ const symbol = (entryId: string, x2 = "", x3 = ""): FormulaPart => ({ type: "sym
 const op = (operator: Extract<FormulaPart, { type: "operator" }>["operator"]): FormulaPart => ({ type: "operator", operator });
 const source = { noteId: "formula-input-note", formulaId: "definition", outputId: "state-output" };
 
-async function openInputNote(page: Page, tags: Record<string, string[]> = {}, explanation?: string, includeLegacyTex = false, mainParts?: FormulaPart[]) {
+async function openInputNote(page: Page, tags: Record<string, string[]> = {}, explanation?: string, includeLegacyTex = false, mainParts?: FormulaPart[], variants = false) {
   const state = createResearchNotebook();
   state.terms = [{ id: "formula-state", name: "状态变量", aliases: [], meaning: "描述系统状态的量。", tags: [] }];
   state.symbols = state.symbols.map(entry => tags[entry.id] ? { ...entry, tags: tags[entry.id] } : entry);
+  if (variants) {
+    const base = state.symbols.find(item => item.id === "example-vector")!;
+    state.symbols.push(...["x", "u"].map(key => ({ ...base, id: "sample-" + key, name: "轨迹差 " + key,
+      notation: "\\boldsymbol{z}^{[x1]}_{[x2]}[x3]", slots: base.slots.map(slot => ({ ...slot,
+        defaultValue: slot.key === "x2" ? key : slot.key === "x3" ? "(t)" : "" })) })));
+  }
   const first = symbol("example-vector", "j", "(t)");
   const blocks: ResearchNotebookBlock[] = [
     { id: "main", type: "formula", tex: "", caption: "可编辑公式", conditions: explanation, showExplanation: mainParts ? true : undefined, parts: mainParts ?? [{ ...first, source } as FormulaPart, op("plus"), symbol("example-input", "k", "(s)")] },
@@ -994,7 +1000,7 @@ test("deleting an individual formula item from its editor needs no confirmation"
   await expect.poll(() => savedParts(page)).toEqual(original);
 });
 
-test("native paste refuses self references, invalid custom data and ambiguous text without replacing content", async ({ page, context }) => {
+test("native paste refuses self references and invalid custom data but preserves unknown TeX", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const panel = await openInputNote(page), block = formula(panel);
   await edit(block); await selectFirst(block); await page.keyboard.press("Control+c");
@@ -1009,7 +1015,9 @@ test("native paste refuses self references, invalid custom data and ambiguous te
   await expect(definition.getByRole("alert")).toContainText("损坏");
   expect(await savedParts(page, "definition")).toEqual(original);
   await page.evaluate(() => navigator.clipboard.writeText("unrecognized_{bad}")); await surface(definition).focus(); await page.keyboard.press("Control+v");
-  await expect(definition.getByRole("alert")).toContainText("没有对应");
+  await expect(definition.getByRole("alert")).toHaveCount(0);
+  await expect.poll(() => savedParts(page, "definition")).not.toEqual(original);
+  await surface(definition).press("Control+z");
   expect(await savedParts(page, "definition")).toEqual(original);
 });
 
@@ -1228,4 +1236,55 @@ test("symbol search preserves IME Enter and slot drafts fit a narrow screen", as
   await panel.screenshot({ path: testInfo.outputPath("formula-symbol-visual-editor-mobile.png") });
   await input.press("Escape"); await editor.press("Escape");
   expect(await savedParts(page).then(parts => parts.length)).toBe(4);
+});
+
+test("pasted ambiguity survives reload and can be linked or kept as local TeX", async ({ page }) => {
+  const panel = await openInputNote(page, {}, undefined, false, undefined, true);
+  const block = formula(panel);
+  await edit(block);
+  await surface(block).press("Control+a");
+  await surface(block).evaluate(element => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "\\boldsymbol{z}_x(0)+\\boldsymbol{z}(s)+\\boldsymbol{z}(a)");
+    element.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+  });
+  await expect.poll(() => savedParts(page)).toMatchObject([{ entryId: "sample-x" }, { operator: "plus" },
+    { pending: true }, { operator: "plus" }, { pending: true }]);
+  await page.reload();
+  await enableNotebookEditing(panel);
+  await edit(block);
+  const pending = block.locator(".research-formula-pending");
+  await expect(pending).toHaveCount(2);
+  await pending.first().dblclick();
+  const chooser = block.getByRole("dialog", { name: "选择关联符号" });
+  await chooser.getByRole("button", { name: /轨迹差 u/ }).click();
+  await expect.poll(() => savedParts(page).then(parts => parts[2])).toMatchObject({ entryId: "sample-u", bindings: { x3: "(s)" } });
+  await pending.first().dblclick();
+  await chooser.getByRole("button", { name: "保留 LaTeX" }).click();
+  await expect(pending).toHaveCount(0);
+  await surface(block).press("Control+z");
+  await expect(pending).toHaveCount(1);
+});
+
+test("LaTeX input keeps a pending item and can create its dictionary entry in place", async ({ page }) => {
+  const panel = await openInputNote(page, {}, undefined, false, undefined, true);
+  const block = formula(panel);
+  await edit(block);
+  await surface(block).press("Control+a");
+  await block.getByRole("button", { name: "粘贴 LaTeX 公式" }).click();
+  await block.getByRole("region", { name: "LaTeX 公式输入" }).getByRole("textbox").fill("\\boldsymbol{z}_r(s)+1");
+  await block.getByRole("button", { name: "插入公式", exact: true }).click();
+  await block.locator(".research-formula-pending").dblclick();
+  const chooser = block.getByRole("dialog", { name: "选择关联符号" });
+  await chooser.getByRole("button", { name: "新建符号词条" }).click();
+  await chooser.getByLabel("符号名称").fill("参考轨迹差");
+  await chooser.getByLabel("符号含义").fill("符号选择示例");
+  await chooser.getByRole("button", { name: "保存并关联" }).click();
+  await expect(block.locator(".research-formula-pending")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem("mewiki:research-notebook")!);
+    const entry = saved.symbols.find((item: { name: string }) => item.name === "参考轨迹差");
+    const first = saved.notes[0].blocks[0].parts[0];
+    return { linked: !!entry && first.entryId === entry.id, bindings: first.bindings };
+  })).toMatchObject({ linked: true, bindings: { x2: "r", x3: "(s)" } });
 });

@@ -14,7 +14,7 @@ import { flattenResearchBlocks } from '../domain/researchBlockTree.ts';
 import { externalSubmission, reviewStatus } from './externalReviewBatch.ts';
 import { withProposalDependencies } from './proposalDependencies.ts';
 
-export const externalAiVersion = '1.14.0';
+export const externalAiVersion = '1.16.0';
 const dictionaryInstructions = '术语库用 term-save、term-delete，符号库用 symbol-save、symbol-delete。新增省略 entryId，术语提供 fields.name、meaning，符号还要提供 notation。更新或删除先用 read_dictionary_entry 读取对应 kind 和 entryId，更新只传要改的 fields，数组整体替换。既有别名、原子词汇沿用原 ID。删除只传 action 和 entryId。已引用的词条不能直接删除。术语关联已有符号须先读取该符号，或将本批新建符号回执的 entryId 作为 fields.symbolId，解除关联传空字符串。符号和关联术语可一起送审，先批准符号或一起批准。';
 const draftTools = ['resume_review_draft', 'validate_review_draft', 'get_review_draft', 'discard_review_items', 'submit_review'];
 const draftFields = { draftId: { type: 'string', minLength: 1, maxLength: 100 } };
@@ -40,7 +40,7 @@ export const externalAiInstructions = [
   '涉及符号或术语时先用 search_dictionary 查询本库，再用 read_dictionary_entry 获取完整定义与可引用写法。用 search_notes 的 library=foundation 查找基础理论，read_theory_maps 浏览理论关系。',
   dictionaryInstructions, literatureReferenceInstructions,
   '文献库使用 search_literature 分页检索，再用 read_literature_entry 获取稳定 ID 和完整题录。新增用 literature-save，传 fields.title 或 DOI；修改传 entryId 和需要变化的 fields；删除用 literature-delete。新增、修改、删除和笔记一样均须 submit_review 后由用户审批。删除正被正文引用的文献会被拒绝。PDF 不能由 MCP 新建、读取原件或更换；修改题录会保留已有 PDF。',
-  '术语关联符号时，通过符号读取结果的 entry.linkedTerm 定位术语定义。正文或公式解释说明中需要同时引用术语和符号时，复制术语读取结果的 entry.referenceWithSymbolMarkdown；单独引用术语用 entry.referenceMarkdown。',
+  '术语关联符号时，用 entry.linkedTerms 查看同一符号的不同角标，entry.linkedTerm 仅对应默认实例。term-save 用 symbolBindings 指定角标取值，用 symbolMatch 指定匹配位置，如 ["x2"] 只区分右下角标。保留未决 latex 项的 pending，不猜测同形符号。正文或公式解释说明中需要同时引用术语和符号时，复制术语读取结果的 entry.referenceWithSymbolMarkdown；单独引用术语用 entry.referenceMarkdown。',
   '公式解释说明和笔记正文使用相同的 Markdown 渲染。通过 get_edit_schema 查看 formula 的 conditions 字段，引用符号、术语和笔记时，复制读取工具返回的 Markdown 链接。需要展示时设置 showExplanation: true。',
   draftInstructions, visualFormulaInstructions, formulaDerivationInstructions, noteCreateInstructions, noteEditInstructions, tabInstructions, decorationInstructions,
   `同一任务的修改请连续调用 propose_edit 暂存，完成后统一 submit_review，每批最多 ${AI_SESSION_PROPOSAL_LIMIT} 项。请勿逐块提交。达到上限时先提交已暂存的建议，再继续下一批。同一篇笔记的各批可在对话历史一起审阅。`,
@@ -62,7 +62,7 @@ export const externalAiTools = [
   ...tools.map(tool => ({
     name: tool.name,
     description: tool.name === 'propose_edit'
-      ? '在当前连接中暂存原生修改。' + formulaStructureInstructions + '笔记改名用 note-update 的 fields.title。整块删除用 block-delete，容器先 read_block 传 includeDescendants:true。符号和术语增改用 symbol-save、term-save，删除用 symbol-delete、term-delete。已有词条先用 read_dictionary_entry 读取，新增词条可用回执 entryId 建立关联。新建笔记用 note-create，传 fields.title 和可选的 library、tags、content。正文角标用 make_literature_reference 的 referenceMarkdown 写入原文字段。管理题录使用 literature-save 和 literature-delete，修改前须 read_literature_entry。其他已有目标须先读取。用 get_edit_schema 核对字段。支持 ' + [...editActions].join('、') + '。新增或改名标签页传顶层 title。新增页返回可插入内容的 container。最后调用 submit_review。'
+      ? '在当前连接中暂存原生修改。' + formulaStructureInstructions + '笔记改名用 note-update 的 fields.title。整块删除用 block-delete，容器先 read_block 传 includeDescendants:true。符号和术语增改用 symbol-save、term-save，删除用 symbol-delete、term-delete。已有词条先用 read_dictionary_entry 读取，新增词条可用回执 entryId 建立关联。新建笔记用 note-create，传 fields.title 和可选的 library、folderId、tags、content。正文角标用 make_literature_reference 的 referenceMarkdown 写入原文字段。管理题录使用 literature-save 和 literature-delete，修改前须 read_literature_entry。其他已有目标须先读取。用 get_edit_schema 核对字段。支持 ' + [...editActions].join('、') + '。新增或改名标签页传顶层 title。新增页返回可插入内容的 container。最后调用 submit_review。'
       : tool.name === 'get_edit_schema'
         ? '查看原生修改字段。词典用 term-save 或 symbol-save，文献用 literature-save。笔记用 note-create、note-update 或 note-delete。删除或移动整块用 block-delete 或 block-move。块的插入与修改须指定 blockType。单页用 tab-insert、tab-update、tab-delete 或 tab-move。'
         : tool.name === 'read_note_sections' ? '分页读取授权笔记的标题树，或按 sectionId 读取该章节的直属原生内容块。传 draft:true 查看当前暂存稿。' : tool.description,

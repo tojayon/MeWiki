@@ -23,7 +23,10 @@ function fieldsUnchanged(before: unknown, current: unknown, fields: Record<strin
 /** Check what this operation actually depends on, without replacing the current entity. */
 export function noteEditDependenciesUnchanged(before: ResearchNote, current: ResearchNote, edit: Pick<AiNativeEdit, 'action' | 'blockId' | 'fields' | 'tabId' | 'stepId' | 'container' | 'beforeBlockId' | 'beforeTabId'>): boolean {
   if (before.id !== current.id || (before.library ?? 'research') !== (current.library ?? 'research')) return false;
-  if (edit.action === 'note-update') return fieldsUnchanged({ ...getResearchNoteMetadata(before), frontmatter: before.frontmatter }, { ...getResearchNoteMetadata(current), frontmatter: current.frontmatter }, edit.fields);
+  if (edit.action === 'note-update') {
+    if (('folderId' in edit.fields || 'library' in edit.fields) && before.folderId !== current.folderId) return false;
+    return fieldsUnchanged({ ...getResearchNoteMetadata(before), frontmatter: before.frontmatter }, { ...getResearchNoteMetadata(current), frontmatter: current.frontmatter }, edit.fields);
+  }
   const location = (note: ResearchNote, id: string) => {
     const found = findResearchBlock(note.blocks, id);
     return found && { path: found.path, type: found.block.type, section: found.block.section,

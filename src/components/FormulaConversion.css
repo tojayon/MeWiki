@@ -8,6 +8,13 @@
 }
 .research-note-block.is-formula[data-block-actions-active="true"] > .research-formula-composer > .research-formula-convert-button,
 .research-note-block.is-formula .research-formula-convert-button:is(:focus-visible, [aria-expanded="true"]) { opacity: 1; }
+@media (max-width: 600px) {
+  /* Leave room for the docked assistant without narrowing the equation. */
+  :root:has(.mewiki-ai-launcher[data-edge="right"]:not([hidden])) .research-formula-composer {
+    > :is(.research-formula-copy-button, .research-formula-edit-button, .research-formula-settings-button) { right: 64px; }
+    > .research-formula-convert-button { right: 91px; }
+  }
+}
 .research-formula-inline-editor.research-formula-conversion {
   width: min(500px, calc(100vw - 24px));
   gap: 10px;

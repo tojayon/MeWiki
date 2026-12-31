@@ -3,6 +3,7 @@ import { checkDraftNoteReferences } from './proposalDependencies.ts';
 import { parseMarkdownBlocks } from '../domain/researchMarkdown.ts';
 import { normalizeResearchTags } from '../domain/researchTags.ts';
 import { getNoteLibrary } from '../domain/researchNoteLibraries.ts';
+import { validateNoteFolder } from './noteFolders.ts';
 import { createResearchNote, createResearchContentBlock, deleteResearchNote, insertResearchBlock, normalizeResearchBlock, removeResearchBlock, researchBlockText, updateResearchNote, type FormulaDerivationReference, type ResearchNote, type ResearchNotebookBlock, type ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { findResearchBlock, flattenResearchBlocks, getResearchBlockContainer, updateResearchBlockTree, type ResearchBlockContainer } from '../domain/researchBlockTree.ts';
 import { moveResearchBlock } from '../domain/researchBlockMovement.ts';
@@ -260,8 +261,8 @@ export function prepareNativeEdit(state: ResearchNotebookState, input: unknown, 
   if (JSON.stringify(input).length > 40000) fail('AI 内容为空或超过允许长度。');
   const edit: AiNativeEdit = { ...clone(input), fields: clone(input.fields ?? {}) as Record<string, unknown>, generatedId: crypto.randomUUID(), generatedAt: new Date().toISOString() } as unknown as AiNativeEdit;
   if (edit.action === 'note-create') {
-    const { title, content, library, tags } = edit.fields;
-    edit.fields = { title: (title as string).trim(), library: library ?? 'research', tags: normalizeResearchTags(tags) };
+    const { title, content, library, tags, folderId } = edit.fields;
+    edit.fields = { title: (title as string).trim(), library: library ?? 'research', tags: normalizeResearchTags(tags), ...(folderId ? { folderId } : {}) };
     edit.noteBlocks = typeof content === 'string' && content.trim()
       ? parseMarkdownBlocks(content, '', () => crypto.randomUUID(), normalizeResearchBlock, false)
         .map(block => {
@@ -272,6 +273,10 @@ export function prepareNativeEdit(state: ResearchNotebookState, input: unknown, 
           }
           return checkedBlock(state, block, edit.generatedId);
         }) : [];
+  }
+  if (edit.action === 'note-update' && edit.fields.library && edit.fields.folderId === undefined) {
+    const note = noteFor(state, edit);
+    if (note.folderId && getNoteLibrary(note) !== edit.fields.library) edit.fields.folderId = '';
   }
   if (edit.fields.outputs && ['block-insert', 'block-update'].includes(edit.action)) {
     edit.fields.outputs = (edit.fields.outputs as { id?: string }[]).map(output => ({ ...output, id: output.id ?? crypto.randomUUID() }));
@@ -348,12 +353,12 @@ function checkInsertedBlocks(state: ResearchNotebookState, next: ResearchNoteboo
 
 /** Reconstruct only the originally generated note, without reparsing Markdown or assigning new IDs. */
 export function createdNote(edit: AiNativeEdit): ResearchNote {
-  const { title, library, tags } = edit.fields;
+  const { title, library, tags, folderId } = edit.fields;
   if (edit.action !== 'note-create' || !edit.generatedAt || !edit.noteBlocks || !edit.generatedId ||
       typeof title !== 'string' || !title.trim() || title.length > 300 ||
-      (library !== 'foundation' && library !== 'research')) fail('新建笔记建议无效。');
+      (library !== 'foundation' && library !== 'research') || (folderId !== undefined && typeof folderId !== 'string')) fail('新建笔记建议无效。');
   return { ...createResearchNote(title, edit.generatedAt), id: edit.generatedId, library,
-    tags: normalizeResearchTags(tags), blocks: edit.noteBlocks };
+    tags: normalizeResearchTags(tags), blocks: edit.noteBlocks, ...(folderId ? { folderId } : {}) };
 }
 
 /** Uses the same domain operations as user editing; never saves or mutates its input. */
@@ -362,6 +367,7 @@ export function runNativeEdit(state: ResearchNotebookState, edit: AiNativeEdit):
   switch (edit.action) {
     case 'note-create': {
       const note = createdNote(edit);
+      validateNoteFolder(state, note);
       if (state.notes.some(item => item.id === note.id)) fail('相同编号的笔记已存在，无法新建。');
       if (nativeFingerprint(note).length > AI_SNAPSHOT_CHAR_LIMIT) fail('内容过多，无法保存修改记录。');
       const next = { ...state, notes: [...state.notes, note], activeNoteId: state.notes.length ? state.activeNoteId : note.id };
@@ -371,14 +377,26 @@ export function runNativeEdit(state: ResearchNotebookState, edit: AiNativeEdit):
     case 'note-update': {
       validateAiFields(fields, aiNoteFields);
       const note = noteFor(state, edit), metadata = getResearchNoteMetadata(note);
-      const { frontmatter, ...patch } = fields;
+      const { frontmatter, folderId, ...patch } = fields;
       if (frontmatter !== undefined) {
         const custom = frontmatter as ResearchFrontmatter;
-        if (Object.keys(custom).some(key => [...noteMetadataKeys, 'id', 'blocks', 'frontmatter', '__proto__', 'prototype', 'constructor'].includes(key as typeof noteMetadataKeys[number]))) fail('自定义属性不能覆盖笔记内部字段。');
+        if (Object.keys(custom).some(key => [...noteMetadataKeys, 'id', 'blocks', 'frontmatter', 'folderId', '__proto__', 'prototype', 'constructor'].includes(key as typeof noteMetadataKeys[number]))) fail('自定义属性不能覆盖笔记内部字段。');
         for (const key of Object.keys(note.frontmatter ?? {})) delete metadata[key];
         Object.assign(metadata, custom);
       }
-      return preserveView(state, applyResearchNoteMetadata(state, note.id, { ...metadata, ...patch } as ResearchFrontmatter));
+      const next = frontmatter !== undefined || Object.keys(patch).length
+        ? applyResearchNoteMetadata(state, note.id, { ...metadata, ...patch } as ResearchFrontmatter) : state;
+      const changedLibrary = getNoteLibrary(noteFor(next, edit)) !== getNoteLibrary(note);
+      if (!changedLibrary && (folderId === undefined || folderId === (note.folderId ?? ''))) return preserveView(state, next);
+      // Folder assignment touches only this note. Reindexing siblings would modify unrelated notes.
+      const notes = next.notes.map(item => {
+        if (item.id !== note.id) return item;
+        const { folderId: _oldFolder, order: _oldOrder, ...rest } = item;
+        const moved = typeof folderId === 'string' && folderId ? { ...rest, folderId } : rest;
+        validateNoteFolder(next, moved);
+        return moved;
+      });
+      return preserveView(state, { ...next, notes });
     }
     case 'note-delete': {
       const note = noteFor(state, edit); referenceGuard(state, note.id, 'note');
@@ -484,7 +502,11 @@ export function runNativeEdit(state: ResearchNotebookState, edit: AiNativeEdit):
         if (entries.some(entry => !entry.id?.trim()) || new Set(entries.map(entry => entry.id)).size !== entries.length) fail('术语子项标识不能为空或重复。');
       }
       const before = edit.entryId ? state.terms?.find(item => item.id === edit.entryId) ?? fail('目标术语已不存在。') : null;
-      const candidate = createTermEntry({ ...(before ?? { name: '', meaning: '', aliases: [] }), ...fields } as Omit<ResearchTermEntry, 'id'>, before?.id ?? edit.generatedId);
+      const reset = fields.symbolId !== undefined && fields.symbolId !== before?.symbolId;
+      const candidate = createTermEntry({ ...(before ?? { name: '', meaning: '', aliases: [] }),
+        ...(reset ? { symbolBindings: undefined, symbolMatch: undefined } : {}), ...fields } as Omit<ResearchTermEntry, 'id'>, before?.id ?? edit.generatedId);
+      if ((fields.symbolMatch || fields.symbolBindings) && !candidate.symbolId) fail('请先指定关联符号。');
+      if (Array.isArray(fields.symbolMatch) && new Set(fields.symbolMatch).size !== fields.symbolMatch.length) fail('角标匹配位置不能重复。');
       if (fields.symbolId && !candidate.symbolId) fail('关联的符号标识无效。');
       const error = termEntryError(candidate, state.terms ?? [], state.symbols); if (error) fail(error);
       return before ? updateTermEntry(state, candidate) : addTermEntry(state, candidate);
@@ -672,6 +694,7 @@ function restoreFlowStepEffect(state: ResearchNotebookState, before: ResearchNot
 export function restoreNativeEffects(state: ResearchNotebookState, effects: AiNativeEffect[]): ResearchNotebookState {
   const restoredNotes = new Map<string, ResearchNote>();
   for (const effect of effects) {
+    if (effect.collection === 'notes' && effect.before && 'blocks' in effect.before) validateNoteFolder(state, effect.before);
     if ('id' in effect && effect.collection === 'literature' && effect.before) {
       const entry = effect.before as ResearchLiteratureEntry;
       const others = (state.literature ?? []).filter(item => item.id !== effect.id);

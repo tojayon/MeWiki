@@ -1,7 +1,7 @@
 import type { ResearchNote, ResearchNotebookBlock, ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { findResearchBlock, flattenResearchBlocks, mapResearchBlocks } from '../domain/researchBlockTree.ts';
 import { blockContentReferences, noteEmbedBlockLabel, noteEmbedSelectionError, orderedNoteEmbedIds, resolveNoteEmbed } from '../domain/researchNoteEmbed.ts';
-import { dictionaryReferenceId, dictionaryReferenceKind, termForSymbol, termReferenceSelection } from '../domain/researchTerms.ts';
+import { dictionaryReferenceBindings, dictionaryReferenceId, dictionaryReferenceKind, termForSymbol, termReferenceSelection, termSymbolBindings } from '../domain/researchTerms.ts';
 import { cleanResearchMarkdownReferences, literalNodes, parseMarkdownReferences, type MarkdownNode } from '../domain/researchMarkdownReferences.ts';
 import { formulaPartsToTex } from '../domain/researchDictionary.ts';
 import { parseResearchNoteLink } from '../domain/researchNoteLinks.ts';
@@ -60,13 +60,24 @@ export function projectSelection(state: ResearchNotebookState, input: SelectionA
   const included = new Map<string, Set<string>>();
   const titles = new Set<string>();
   const symbols = new Set<string>(), terms = new Set<string>(), papers = new Set<string>();
+  const includeSymbol = (id: string, bindings: Record<string, string>) => {
+    symbols.add(id);
+    const term = termForSymbol(state.terms, id, bindings);
+    if (term) terms.add(term.id);
+  };
   const inspect = (value: unknown) => inspectText(value, url => {
     const kind = dictionaryReferenceKind(url), id = dictionaryReferenceId(url);
-    if (id && kind === 'symbol') symbols.add(id);
+    if (id && kind === 'symbol') {
+      const entry = state.symbols.find(item => item.id === id);
+      includeSymbol(id, entry ? termSymbolBindings(entry, dictionaryReferenceBindings(url)) : {});
+    }
     if (id && kind === 'term') {
       terms.add(id);
-      const symbol = termReferenceSelection(url).symbolId;
-      if (symbol) symbols.add(symbol);
+      const attached = termReferenceSelection(url);
+      if (attached.symbolId) {
+        const entry = state.symbols.find(item => item.id === attached.symbolId);
+        includeSymbol(attached.symbolId, entry ? termSymbolBindings(entry, attached.symbolBindings) : {});
+      }
     }
     const note = parseResearchNoteLink(url);
     if (note) titles.add(note.noteId);
@@ -93,13 +104,13 @@ export function projectSelection(state: ResearchNotebookState, input: SelectionA
         if (block.type === 'external' || block.type === 'media' || block.type === 'evidence') throw Error(unsupported);
         if (block.type === 'formula') {
           for (const part of block.parts ?? []) if (part.type === 'symbol') {
-            symbols.add(part.entryId);
+            includeSymbol(part.entryId, part.bindings);
             if (part.source) titles.add(part.source.noteId);
           }
           for (const output of block.outputs ?? []) {
-            symbols.add(output.entryId);
+            includeSymbol(output.entryId, output.bindings);
             for (const part of output.recipe?.inputs ?? []) {
-              symbols.add(part.entryId);
+              includeSymbol(part.entryId, part.bindings);
               if (part.source) titles.add(part.source.noteId);
             }
           }
@@ -128,10 +139,6 @@ export function projectSelection(state: ResearchNotebookState, input: SelectionA
     if (note && !included.has(id)) notes.push({ id, title: note.title, createdAt: '', updatedAt: '', blocks: [] });
   }
   const entries = new Map(state.terms?.map(term => [term.id, term]));
-  for (const id of symbols) {
-    const term = termForSymbol(state.terms, id);
-    if (term) terms.add(term.id);
-  }
   for (const id of terms) {
     const ref = entries.get(id);
     if (ref?.symbolId) symbols.add(ref.symbolId);
@@ -144,7 +151,7 @@ export function projectSelection(state: ResearchNotebookState, input: SelectionA
     symbols: byId(state.symbols, symbols).map(entry =>
       fields(entry, ['id','name','aliases','notation','meaning','category','unit','scope','slots'])),
     terms: byId(state.terms, terms).map(entry =>
-      fields(entry, ['id','name','englishName','englishAbbreviation','chineseAbbreviation','aliases','aliasEntries','meaning','atoms','symbolId','scope','status'])),
+      fields(entry, ['id','name','englishName','englishAbbreviation','chineseAbbreviation','aliases','aliasEntries','meaning','atoms','symbolId','symbolBindings','symbolMatch','scope','status'])),
     literature: byId(state.literature, papers).map(entry => fields(entry, bibliography)),
   };
   if (symbols.size !== projected.symbols.length || terms.size !== projected.terms!.length || papers.size !== projected.literature!.length)

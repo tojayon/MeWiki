@@ -14,7 +14,7 @@ describe('editable AI formulas', () => {
   it('advertises an executable example and produces editable rows from straightforward TeX', () => {
     const state = createNotebookFixture(), ctx = createAiToolContext(state, 'test', [noteId]);
     const { formulaExample } = executeAiTool(ctx, 'get_edit_schema', { action: insert.action, blockType: insert.blockType }) as { formulaExample: object };
-    expect(executeAiTool(ctx, 'get_capabilities', {})).toMatchObject({ version: 24 });
+    expect(executeAiTool(ctx, 'get_capabilities', {})).toMatchObject({ version: 26 });
     const explicit = prepareNativeEdit(state, { ...insert, fields: formulaExample });
     const converted = prepareNativeEdit(state, { ...insert, fields: { tex: aligned } });
     expect(converted.fields).toEqual(explicit.fields);

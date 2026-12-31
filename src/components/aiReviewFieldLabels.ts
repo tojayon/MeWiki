@@ -1,11 +1,18 @@
 import { t } from '../i18n/locale.ts';
+import { noteFolderPath } from '../ai/noteFolders.ts';
+import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
+
+export function reviewFolderName(state: ResearchNotebookState, value: unknown) {
+  if (!value || typeof value !== 'string') return t('未归档');
+  return noteFolderPath(new Map(state.folders?.map(folder => [folder.id, folder])), value) || value;
+}
 
 export function aiReviewFieldLabel(field: string): string {
   const labels: Record<string, string> = {
-    tab: t('标签页'), tabs: t('标签页'),
+    tab: t('标签页'), tabs: t('标签页'), folderId: t('所属目录'),
     height: t('空白块高度（像素）'), spacer: t('空白块'), pageBreak: t('分页符'),
     title: t('标题'), blocks: t('正文'), content: t('建议正文'), text: t('内容'), name: t('名称'), meaning: t('定义'), englishName: t('英文名称'), englishAbbreviation: t('英文缩写'), chineseAbbreviation: t('中文缩写'),
-    aliases: t('别名'), aliasEntries: t('别名'), atoms: t('原子词汇'), tags: t('标签'), scope: t('适用范围'), unit: t('单位'), status: t('状态'), symbolId: t('关联符号'),
+    aliases: t('别名'), aliasEntries: t('别名'), atoms: t('原子词汇'), tags: t('标签'), scope: t('适用范围'), unit: t('单位'), status: t('状态'), symbolId: t('关联符号'), symbolBindings: t("符号取值"), symbolMatch: t("匹配位置"),
     pdf: 'PDF', pdfName: t('PDF 原文'), pdfPage: t('PDF 页码'), volume: t('卷'), issue: t('期'), pages: t('出版页码'), articleNumber: t('文章号'),
     itemType: t('文献类型'), citationKey: t('引用键'), editors: t('编辑者'), publisher: t('出版社'), publisherPlace: t('出版地'), edition: t('版次'), series: t('丛书'), seriesNumber: t('丛书编号'), version: t('版本'), isbn: 'ISBN', issn: 'ISSN', abstract: t('摘要'), keywords: t('关键词'), language: t('语言'), accessedDate: t('访问日期'), archive: t('存档库'), archiveLocation: t('存档编号'), pmid: 'PMID', arxivId: 'arXiv ID', shortTitle: t('短标题'), rights: t('版权'),
     notation: t('符号模板'), slots: t('索引槽位'), category: t('分类'), library: t('笔记分区'), researchType: t('研究类型'), basisNoteIds: t('依据笔记'), reviewStatus: t('核对状态'),

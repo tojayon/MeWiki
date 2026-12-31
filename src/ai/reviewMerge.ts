@@ -62,12 +62,12 @@ function subject(block: ResearchNotebookBlock | undefined, edit: AiNativeEdit) {
 }
 
 function metadata(note: ResearchNote): ReviewFields {
-  return { ...getResearchNoteMetadata(note), frontmatter: note.frontmatter ?? {}, basisNoteIds: note.basisNoteIds ?? [] };
+  return { ...getResearchNoteMetadata(note), folderId: note.folderId ?? '', frontmatter: note.frontmatter ?? {}, basisNoteIds: note.basisNoteIds ?? [] };
 }
 
 export function versionFields(note: ResearchNote | Record<string, unknown> | null | undefined, edit: AiNativeEdit): ReviewFields {
   if (edit.action === 'note-create' || edit.action === 'note-delete') return note
-    ? { title: note.title, library: note.library, tags: note.tags ?? [], blocks: note.blocks } : {};
+    ? { title: note.title, library: note.library, ...(note.folderId ? { folderId: note.folderId } : {}), tags: note.tags ?? [], blocks: note.blocks } : {};
   if (entryTarget(edit)) return note ? Object.fromEntries(Object.entries(note).filter(([key]) => key !== 'id')) : {};
   if (!note || !Array.isArray(note.blocks)) return {};
   if (edit.action === 'note-update') {
@@ -212,6 +212,7 @@ function checkedLocation(before: ResearchNote, current: ResearchNote, edit: AiNa
 
 function reconcileMetadata(before: ResearchNote, current: ResearchNote, fields: ReviewFields, resolve: boolean, text?: Record<string, string>) {
   const base = metadata(before), now = metadata(current);
+  if (!resolve && 'library' in fields && !('folderId' in fields) && before.folderId !== current.folderId) throw new Error(overlap);
   // Two competing names should not be spliced together by the paragraph merge.
   if (!resolve && 'title' in fields && now.title !== base.title && fields.title !== base.title && now.title !== fields.title)
     throw new Error(overlap);
@@ -475,7 +476,9 @@ export function undoExternalEdit(state: ResearchNotebookState, proposal: AiNativ
     const clearType = 'researchType' in inverse && inverse.researchType === undefined;
     if (clearType) delete inverse.researchType;
     if ('reviewedAt' in inverse && inverse.reviewedAt === undefined) inverse.reviewedAt = '';
-    const next = Object.keys(inverse).length ? runNativeEdit(state, { ...edit, fields: inverse }) : state;
+    let next = Object.keys(inverse).length ? runNativeEdit(state, { ...edit, fields: inverse }) : state;
+    if (('folderId' in inverse || 'library' in inverse) && before.order !== undefined)
+      next = { ...next, notes: next.notes.map(note => note.id === before.id ? { ...note, order: before.order } : note) };
     if (!clearType) return next;
     const note = next.notes.find(item => item.id === current.id)!;
     return applyResearchNoteMetadata(next, current.id, { ...getResearchNoteMetadata(note), researchType: '' });

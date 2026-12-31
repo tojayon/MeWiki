@@ -128,7 +128,7 @@ export function FormulaSymbolPopover({ state, owner, part, target, instanceTex, 
   useFormulaPopover({ ref, getAnchor: () => target.getBoundingClientRect(), onCancel, triggerRef });
   useLayoutEffect(() => { if (!owner) ref.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true }); }, [owner]);
   const entry = state.symbols.find((item) => item.id === part.entryId);
-  const linkedTerm = termForSymbol(state.terms, part.entryId);
+  const linkedTerm = termForSymbol(state.terms, part.entryId, part.bindings);
   useFormulaDefinitions(state.notes);
   const definitions = owner ? [] : listFormulaOutputs(state, part.entryId);
   return <InlineSymbolDetailsContext.Provider value={false}><div ref={ref} className="research-formula-inline-editor research-formula-symbol-popover" popover="manual" role="dialog" tabIndex={-1} aria-label={t("符号含义与推导来源")}>
@@ -144,7 +144,7 @@ export function FormulaSymbolPopover({ state, owner, part, target, instanceTex, 
     {entry && <><div className="research-formula-symbol-instance"><Formula tex={instanceTex ?? resolveSymbolEntry(entry, part.bindings).tex} block /></div>
       {linkedTerm && <ResearchLinkedTermButton term={linkedTerm} onOpen={() => onCancel()} />}
       <p className="research-formula-symbol-meaning"><ResearchMathText text={linkedTerm?.meaning ?? entry.meaning} /></p>
-      {(entry.unit || entry.scope) && <p className="research-formula-relation-hint">{[entry.unit, entry.scope].filter(Boolean).join(" · ")}</p>}</>}
+      {(entry.unit || entry.scope) && <p className="research-formula-relation-hint">{[entry.unit, linkedTerm?.scope ?? entry.scope].filter(Boolean).join(" · ")}</p>}</>}
     {onOpenRecipe && owner && <VariableRecipePreview state={state} owner={owner} part={part} onOpen={onOpenRecipe} />}
     {owner ? <FormulaSourcePreview state={state} owner={owner} part={part} onOpenFormula={onOpenFormula} showHeading />
       : <><div className="research-formula-relation-heading">{t("定义与计算公式")}</div>{definitions.length ? <div className="research-inline-symbol-definitions">{definitions.map(definition => <button type="button" key={formulaSourceKey(definition.reference)} onClick={() => onOpenFormula(definition.reference)}>

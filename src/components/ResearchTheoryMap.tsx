@@ -1,3 +1,4 @@
+import { termForSymbol } from "../domain/researchTerms.ts";
 import { useLocale } from "../i18n/react.ts";
 import { useResolvedAppearance } from "../state/appearance.ts";
 import { t, localizeError } from "../i18n/locale.ts";
@@ -218,6 +219,8 @@ function TheoryNode({ data, selected }: NodeProps<FlowNode>) {
       card.type === "symbol"
         ? state?.symbols.find((item) => item.id === card.symbolId)
         : undefined;
+    const linked = card.type === "symbol" && symbol && card.symbolBindings
+      ? termForSymbol(state?.terms, symbol.id, card.symbolBindings) : undefined;
     const term =
       card.type === "term"
         ? state?.terms?.find((item) => item.id === card.termId)
@@ -349,17 +352,15 @@ function TheoryNode({ data, selected }: NodeProps<FlowNode>) {
         ) : card.type === "symbol" ? (
           symbol ? (
             <div className="theory-board-dictionary-content nowheel">
-              <strong className="theory-board-card-title">{symbol.name}</strong>
+              <strong className="theory-board-card-title">{linked?.name ?? symbol.name}</strong>
               <Formula
                 tex={resolveSymbolEntry(
                   symbol,
-                  Object.fromEntries(
-                    symbol.slots.map((slot) => [slot.key, slot.defaultValue]),
-                  ),
+                  { ...Object.fromEntries(symbol.slots.map(slot => [slot.key, slot.defaultValue])), ...card.symbolBindings },
                 ).tex}
                 block
               />
-              <ResearchMathText text={symbol.meaning} />
+              <ResearchMathText text={linked?.meaning ?? symbol.meaning} />
             </div>
           ) : <p className="theory-board-dictionary-content">{t("来源词条已移除")}</p>
         ) : (

@@ -5,9 +5,25 @@ import { BlobReader, TextWriter, ZipReader } from "@zip.js/zip.js";
 import { createBrowserMediaArchive, releaseBrowserMediaArchive } from "./researchMediaArchive.ts";
 import { browserMediaStore } from "./researchMediaStorage.ts";
 import { createResearchNote } from "../domain/researchNotebook.ts";
+import { createFolder, moveNotes } from "../domain/researchFolders.ts";
+import { parseResearchLibraryFile, RESEARCH_LIBRARY_FILENAME } from "./researchLibraryFile.ts";
 
 describe("portable browser image export", () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+  it("includes folder metadata in a full ZIP without introducing folder paths into archive names", async () => {
+    const project = createFolder(createResearchNotebook(), "research", null, "研究项目");
+    const empty = createFolder(project.state, "research", project.folder.id, "预留");
+    const state = moveNotes(empty.state, "research", ["fixture-definition"], project.folder.id);
+    const archive = await createBrowserMediaArchive(state, "library");
+    const reader = new ZipReader(new BlobReader(archive));
+    try {
+      const entries = await reader.getEntries();
+      expect(entries.some(e => e.filename.includes("研究项目"))).toBe(false);
+      const file = entries.find(e => e.filename === RESEARCH_LIBRARY_FILENAME)!;
+      if (!("getData" in file)) throw new Error("Missing backup");
+      expect((await parseResearchLibraryFile(await file.getData(new TextWriter()))).notebook).toEqual(state);
+    } finally { await reader.close(); await releaseBrowserMediaArchive(archive); }
+  });
   it('backs up an image library original even before it is inserted into a note', async () => {
     const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg=='), byte => byte.charCodeAt(0));
     const asset = await browserMediaStore.put(new File([bytes], 'library.png', { type: 'image/png' }));

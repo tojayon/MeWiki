@@ -85,6 +85,17 @@ describe('Agent native domain edits', () => {
     expect(() => prepareNativeEdit(state, { action: 'term-save', entryId: 'closed-loop', fields: { atoms: [{ text: '反馈', meaning: '不覆盖名称' }] } })).toThrow(/完整覆盖/);
   });
 
+  it('preserves term slot overrides through native edits and clears them on rebind', () => {
+    const state = fixture();
+    const edit = { action: 'term-save', entryId: 'closed-loop', fields: { symbolId: 'example-vector', symbolBindings: { x2: 'u' }, symbolMatch: ['x2'] } };
+    const bound = runNativeEdit(state, prepareNativeEdit(state, edit));
+    expect(bound.terms![0]).toMatchObject(edit.fields);
+    const rebound = runNativeEdit(bound, prepareNativeEdit(bound, { ...edit, fields: { symbolId: 'example-input' } }));
+    expect(rebound.terms![0].symbolBindings).toBeUndefined();
+    expect(rebound.terms![0].symbolMatch).toBeUndefined();
+    expect(() => prepareNativeEdit(state, { ...edit, fields: { ...edit.fields, symbolMatch: ['x3'] } })).toThrow();
+  });
+
   it('blocks removal of a bound symbol and keeps an old symbol in use after rebinding', () => {
     const state = fixture();
     const termId = 'closed-loop', firstSymbolId = 'example-vector', secondSymbolId = 'example-input';

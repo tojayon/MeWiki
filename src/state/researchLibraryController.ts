@@ -78,6 +78,14 @@ export interface LibraryPendingRecovery {
 }
 const differs = (state: ResearchNotebookState, other?: ResearchNotebookState) =>
   !other || !!libraryDelta(other, state);
+function touchedNoteIds(delta: LibraryDelta) {
+  const change = delta.changes.find(item => item.kind === "notes");
+  return [
+    ...(change?.put.map(item => entityId("notes", item)) ?? []),
+    ...(change?.remove ?? []),
+    ...(delta.noteHeaders?.map(note => note.id) ?? []),
+  ];
+}
 const reason = (error: unknown) =>
   error instanceof Error ? error.message : "本地资料库操作失败。";
 const autosaveCacheError = "自动保存设置仅在当前窗口生效，未能写入浏览器缓存。";
@@ -449,6 +457,9 @@ export class ResearchLibraryController {
     ids?: readonly string[],
   ) {
     const result = new Map<string, ResearchNote>();
+    // Page headers belong to the saved revision even if a local, unsaved
+    // operation has already moved its notes and removed their old folder.
+    const folders = this.revision === query.baseRevision && this.saved ? this.saved.folders : state.folders;
     const notes = new Map(state.notes.map((note) => [note.id, note]));
     const required = new Set(ids ?? notes.keys());
     // Load consumers as well as sources before allowing a referenced output
@@ -490,6 +501,7 @@ export class ResearchLibraryController {
         activeNoteId: "",
         activeSymbolId: "",
         symbols: [],
+        folders,
         notes: response.notes,
       });
       for (const note of response.notes) result.set(note.id, note);
@@ -641,10 +653,8 @@ export class ResearchLibraryController {
       const local = this.value.notebook;
       const concurrent = local !== expected && libraryDelta(expected, local);
       // Keep navigation and unrelated edits that arrived while a large review was being written.
-      const touched = new Set(delta.changes.flatMap(change => change.kind === "notes" ? change.put.map(item => entityId(change.kind, item)) : []));
-      const colliding = concurrent && (concurrent.changes.some(change => change.kind === "notes" &&
-        [...change.put.map(item => entityId(change.kind, item)), ...change.remove].some(id => touched.has(id))) ||
-        concurrent.noteHeaders?.some(item => touched.has(item.id)));
+      const touched = new Set(touchedNoteIds(delta));
+      const colliding = concurrent && touchedNoteIds(concurrent).some(id => touched.has(id));
       let notebook = next;
       if (concurrent) {
         if (colliding) {

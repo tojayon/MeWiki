@@ -260,7 +260,7 @@ function validPart(value: unknown): value is FormulaPart {
   if (!isRecord(value) || typeof value.type !== "string") return false;
   if (value.type === "lineBreak" || value.type === "alignmentPoint") return true;
   if (value.type === "operator") return typeof value.operator === "string" && isFormulaOperator(value.operator);
-  if (value.type === "latex") return typeof value.tex === "string";
+  if (value.type === "latex") return typeof value.tex === "string" && (value.pending === undefined || typeof value.pending === "boolean");
   if (value.type !== "symbol" || typeof value.entryId !== "string" || !isRecord(value.bindings)) return false;
   if (Object.values(value.bindings).some((item) => typeof item !== "string")) return false;
   return value.source === undefined || validSource(value.source);
@@ -381,7 +381,7 @@ function fragmentEnd(tokens: FormulaTexToken[], start: number) {
   return end;
 }
 
-/** Clipboard parsing stays strict. Only an explicit conversion may retain unmatched TeX. */
+/** Strict parsing reports positions. Mixed parsing can retain individual unresolved atoms. */
 function parseFormulaTex(text: string, symbols: ResearchSymbolEntry[], mixed?: MixedMode, unwrapped = previewFormulaTex(text)): FormulaClipboardParseResult {
   if (unwrapped.diagnostic) return { error: unwrapped.diagnostic.message, errorRange: { start: unwrapped.diagnostic.start, end: unwrapped.diagnostic.end } };
   if (!unwrapped.tex) return { error: "剪贴板中没有可识别的公式片段。" };
@@ -650,6 +650,27 @@ export function parseFormulaText(text: string, symbols: ResearchSymbolEntry[]): 
   return error ? { error } : { parts, layout: "aligned", text: value };
 }
 
+/** Keep the exact TeX and re-query the current library when resolving a saved item. */
+export function pendingSymbolChoices(tex: string, symbols: ResearchSymbolEntry[]) {
+  const match = findInlineResearchSymbols(tex, symbols)[0];
+  if (!match || match.start !== 0 || match.end !== tex.length) return [];
+  return match.candidates.map(entry => ({
+    type: "symbol" as const, entryId: entry.id,
+    bindings: { ...(match.bindingsByEntryId?.[entry.id] ?? match.bindings) },
+  }));
+}
+
+export function parsePastedFormula(text: string, symbols: ResearchSymbolEntry[]): FormulaClipboardParseResult {
+  const strict = parseFormulaText(text, symbols);
+  if (!strict.error || !strict.errorRange) return strict;
+  const converted = convertFormulaTex(text, symbols);
+  if (converted.error) return strict;
+  const parts = converted.parts.map(part => converted.choices.has(part) && part.type === "latex"
+    ? { ...part, pending: true } : part);
+  const error = validateParts(parts, { symbols, layout: converted.layout });
+  return error ? { error } : { parts, layout: converted.layout, text };
+}
+
 export function parseFormulaClipboardData(
   data: { custom?: string; text?: string },
   symbols: ResearchSymbolEntry[],
@@ -657,7 +678,7 @@ export function parseFormulaClipboardData(
   if (data.custom !== undefined) {
     return parseFormulaClipboard(data.custom, symbols);
   }
-  return parseFormulaText(data.text ?? "", symbols);
+  return parsePastedFormula(data.text ?? "", symbols);
 }
 
 function normalizedRange(parts: FormulaPart[], range: FormulaRange, allowEmpty = false): FormulaRange | undefined {

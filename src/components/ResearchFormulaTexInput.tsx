@@ -3,7 +3,7 @@ import { t, localizeError } from "../i18n/locale.ts";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { formulaTexDiagnostic, previewFormulaTex, type FormulaTexDiagnostic } from "../domain/formulaTexPreview.ts";
-import { parseFormulaText, type FormulaClipboardParseResult } from "../domain/formulaTransfer.ts";
+import { parsePastedFormula, type FormulaClipboardParseResult } from "../domain/formulaTransfer.ts";
 import type { ResearchSymbolEntry } from "../domain/researchDictionary.ts";
 import "./ResearchFormulaTexInput.css";
 
@@ -19,7 +19,7 @@ export function ResearchFormulaTexInput({ id, symbols, onInsert, onCancel }: {
   const ref = useRef<HTMLTextAreaElement>(null);
   const inputId = useId(), errorId = useId();
   const preview = useMemo(() => previewFormulaTex(source), [source]);
-  const parsed = useMemo(() => preview.html ? parseFormulaText(source, symbols) : undefined, [source, symbols, preview]);
+  const parsed = useMemo(() => preview.html ? parsePastedFormula(source, symbols) : undefined, [source, symbols, preview]);
   const diagnostic: FormulaTexDiagnostic | undefined = preview.diagnostic ?? (parsed?.error
     ? formulaTexDiagnostic(source, parsed.error, parsed.errorRange?.start ?? preview.sourceOffset, parsed.errorRange?.end ?? preview.sourceOffset + preview.tex.length) : undefined);
   useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);

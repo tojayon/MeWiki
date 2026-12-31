@@ -15,22 +15,6 @@ dialog[data-testid="reference-picker"] .research-note-embed-search { min-width: 
 .reference-reader nav button, .reference-empty button { cursor: pointer; border: 0; border-radius: 4px; font: inherit; font-size: 12px; padding: 4px 8px; color: var(--mewiki-ui-ink); background: transparent; }
 .reference-reader nav button:hover { background: var(--mewiki-ui-hover); }
 .reference-reader nav button[aria-pressed="true"], .reference-empty button { background: var(--mewiki-ui-accent); color: var(--mewiki-ui-on-accent); }
-.reference-content { min-width: 0; font-size: calc(var(--mewiki-document-unit, 1px) * 15); line-height: 1.72; }
-.reference-content .research-reference-item { max-width: 100%; min-width: 0; }
-.reference-content .research-reference-blocks { grid-template-columns: minmax(0, 1fr); }
-.reference-content .research-note-embed-sync { display: none; }
-.reference-reader .reference-changes { font-size: 12px; line-height: 1.65; color: var(--mewiki-ui-secondary); overflow-wrap: anywhere; }
-.reference-reader .reference-changes span { color: var(--mewiki-ui-ink); font-weight: 600; margin-right: 6px; }
-.reference-content details { margin-top: 6px; }
-.reference-content details > summary { cursor: pointer; color: var(--mewiki-ui-secondary); font-size: 12px; }
-.reference-content details > summary:hover { color: var(--mewiki-ui-accent); }
-.reference-content details[open] > summary { margin-bottom: 7px; }
-.reference-glossary dl { margin: 0; font-size: 13px; }
-.reference-glossary dl > div { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr) minmax(0, 2.5fr); padding: 6px 0; border-top: 1px solid var(--mewiki-ui-border); overflow-wrap: anywhere; }
-.reference-glossary dt, .reference-glossary dd { margin: 0; min-width: 0; }
-/* 原生公式和 Markdown 各自已有整行滚动容器。按公式本身宽度排版的
-   KaTeX 内层需要允许对齐列、重音等伸出，避免触发第二条滚动条。 */
-.reference-content .research-formula-read-expression .katex-display { overflow: visible; }
 @media (max-width: 570px) {
   dialog[data-testid="reference-picker"] .research-note-embed-picker-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(100px, 30%) minmax(0, 1fr); }
 }

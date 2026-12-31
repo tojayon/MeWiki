@@ -8,6 +8,7 @@ import {
 } from "./researchNoteOrganization.ts";
 import {
   getNoteLibrary,
+  inNoteLibrary,
   openLibraryNote,
   type ResearchNoteLibrary,
   type ResearchNoteType,
@@ -279,7 +280,7 @@ export function applyResearchNoteMetadata(
     ...state,
     notes: notes.map((note) =>
       note.id === noteId
-        ? { ...note, ...fields, reviewStatus, reviewedAt, updatedAt: now }
+        ? { ...(fields.library ? inNoteLibrary(note, fields.library) : note), ...fields, reviewStatus, reviewedAt, updatedAt: now }
         : note,
     ),
   };

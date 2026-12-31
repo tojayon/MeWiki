@@ -1,6 +1,6 @@
 import katex from "katex";
 import type { Node as EditorNode } from "prosemirror-model";
-import { dictionaryReferenceBindings, dictionaryReferenceId, formatTermReference, resolveTermReferenceSymbol, termForSymbol, termReferenceSelection } from "../domain/researchTerms.ts";
+import { dictionaryReferenceBindings, dictionaryReferenceId, formatTermReference, resolveTermReferenceSymbol, termForSymbol, termSymbolBindings, termReferenceSelection } from "../domain/researchTerms.ts";
 import { resolveSymbolEntry } from "../domain/researchDictionary.ts";
 import { parseResearchNoteLink, researchNoteLinkTitle } from "../domain/researchNoteLinks.ts";
 import { createNoteReferenceIcon } from './researchNoteReferenceIcons.ts';
@@ -25,7 +25,7 @@ export function referencePresentation(node: EditorNode, context: ContextType<typ
   const text = term ? formatTermReference(term, selection) : symbol ? resolveSymbolEntry(symbol, { ...Object.fromEntries(symbol.slots.map(slot => [slot.key, slot.defaultValue])), ...dictionaryReferenceBindings(href) }).tex : link?.customLabel ? label : noteTitle ?? label;
   const missing = kind !== "file" && !term && !symbol && !noteTitle;
   return { text, tex: symbol ? text : undefined, attached, missing, atomKind: link?.blockIds ? 'blocks' as const : link?.atom?.kind,
-    title: term ? term.meaning : symbol ? termForSymbol(context?.terms, symbol.id)?.meaning ?? symbol.meaning : link?.atom && noteTitle ? `${note?.title || t('未命名笔记')} · ${noteTitle}` : noteTitle ?? (kind === 'file' ? t('附件引用') : note ? t('引用内容已移除') : t('引用来源已移除')) };
+    title: term ? term.meaning : symbol ? termForSymbol(context?.terms, symbol.id, termSymbolBindings(symbol, dictionaryReferenceBindings(href)))?.meaning ?? symbol.meaning : link?.atom && noteTitle ? `${note?.title || t('未命名笔记')} · ${noteTitle}` : noteTitle ?? (kind === 'file' ? t('附件引用') : note ? t('引用内容已移除') : t('引用来源已移除')) };
 }
 
 export function paintReference(element: HTMLElement, node: EditorNode, context: ContextType<typeof ResearchNoteLinkContext>) {

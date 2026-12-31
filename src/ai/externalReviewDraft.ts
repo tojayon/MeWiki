@@ -16,6 +16,7 @@ const same = (a: unknown, b: unknown) => nativeFingerprint(a) === nativeFingerpr
 /** Keep original proposals immutable. Only carry read grants across revisions for unchanged sources. */
 export function reviewContext(notebook: ResearchNotebookState, libraryId: string, previous?: AiToolContext) {
   const ctx = createAiToolContext(notebook, libraryId, notebook.notes.filter(note => !isMeWikiManualNote(note)).map(note => note.id));
+  ctx.allNoteFolders = true;
   if (!previous || previous.libraryId !== libraryId) return ctx;
   ctx.proposals = previous.proposals;
   ctx.draftAliases = previous.draftAliases;

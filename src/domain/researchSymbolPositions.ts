@@ -7,6 +7,17 @@ export const symbolPositions = [
 ] as const;
 export const symbolPositionSuffix = "^{[x1]}_{[x2]}[x3]";
 
+/** Compare TeX positions without losing font or command boundaries. */
+export function positionValue(value: string) {
+  return value.trim().replace(/\\(?:left|right)\b/g, "").replace(/\\([a-zA-Z]+)|\s+|\{([^{}\\])\}/g,
+    (_match, command, atom) => command ? "\\" + command + " " : atom ?? "");
+}
+
+export function matchesSymbolPosition(key: string, expected: string, actual: string) {
+  const target = positionValue(expected), value = positionValue(actual);
+  return value === target || (key === "x2" && !!target && value.startsWith(target + ","));
+}
+
 export function positionSlots(values: Record<string, string> = {}, descriptions: Record<string, string> = {}): SymbolIndexSlot[] {
   return symbolPositions.map(({ key, label }) => ({ key, label, domain: "generic", optional: true, defaultValue: values[key] ?? "",
     ...(typeof descriptions[key] === "string" ? { description: descriptions[key] } : {}),

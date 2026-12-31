@@ -38,6 +38,7 @@ test("reserves a scrollbar lane without adding horizontal overflow to ordinary s
   await openWorkspace(page);
   for (const viewport of [{ width: 1440, height: 800 }, { width: 390, height: 680 }]) {
     await page.setViewportSize(viewport);
+    if (viewport.width === 390) await page.getByRole("button", { name: "展开笔记左侧面板", exact: true }).click();
     for (const mode of modes) {
       await page.getByRole("tab", { name: mode.tab, exact: true }).click();
       const sidebar = page.locator(mode.sidebar);
@@ -91,7 +92,11 @@ test("hides all entries while keeping every category visible and restores search
     await expect(sidebar.locator("[data-research-choice]:visible")).toHaveCount(1);
     await collapse.click();
     await expect(sidebar.locator(".research-note-folder:visible")).toHaveCount(6);
-    await page.setViewportSize({ width: 390, height: 680 });
+    if (page.viewportSize()?.width !== 390) {
+      await page.setViewportSize({ width: 390, height: 680 });
+      await page.getByRole("button", { name: "展开笔记左侧面板", exact: true }).click();
+      await page.getByRole("tab", { name: mode.tab, exact: true }).click();
+    }
     await expect(sidebar.locator(".research-note-folder:visible")).toHaveCount(6);
     await sidebar.screenshot({ path: info.outputPath(`labels-only-${mode.tab}.png`) });
     const search = sidebar.getByLabel(mode.search, { exact: true });
@@ -115,6 +120,7 @@ test("hides all entries while keeping every category visible and restores search
     await expect(sidebar.locator("[data-research-choice]:visible")).toHaveCount(0);
   }
   await page.reload();
+  await page.getByRole("button", { name: "展开笔记左侧面板", exact: true }).click();
   await expect(page.getByRole("button", { name: "全部展开分类", exact: true })).toBeVisible();
   await expect(page.locator("#research-notebook-sidebar [data-research-choice]:visible")).toHaveCount(0);
   await expect(page.locator("#research-notebook-sidebar .research-note-folder:visible")).toHaveCount(6);
@@ -161,6 +167,7 @@ test("stretches descendant category cells to fill tall parent labels without whi
   ]);
   for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 680 }]) {
     await page.setViewportSize(viewport);
+    if (viewport.width === 390) await page.getByRole("button", { name: "展开笔记左侧面板", exact: true }).click();
     for (const mode of modes) {
       await page.getByRole("tab", { name: mode.tab, exact: true }).click();
       const sidebar = page.locator(mode.sidebar);

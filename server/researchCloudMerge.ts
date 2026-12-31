@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { normalizeResearchFolders } from '../src/domain/researchFolders.ts';
 
 export type SyncType = 'note' | 'symbol' | 'term' | 'map' | 'settings';
 export type SyncContent = Record<string, unknown>;
@@ -9,6 +10,40 @@ export type SyncChoices = Record<string, 'local' | 'remote'>;
 const keyOf = ({ type, id }: SyncEntity) => JSON.stringify([type, id]);
 const index = (items: SyncEntity[]) => new Map(items.map(item => [keyOf(item), item]));
 const contentOf = (item?: SyncEntity) => item?.deleted ? null : item?.content ?? null;
+
+// Folders share the existing settings entity, but edits to unrelated IDs
+// should not force a choice between two complete trees on first binding.
+function folderSettings(content: SyncContent | null) {
+  const extensions = content?.extensions as SyncContent | undefined;
+  const notebook = extensions?.notebook as SyncContent | undefined;
+  const { folders = [], ...rest } = notebook ?? {};
+  const tree = normalizeResearchFolders(folders);
+  if (!isDeepStrictEqual(tree, folders)) return;
+  return {
+    items: new Map(tree.map(folder => [folder.id, folder])),
+    other: { ...content, extensions: { ...extensions, notebook: rest } },
+  };
+}
+
+function mergeFolderSettings(left: SyncContent | null, right: SyncContent | null, oldLocal: SyncContent | null, oldRemote: SyncContent | null) {
+  if (!left || !right) return;
+  const local = folderSettings(left), remote = folderSettings(right);
+  if (!local || !remote || !isDeepStrictEqual(local.other, remote.other) || !(local.items.size || remote.items.size)) return;
+  const a = folderSettings(oldLocal), b = folderSettings(oldRemote);
+  if (!a || !b) return;
+  const folders = [];
+  for (const id of new Set([...local.items.keys(), ...remote.items.keys()])) {
+    const x = local.items.get(id), y = remote.items.get(id);
+    const changedHere = !isDeepStrictEqual(x, a.items.get(id));
+    if (changedHere && !isDeepStrictEqual(y, b.items.get(id)) && !isDeepStrictEqual(x, y)) return;
+    const folder = changedHere ? x : y;
+    if (folder) folders.push(folder);
+  }
+  // Conflicting sibling names, broken ancestry and cycles require a decision.
+  if (!isDeepStrictEqual(normalizeResearchFolders(folders), folders)) return;
+  const { extensions } = local.other;
+  return { ...local.other, extensions: { ...extensions, notebook: { ...extensions.notebook, folders } } };
+}
 
 export function planCloudMerge(previous: SyncEntity[], local: SyncEntity[], remote: SyncEntity[], choices: SyncChoices = {}, previousLocal = previous) {
   const base = index(previous), localBase = index(previousLocal), device = index(local), cloud = index(remote);
@@ -26,7 +61,10 @@ export function planCloudMerge(previous: SyncEntity[], local: SyncEntity[], remo
       const cloudChanged = !isDeepStrictEqual(right, before);
       if (deviceChanged && !cloudChanged) result = left;
       else if (deviceChanged) {
-        if (choices[key] === 'local') result = left;
+        const combined = type === 'settings' && id === 'library'
+          ? mergeFolderSettings(left, right, contentOf(localBase.get(key)), before) : undefined;
+        if (combined) result = combined;
+        else if (choices[key] === 'local') result = left;
         else if (choices[key] !== 'remote') {
           conflicts.push({ key, id, type, local: left, remote: right });
           continue;

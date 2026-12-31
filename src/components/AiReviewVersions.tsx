@@ -13,7 +13,7 @@ import { noteEmbedBlockLabel } from '../domain/researchNoteEmbed.ts';
 import { localizeError, t } from '../i18n/locale.ts';
 import { useLocale } from '../i18n/react.ts';
 import { useAiReviewSurface } from './useAiReviewSurface.ts';
-import { aiReviewFieldLabel, reviewEntryValue } from './aiReviewFieldLabels.ts';
+import { aiReviewFieldLabel, reviewEntryValue, reviewFolderName } from './aiReviewFieldLabels.ts';
 import { nativeOperationLabel } from './aiNativeLabels.ts';
 import { literatureTypeLabel } from './literatureTypeLabel.ts';
 import './AiReviewVersions.css';
@@ -67,7 +67,7 @@ function fieldValue(key: string, value: unknown) {
   }
   return JSON.stringify(value, null, 2);
 }
-function Fields({ name, fields, symbolName }: { name: string; fields: ReviewFields; symbolName: (id: string) => string | undefined }) {
+function Fields({ name, fields, symbolName, state }: { state: ResearchNotebookState; name: string; fields: ReviewFields; symbolName: (id: string) => string | undefined }) {
   // Insertions store the full block for undo. Compare its content like a field update.
   const block = fields.block;
   const data = block && typeof block === 'object' && !Array.isArray(block) ? block as ReviewFields : fields;
@@ -79,7 +79,7 @@ function Fields({ name, fields, symbolName }: { name: string; fields: ReviewFiel
     {!items.length && <span>—</span>}
     {items.map(([key, value]) => <div key={key}>
       {key !== 'text' && key !== 'block' && <strong>{aiReviewFieldLabel(key)}</strong>}
-      <pre>{reviewEntryValue(key, value, symbolName) ?? fieldValue(key, value)}</pre>
+      <pre>{key === 'folderId' ? reviewFolderName(state, value) : reviewEntryValue(key, value, symbolName) ?? fieldValue(key, value)}</pre>
     </div>)}
   </section>;
 }
@@ -181,7 +181,7 @@ export default function AiReviewVersions({ session, state, selected, proposals, 
   const compare = applied || pending;
   const detail = (item: AiNativeProposal) => {
     if (item.edit.action === 'note-create') return [item.title, t('新建笔记'), fieldValue('library', item.edit.fields.library)].join(' · ');
-    const field = item.edit.title ?? Object.values(item.edit.fields).find(value => typeof value === 'string' && value.trim());
+    const field = item.edit.title ?? ('folderId' in item.edit.fields ? reviewFolderName(state, item.edit.fields.folderId) : undefined) ?? Object.values(item.edit.fields).find(value => typeof value === 'string' && value.trim());
     const summary = item.target === 'symbol' || item.target === 'term' ? Object.keys(item.edit.fields).map(aiReviewFieldLabel).join('、')
       : typeof field === 'string' ? field.slice(0, 32) : '';
     return [item.title, nativeOperationLabel(item.edit.action, !item.before), summary].filter(Boolean).join(' · ');
@@ -219,12 +219,12 @@ export default function AiReviewVersions({ session, state, selected, proposals, 
           {stale ? t('合并期间内容已变化，请取消后重新核对。') : localizeError(blocked || error || message)}
         </p>}
         <div className="mewiki-version-columns">
-          <Fields symbolName={symbolName} name={applied ? t('应用后') : t('提交时原文')} fields={base} />
-          <Fields symbolName={symbolName} name={t('当前内容')} fields={current} />
-          <Fields symbolName={symbolName} name={applied ? t('应用前') : t('AI 建议')} fields={target} />
+          <Fields state={state} symbolName={symbolName} name={applied ? t('应用后') : t('提交时原文')} fields={base} />
+          <Fields state={state} symbolName={symbolName} name={t('当前内容')} fields={current} />
+          <Fields state={state} symbolName={symbolName} name={applied ? t('应用前') : t('AI 建议')} fields={target} />
         </div>
         {compare && result && nativeFingerprint(result) !== nativeFingerprint(target) && nativeFingerprint(result) !== currentKey &&
-          <Fields symbolName={symbolName} name={applied ? t('撤回预览') : t('合并预览')} fields={result} />}
+          <Fields state={state} symbolName={symbolName} name={applied ? t('撤回预览') : t('合并预览')} fields={result} />}
         {draft && <div className="mewiki-version-edit" ref={editor}>
           {Object.entries(draft.value).map(([key, value]) => <label key={key}>{aiReviewFieldLabel(key)}
             <textarea rows={6} aria-label={t`合并结果 · ${aiReviewFieldLabel(key)}`} value={value} disabled={busy}
@@ -273,8 +273,8 @@ export default function AiReviewVersions({ session, state, selected, proposals, 
           {events.map(event => <details key={event.group}>
             <summary><span>{eventLabel(event.action)}</span><time dateTime={event.at}>{date(event.at)}</time></summary>
             {(event.before || event.after) && <div className="mewiki-version-columns">
-              {event.before && <Fields symbolName={symbolName} name={t('操作前')} fields={event.before} />}
-              {event.after && <Fields symbolName={symbolName} name={t('操作后')} fields={event.after} />}
+              {event.before && <Fields state={state} symbolName={symbolName} name={t('操作前')} fields={event.before} />}
+              {event.after && <Fields state={state} symbolName={symbolName} name={t('操作后')} fields={event.after} />}
             </div>}
             {pending && !draft && !confirm && result && historical(event) &&
               <div className="mewiki-review-decisions"><button type="button" disabled={disabled}
@@ -282,8 +282,8 @@ export default function AiReviewVersions({ session, state, selected, proposals, 
             {event.baseRevision && <small>{t('资料库版本')} {event.baseRevision}</small>}
           </details>)}
           <details><summary><span>{t('提交建议')}</span><time dateTime={metadata.submittedAt}>{date(metadata.submittedAt)}</time></summary>
-            <div className="mewiki-version-columns"><Fields symbolName={symbolName} name={t('提交时原文')} fields={original} />
-              <Fields symbolName={symbolName} name={t('AI 建议')} fields={events.findLast(event => event.action === 'adjust')?.before ?? proposed} /></div>
+            <div className="mewiki-version-columns"><Fields state={state} symbolName={symbolName} name={t('提交时原文')} fields={original} />
+              <Fields state={state} symbolName={symbolName} name={t('AI 建议')} fields={events.findLast(event => event.action === 'adjust')?.before ?? proposed} /></div>
             {metadata.baseRevision && <small>{t('资料库版本')} {metadata.baseRevision}</small>}
           </details>
         </div>

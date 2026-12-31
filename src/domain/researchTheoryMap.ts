@@ -52,7 +52,7 @@ export interface TheoryDocumentView {
 export type TheoryMapCard = (
   | { id: string; type: "note"; noteId: string }
   | { id: string; type: "line"; noteId: string; blockId: string; blockIds?: string[] }
-  | { id: string; type: "symbol"; symbolId: string }
+  | { id: string; type: "symbol"; symbolId: string; symbolBindings?: Record<string, string> }
   | { id: string; type: "term"; termId: string }
 ) & { size?: TheoryCardSize; appearance?: TheoryCardAppearance };
 export type TheoryMapContentCard = Extract<TheoryMapCard, { type: "line" }>;
@@ -404,7 +404,12 @@ export function normalizeTheoryMapDocument(
       typeof card.symbolId === "string" &&
       card.symbolId
     )
-      cards.push({ id: card.id, type: "symbol", symbolId: card.symbolId, ...presentation });
+    {
+      const values = object(card.symbolBindings);
+      const symbolBindings = values && Object.fromEntries(Object.entries(values).filter(([key, value]) =>
+        ["x1", "x2", "x3"].includes(key) && typeof value === "string")) as Record<string, string> | undefined;
+      cards.push({ id: card.id, type: "symbol", symbolId: card.symbolId, ...(symbolBindings && { symbolBindings }), ...presentation });
+    }
     else if (
       card.type === "term" &&
       typeof card.termId === "string" &&

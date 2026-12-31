@@ -2,6 +2,7 @@ import { createNotebookFixture as createResearchNotebook } from "../domain/testU
 import { describe, expect, it } from "vitest";
 
 import { ensureTheoryMaps } from "../domain/researchTheoryMap.ts";
+import { createFolder, moveNotes } from "../domain/researchFolders.ts";
 import {
   createResearchLibraryFile,
   parseResearchLibraryFile,
@@ -9,6 +10,22 @@ import {
 } from "./researchLibraryFile.ts";
 
 describe("complete research library files", () => {
+  it("preserves empty folders and sibling order and refuses broken directory references", async () => {
+    const root = createFolder(createResearchNotebook(), "research", null, "项目");
+    const child = createFolder(root.state, "research", root.folder.id, "资料");
+    const other = createFolder(child.state, "foundation", null, "项目");
+    const notebook = moveNotes(other.state, "research", ["fixture-results", "fixture-definition"], child.folder.id);
+    const file = await createResearchLibraryFile(notebook);
+    expect((await parseResearchLibraryFile(JSON.stringify(file))).notebook).toEqual(notebook);
+    for (const folders of [
+      [root.folder],
+      [root.folder, child.folder, child.folder],
+      [{ ...root.folder, parentId: child.folder.id }, child.folder],
+      [root.folder, { ...child.folder, parentId: other.folder.id }, other.folder],
+      [root.folder, { ...child.folder, library: "foundation" as const, parentId: null }],
+      [root.folder, { ...child.folder, order: -1 }],
+    ]) await expect(createResearchLibraryFile({ ...notebook, folders })).rejects.toThrow(/目录|格式/);
+  });
   it("round trips expanded operators and custom LaTeX atoms without dropping their contents", async () => {
     const notebook = createResearchNotebook();
     const parts = [{ type: "operator", operator: "squareRoot" }, { type: "operator", operator: "nine" }, { type: "operator", operator: "groupClose" }, { type: "latex", tex: "\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}" }] as const;

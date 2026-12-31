@@ -10,6 +10,7 @@ import {
   deleteTermEntry,
   listTermUses,
   termEntryError,
+  termSymbolBindings,
   updateTermEntry,
   researchTermAtoms,
   researchTermAliases,
@@ -25,6 +26,8 @@ import ResearchClassifiedList from "./ResearchClassifiedList.tsx";
 import ResearchTagTreeToolbar from "./ResearchTagTreeToolbar.tsx";
 import ResearchDictionaryConsistencyPanel from "./ResearchDictionaryConsistencyPanel.tsx";
 import ResearchTermDiagram from "./ResearchTermDiagram.tsx";
+import { Formula } from "./Formula.tsx";
+import { resolveSymbolEntry } from "../domain/researchDictionary.ts";
 import ResearchSelectionField from "./ResearchSelectionField.tsx";
 import { ResearchTermSymbolLink } from "./ResearchTermReferenceSymbol.tsx";
 import UiInfo from './UiInfo.tsx';
@@ -77,7 +80,7 @@ export default function ResearchTermDictionary({ active, showSidebar, showDetail
   const tagTarget = draft ?? selected;
   const title = draft ? draft.name.trim() || t("新术语") : selected?.name || t("术语词典");
   const atoms = selected ? researchTermAtoms(selected) : [];
-  const linkedSymbol = resolveTermReferenceSymbol({ form: "name", symbolId: selected?.symbolId }, state.symbols);
+  const linkedSymbol = resolveTermReferenceSymbol({ form: "name", symbolId: selected?.symbolId, symbolBindings: selected?.symbolBindings }, state.symbols);
   const draftId = draft?.id;
   const draftSymbol = state.symbols.find(symbol => symbol.id === draft?.symbolId);
   const symbolChoices = useMemo(() => {
@@ -90,7 +93,6 @@ export default function ResearchTermDictionary({ active, showSidebar, showDetail
         ...choice,
         detail: t`已关联术语：${owner.name}`,
         searchText: `${choice.searchText} ${owner.name}`,
-        disabled: true,
       } : choice;
     });
   }, [draftId, state.symbols, terms]);
@@ -189,9 +191,34 @@ export default function ResearchTermDictionary({ active, showSidebar, showDetail
                 <div className="research-term-symbol-field">
                   <ResearchSelectionField label={t("关联符号")} choices={symbolChoices} value={draft.symbolId ?? ""}
                     emptyLabel={draft.symbolId ? t("词典符号已移除") : t("无关联符号")} storageKey="mewiki:term-symbol-folds"
-                    onChange={symbolId => setDraft({ ...draft, symbolId })} />
-                  {draft.symbolId && <button type="button" data-ui="icon-action" aria-label={t("解除符号关联")} title={t("解除符号关联")} onClick={() => setDraft({ ...draft, symbolId: undefined })}><X size={14} /></button>}
+                    onChange={symbolId => { if (symbolId !== draft.symbolId) setDraft({ ...draft, symbolId, symbolBindings: undefined, symbolMatch: undefined }); }} />
+                  {draft.symbolId && <button type="button" data-ui="icon-action" aria-label={t("解除符号关联")} title={t("解除符号关联")} onClick={() => setDraft({ ...draft, symbolId: undefined, symbolBindings: undefined, symbolMatch: undefined })}><X size={14} /></button>}
                 </div>
+                {draftSymbol && <div className="term-symbol-positions">
+                  <output aria-label={t("关联符号预览")}><Formula tex={resolveSymbolEntry(draftSymbol, termSymbolBindings(draftSymbol, draft.symbolBindings)).tex} /></output>
+                  <span>{t("符号取值")}</span><span>{t("参与匹配")}</span>
+                  {draftSymbol.slots.map(({ key, label, defaultValue }) => {
+                    const value = draft.symbolBindings?.[key] ?? defaultValue;
+                    const keys = draft.symbolMatch ?? [];
+                    return <div key={key} className="term-symbol-position">
+                      <label htmlFor={draft.id + key}>{t(label)}</label>
+                      <input id={draft.id + key} value={value} placeholder={defaultValue}
+                        onChange={event => {
+                          setDraft({ ...draft, symbolBindings: { ...draft.symbolBindings, [key]: event.target.value } });
+                        }} />
+                      <input type="checkbox" aria-label={t("参与匹配") + " " + t(label)}
+                        checked={keys.includes(key)} onChange={event => {
+                          const checked = event.target.checked;
+                          const fields = { ...draft.symbolBindings };
+                          if (checked) fields[key] = value;
+                          else if (value === defaultValue) delete fields[key];
+                          setDraft({ ...draft, symbolBindings: fields, symbolMatch: checked ? [...keys, key] : keys.filter(item => item !== key) });
+                        }} />
+                    </div>;
+                  })}
+                  {(draft.symbolMatch?.length || Object.keys(draft.symbolBindings ?? {}).length) ? <button type="button"
+                    className="research-reference-action" onClick={() => setDraft({ ...draft, symbolBindings: undefined, symbolMatch: undefined })}>{t("恢复符号默认值")}</button> : null}
+                </div>}
               </div>
               <section className="research-term-alias-editor" aria-label={t("术语别名")}>
                 <div className="research-term-alias-heading"><h4>{t("别名")}</h4><UiInfo label={t('别名说明')}><p>{t("每行保存一个别名，可填写中文别名或英文别称并单独引用；修改同一行后，已绑定的引用同步更新。")}</p></UiInfo><button type="button" className="research-small-button research-term-add-button" onClick={() => updateDraftAliases([...(draft.aliasEntries ?? []), { id: `${draft.id}:alias:${crypto.randomUUID()}`, name: "" }])}><Plus size={14} aria-hidden="true" />{t("新增别名")}</button></div>

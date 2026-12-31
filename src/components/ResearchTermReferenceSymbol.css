@@ -2,3 +2,16 @@
 .research-term-symbol-option > input { margin: 0; }
 .research-note-mention-picker > .research-term-symbol-option { margin: 0 3px 7px; }
 .research-term-symbol-link { display: inline-flex; align-items: center; gap: 8px; }
+
+.term-symbol-positions {
+  display: grid;
+  grid-template-columns: max-content minmax(60px, 1fr) max-content;
+  gap: 6px 10px;
+  align-items: center;
+  color: var(--mewiki-ui-muted);
+  font-size: calc(12 * var(--mewiki-interface-unit, 1px));
+}
+.term-symbol-positions output { justify-self: center; color: var(--mewiki-ui-ink); font-size: 16px; }
+.term-symbol-position { display: contents; }
+.term-symbol-positions .term-symbol-position > input[type="checkbox"] { min-height: 0; width: auto; margin: 0; justify-self: center; }
+.term-symbol-positions > button { grid-column: 1 / -1; justify-self: end; }

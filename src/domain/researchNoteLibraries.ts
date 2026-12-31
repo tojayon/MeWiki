@@ -151,6 +151,13 @@ export function openLibraryNote(
   return clearFilters ? setLibraryFilters(selected) : selected;
 }
 
+/** Folder IDs and sibling order never carry over to another sidebar section. */
+export function inNoteLibrary(note: ResearchNote, library: ResearchNoteLibrary): ResearchNote {
+  if (getNoteLibrary(note) === library) return { ...note, library };
+  const { folderId: _folder, order: _order, ...content } = note;
+  return { ...content, library };
+}
+
 export function prepareLibraryNote(
   note: ResearchNote,
   library: ResearchNoteLibrary,
@@ -188,7 +195,7 @@ export function setNoteLibrary(
       ...state,
       notes: state.notes.map((note) =>
         note.id === noteId
-          ? { ...note, library, updatedAt: new Date().toISOString() }
+          ? { ...inNoteLibrary(note, library), updatedAt: new Date().toISOString() }
           : note,
       ),
     },

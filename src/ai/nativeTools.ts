@@ -9,6 +9,7 @@ import { theoryMapCardBlockIds, type TheoryMapCard, type TheoryMapDocument } fro
 import { readableAiNote } from './readable.ts';
 import { isMeWikiManualNote } from '../domain/meWikiManual.ts';
 import type { FormulaDerivationReference, ResearchNote, ResearchNotebookBlock } from '../domain/researchNotebook.ts';
+import { noteFolderInfo, readableNoteFolders } from './noteFolders.ts';
 import { termForSymbol, termReferenceMarkdown, type ResearchTermEntry } from '../domain/researchTerms.ts';
 import { aiSymbolConventions, aiSymbolNotation, assertAiProposalSymbolNotation } from './symbolNotation.ts';
 import { noteSections } from './noteSections.ts';
@@ -266,6 +267,8 @@ export function assertNativeEditAccess(ctx: AiToolContext, args: Record<string, 
     if (block.type !== 'flow' || !block.steps.some(step => step.id === args.stepId)) fail('目标流程步骤已不存在。');
   }
   if (action === 'note-update' || action === 'note-delete') fullReadRequired(ctx, note!.id);
+  if ((action === 'note-create' || action === 'note-update') && typeof fields.folderId === 'string' && fields.folderId &&
+      !readableNoteFolders(ctx).has(fields.folderId)) fail('目标目录不存在或不在本次授权范围内。');
   if (action.startsWith('block-') || action.startsWith('tab-')) {
     const block = action === 'block-insert' ? undefined : blockReadRequired(ctx, note!, args.blockId);
     if (action === 'block-insert' && ['external', 'evidence'].includes(args.blockType as string)) fail('外部来源内容由用户通过对应插件插入。');
@@ -302,8 +305,9 @@ export function assertNativeEditAccess(ctx: AiToolContext, args: Record<string, 
     if (!ctx.state.literature?.some(entry => entry.id === entryId)) fail('目标文献已不存在。');
     if (!ctx.readLiteratureIds.has(entryId)) fail('请先用 read_literature_entry 完整读取目标文献。');
   }
-  if (action === 'term-save' && typeof fields.symbolId === 'string' && fields.symbolId !== '') {
-    dictionaryReadRequired(ctx, 'symbol', fields.symbolId);
+  if (action === 'term-save') {
+    const symbolId = fields.symbolId ?? ((fields.symbolBindings || fields.symbolMatch) && ctx.state.terms?.find(term => term.id === args.entryId)?.symbolId);
+    if (typeof symbolId === 'string' && symbolId) dictionaryReadRequired(ctx, 'symbol', symbolId);
   }
   if (args.mapId !== undefined) {
     const doc = ensureAiTheoryMaps(ctx.state).theoryMaps!.documents.find(doc => doc.id === args.mapId) ?? fail('目标理论地图已不存在。');
@@ -371,7 +375,7 @@ function readAiTerm(ctx: AiToolContext, term: ResearchTermEntry) {
     ...projectAiFields(term, aiTermFields),
     referenceMarkdown: termReferenceMarkdown(term),
     ...(symbol ? {
-      linkedSymbol: { id: symbol.id, name: symbol.name, resolved: aiSymbolNotation(symbol) },
+      linkedSymbol: { id: symbol.id, name: symbol.name, resolved: aiSymbolNotation(symbol, term.symbolBindings) },
       referenceWithSymbolMarkdown: termReferenceMarkdown(term, { form: 'name', symbolId: symbol.id }),
     } : {}),
   };
@@ -383,7 +387,7 @@ export const readAiNoteSections: AiExecutableTool = {
   parameters: aiObject({ noteId: aiString, sectionId: { anyOf: [aiString, { type: 'null' }] }, offset: { type: 'integer', minimum: 0 }, draft: { type: 'boolean' } }, ['noteId']),
   execute: (ctx, args) => {
     const note = nativeReadNote(ctx, args.noteId);
-    const draftStatus = { draft: !!args.draft };
+    const draftStatus = { draft: !!args.draft, ...noteFolderInfo(readableNoteFolders(ctx), note) };
     const sections = noteSections(note);
     const offset = typeof args.offset === 'number' ? args.offset : 0;
     if (args.sectionId === undefined) {
@@ -495,14 +499,19 @@ export const nativeAiTools: AiExecutableTool[] = [
     ctx.sourceIds.add(note.id);
     return result;
   } },
-  { name: 'read_dictionary_entry', description: '读取完整符号或术语字段及稳定 ID。符号的 entry.resolved.markdown 和术语的 entry.referenceMarkdown 可直接插入正文或公式解释说明。术语有可用关联符号时还返回 entry.linkedSymbol 和组合引用 entry.referenceWithSymbolMarkdown；从符号读取到的 entry.linkedTerm 提供术语定义摘要。修改/删除已有词条前必须逐个读取。', parameters: aiObject({ kind: { type: 'string', enum: ['symbol', 'term'] }, entryId: aiString }, ['kind', 'entryId']), execute: (ctx, args) => {
+  { name: 'read_dictionary_entry', description: '读取完整符号或术语字段及稳定 ID。符号的 entry.resolved.markdown 和术语的 entry.referenceMarkdown 可直接插入正文或公式解释说明。术语有可用关联符号时还返回 entry.linkedSymbol 和组合引用 entry.referenceWithSymbolMarkdown；符号的 entry.linkedTerms 列出各角标关联的术语，entry.linkedTerm 提供默认实例的术语定义摘要。修改/删除已有词条前必须逐个读取。', parameters: aiObject({ kind: { type: 'string', enum: ['symbol', 'term'] }, entryId: aiString }, ['kind', 'entryId']), execute: (ctx, args) => {
     if (args.kind !== 'symbol' && args.kind !== 'term') fail('词条类型无效。');
     const entryId = id(args.entryId);
     const symbol = args.kind === 'symbol' ? ctx.state.symbols.find(item => item.id === entryId) : undefined;
     const term = args.kind === 'term' ? ctx.state.terms?.find(item => item.id === entryId) : undefined;
-    const linkedTerm = symbol && termForSymbol(ctx.state.terms ?? [], entryId);
+    const linkedTerm = symbol && termForSymbol(ctx.state.terms, entryId, aiSymbolNotation(symbol).bindings);
+    const variants = symbol ? ctx.state.terms?.filter(item => item.symbolId === entryId) ?? [] : [];
     const fields = symbol
       ? { ...projectAiFields(symbol, aiSymbolSnapshotFields), resolved: aiSymbolNotation(symbol),
+        ...(variants.length ? { linkedTerms: variants.slice(0, 50).map(item => ({
+          id: item.id, name: item.name, symbolBindings: item.symbolBindings, symbolMatch: item.symbolMatch,
+          resolved: aiSymbolNotation(symbol, item.symbolBindings), referenceMarkdown: termReferenceMarkdown(item),
+        })), linkedTermCount: variants.length } : {}),
         ...(linkedTerm ? { linkedTerm: { id: linkedTerm.id, name: linkedTerm.name, meaning: linkedTerm.meaning.slice(0, 3000), referenceMarkdown: termReferenceMarkdown(linkedTerm) } } : {}) }
       : term ? readAiTerm(ctx, term)
         : fail('目标词条已不存在。');
@@ -540,7 +549,7 @@ export const nativeAiTools: AiExecutableTool[] = [
     if (!readableMap(doc)) fail('理论地图不在本次授权笔记的相关范围内。');
     const result = budgetAiRead(ctx, scoped(doc)); if (result.scopeComplete) ctx.readMapIds.add(doc.id); return result;
   } },
-  { name: 'propose_edit', description: '提出待用户审阅的原生操作，不保存。支持新建笔记（note-create，传 fields.title 和可选的 library、tags、content）、笔记属性/删除，所有原生块的字段修改/插入/删除/移动，标签页增删改排序，符号、术语和文献增删改（literature-save、literature-delete），理论地图和关系。先 get_edit_schema 了解 fields；已有目标必须先读取。通过 flow-step-update 逐张修改已有流程卡，布局及连线通过 block-update 修改。examples 内文字可通过具体子块 ID 编辑。外部来源仅能改备注或移动/删除，不改插件私有数据。', parameters: aiNativeEditSchema, execute: (ctx, args) => {
+  { name: 'propose_edit', description: '提出待用户审阅的原生操作，不保存。支持新建笔记（note-create，传 fields.title 和可选的 library、folderId、tags、content）、笔记属性/删除，所有原生块的字段修改/插入/删除/移动，标签页增删改排序，符号、术语和文献增删改（literature-save、literature-delete），理论地图和关系。先 get_edit_schema 了解 fields；已有目标必须先读取。通过 flow-step-update 逐张修改已有流程卡，布局及连线通过 block-update 修改。examples 内文字可通过具体子块 ID 编辑。外部来源仅能改备注或移动/删除，不改插件私有数据。', parameters: aiNativeEditSchema, execute: (ctx, args) => {
     const action = id(args.action);
     const context = ['note-create', 'block-insert', 'block-update', 'flow-step-update', 'tab-insert', 'tab-update'].includes(action)
       ? citationContext(ctx) : action === 'term-save' ? linkedSymbolContext(ctx, args) : ctx;

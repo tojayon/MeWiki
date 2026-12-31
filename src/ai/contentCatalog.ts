@@ -3,7 +3,7 @@ import type { aiBlockFields } from './nativeSchema.ts';
 
 export const literatureReferenceInstructions = '行内文献引用（角标）先 search_literature 核对文献。用 make_literature_reference 生成一组角标，示例 {"items":[{"id":"文献ID一","page":12},{"id":"文献ID二"}]}。id 取自检索结果或本批新增题录的 entryId，页码可省略。单篇无页码也可直接用 read_literature_entry 的 referenceMarkdown。先 read_block，保留 fields.text 源码及已有链接，在观点后原样插入返回的 referenceMarkdown，用 propose_edit 的 block-update 提交完整 fields.text。新增段落用 block-insert，整篇新笔记用 note-create 的 fields.content。readable 和 read_note.markdown 是阅读预览，不能回填。系统自动编号并生成文末参考文献，勿手写 [1]、上标标签或另加 citation 卡片。新增题录需与正文一起批准或先批准题录。';
 
-export const noteCreateInstructions = '新建笔记用 propose_edit 的 note-create。只传 fields，title 必填，library 可选 foundation（基础理论）或 research（默认，研究记录），tags 是标签数组，content 是可选 Markdown 正文。无需先读新笔记，不传 noteId。同一批可用返回的 noteId 继续 block-insert、tab-insert、tab-update，合入同一条待审建议。引用其他笔记内容前先读取原笔记和来源块。每次 note-create 都会生成独立笔记，请勿重复创建。';
+export const noteCreateInstructions = '新建笔记用 propose_edit 的 note-create。只传 fields，title 必填，library 可选 foundation（基础理论）或 research（默认，研究记录），tags 是标签数组，content 是可选 Markdown 正文。归档先用 list_notes 的 foldersOnly:true 查授权目录，将同一分区下的目录 id 填入 fields.folderId。整库范围含空目录，局部范围限已授权笔记的目录及祖先。无需先读新笔记，不传 noteId。同一批可用返回的 noteId 继续 block-insert、tab-insert、tab-update，合入同一条待审建议。引用其他笔记内容前先读取原笔记和来源块。每次 note-create 都会生成独立笔记，请勿重复创建。';
 
 export const tabInstructions = '正文标签页是 examples。先 read_block 读取标签组的 tabs，blockId 指组，tabId 取自 tabs[].id。改名单页用 tab-update，新增单页用 tab-insert（可用 beforeTabId 指定位置），页名传顶层 title。block-update 的 fields.title 只改组名，不传 fields.tabs。新建整组用 block-insert examples，返回 blockId 和两个默认页的 tabs，可直接改名或加页。向新页插入内容时，在同一批用 block-insert 传回执的 container: {exampleBlockId, tabId}，与新页一起审阅。引用笔记内容用 noteEmbed，先完整 read_note 读取来源，再 read_block 核对每个来源块。';
 
@@ -24,7 +24,7 @@ export const formulaExample = {
 
 export const formulaDerivationInstructions = '公式左上角的推导依据使用 fields.derivationReferences 数组。每组用 title 显示定理或规则名称，用 sourceNoteId 和 blockIds 引用同一篇笔记中的一个或多个内容块。跨笔记分组。先 read_block 核对已有公式，完整 read_note 读取授权来源，再 read_block 逐个核对所选块。修改时传完整数组，保留其他组，传 [] 清除全部依据。';
 
-export const noteEditInstructions = '修改笔记标题或属性先 read_note，再用 propose_edit 传 {"action":"note-update","noteId":"笔记ID","fields":{"title":"新标题"}}。整篇删除用 note-delete，须完整读完 read_note 的各项分页。修改已有块先 read_block，按实际类型查询 get_edit_schema，再用 block-update 传 noteId、blockId 和 fields。删除整块用 block-delete，只传 noteId、blockId 和 action。删除 Callout、标签组或单页时先 read_block 传 includeDescendants:true 读完子树，一次删除父块或用 tab-delete 删除指定 tabId，无需逐个删除子块。移动用 block-move，传目标 container（省略为笔记顶层）和可选 beforeBlockId，目标容器和定位块须先读取，移动到顶层须完整读笔记。标签页排序用 tab-move 和可选 beforeTabId。省略定位 ID 表示移至末尾。';
+export const noteEditInstructions = '修改笔记标题或属性先 read_note，再用 propose_edit 传 {"action":"note-update","noteId":"笔记ID","fields":{"title":"新标题"}}。调整所属目录传 fields.folderId，目录 ID 从 list_notes 的 foldersOnly:true 获取，传空字符串移至未归档。目录只能由用户创建、重命名和删除。整篇删除用 note-delete，须完整读完 read_note 的各项分页。修改已有块先 read_block，按实际类型查询 get_edit_schema，再用 block-update 传 noteId、blockId 和 fields。删除整块用 block-delete，只传 noteId、blockId 和 action。删除 Callout、标签组或单页时先 read_block 传 includeDescendants:true 读完子树，一次删除父块或用 tab-delete 删除指定 tabId，无需逐个删除子块。移动用 block-move，传目标 container（省略为笔记顶层）和可选 beforeBlockId，目标容器和定位块须先读取，移动到顶层须完整读笔记。标签页排序用 tab-move 和可选 beforeTabId。省略定位 ID 表示移至末尾。';
 
 const markdownDescriptions = {
   quote: ['引用', '需要保留引文层级时使用 Markdown 引用标记。'],

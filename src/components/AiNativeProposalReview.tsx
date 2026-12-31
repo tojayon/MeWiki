@@ -12,6 +12,7 @@ import { flowStepName, type ResearchFlowBlock, type ResearchFlowStep } from '../
 import { defaultCalloutAppearance } from '../domain/researchCallout.ts';
 import { normalizeSpacerHeight } from '../domain/researchDecoration.ts';
 import { getResearchNoteMetadata } from '../domain/researchFrontmatter.ts';
+import { reviewFolderName } from './aiReviewFieldLabels.ts';
 import { getNoteLibrary, noteLibraries } from '../domain/researchNoteLibraries.ts';
 import { resolveSymbolEntry, type ResearchSymbolEntry } from '../domain/researchDictionary.ts';
 import { researchTabsTitle, type ResearchExamplesBlock } from '../domain/researchExamples.ts';
@@ -33,8 +34,9 @@ import './AiNativeProposalReview.css';
 const ResearchFlowBlockView = lazy(() => import('./ResearchFlowBlock.tsx'));
 
 function fieldLabel(field: string) {
+  if (field === 'folderId') return t('所属目录');
   const labels: Record<string, string> = { title: t('标题'), subtitle: t('副标题'), name: t('名称'), meaning: t('定义'), englishName: t('英文名称'), englishAbbreviation: t('英文缩写'), chineseAbbreviation: t('中文缩写'),
-    aliases: t('别名'), aliasEntries: t('别名'), atoms: t('原子词汇'), tags: t('标签'), scope: t('适用范围'), unit: t('单位'), status: t('状态'), symbolId: t('关联符号'),
+    aliases: t('别名'), aliasEntries: t('别名'), atoms: t('原子词汇'), tags: t('标签'), scope: t('适用范围'), unit: t('单位'), status: t('状态'), symbolId: t('关联符号'), symbolBindings: t("符号取值"), symbolMatch: t("匹配位置"),
     itemType: t('文献类型'), citationKey: t('引用键'), editors: t('编辑者'), publisher: t('出版社'), publisherPlace: t('出版地'), edition: t('版次'), series: t('丛书'), seriesNumber: t('丛书编号'), version: t('版本'), isbn: 'ISBN', issn: 'ISSN', abstract: t('摘要'), keywords: t('关键词'), language: t('语言'), accessedDate: t('访问日期'), archive: t('存档库'), archiveLocation: t('存档编号'), pmid: 'PMID', arxivId: 'arXiv ID', shortTitle: t('短标题'), rights: t('版权'),
     notation: t('符号模板'), slots: t('索引槽位'), category: t('分类'), library: t('笔记分区'), researchType: t('研究类型'), basisNoteIds: t('依据笔记'), reviewStatus: t('核对状态'),
     createdAt: t('创建时间'), updatedAt: t('修改时间'), reviewedAt: t('核对时间'), frontmatter: t('自定义属性'), noteIds: t('笔记'), annotations: t('角色标记'), relations: t('理论关系'), view: t('地图布局'),
@@ -173,6 +175,7 @@ function referenceFromNodeId(state: ResearchNotebookState, id: string): TheoryRe
   return state.notes.some(note => note.id === id) ? { noteId: id } : null;
 }
 function DisplayValue({ value, state, field = '', symbol, onOpenNote }: DisplayProps): ReactNode {
+  if (field === 'folderId') return reviewFolderName(state, value);
   if (value === undefined || value === null || value === '') return <span>—</span>;
   if (typeof value === 'boolean') return value ? t('是') : t('否');
   if (field === 'notation' && symbol) return <Formula tex={symbolTex(symbol)} block />;
@@ -219,7 +222,7 @@ function Fields({ before, after, keys, state, originalState, source, onOpenNote,
     const location: AiReviewLocation = { kind: 'field', field: key, ...(blockId ? { blockId } : {}) };
     const compare = (a: ReactNode, b: ReactNode) => renderComparison ? renderComparison(location, a, b) : <AiReviewPair before={a} after={b} />;
     return <section key={key} className="mewiki-ai-review-term-field" data-review-field={key} data-review-changed="true">{!renderComparison && renderActions?.(location)}<h2>{fieldLabel(key)}</h2>
-      {!source && typeof left === 'string' && typeof right === 'string' && !(key === 'notation' && afterSymbol) && !['noteId', 'noteIds', 'basisNoteIds', 'expandedNoteIds', 'selectedNodeId', 'symbolId'].includes(key)
+      {!source && typeof left === 'string' && typeof right === 'string' && !(key === 'notation' && afterSymbol) && !['noteId', 'noteIds', 'basisNoteIds', 'expandedNoteIds', 'selectedNodeId', 'symbolId', 'folderId'].includes(key)
         ? <RenderedTextDiff before={valueLabel(key, left)} after={valueLabel(key, right)} state={state} originalState={originalState} onOpenNote={onOpenNote} sourceNoteId={sourceNoteId} renderPair={renderComparison ? compare : undefined} />
         : !renderComparison && !source && (Array.isArray(left) || Array.isArray(right)) ? <ul className="mewiki-ai-native-values">{pairEntries(Array.isArray(left) ? left : [], Array.isArray(right) ? right : [], entryIdentity).map(pair => <li key={pair.key} data-review-entry-id={pair.id}>
         {nativeFingerprint(pair.before) === nativeFingerprint(pair.after) ? display(pair.after, key, state, afterSymbol) : <AiReviewPair
@@ -377,12 +380,13 @@ export default function AiNativeProposalReview({ proposal, before, after, state,
       const page = (note: ResearchNote, viewState: ResearchNotebookState, kind: 'remove' | 'add') => <RenderedChange kind={kind}>
         <h1>{note.title}</h1>
         {!previous && <p>{t('笔记分区')} · {t(noteLibraries.find(item => item.value === getNoteLibrary(note))!.label)}</p>}
+        {note.folderId && <p>{t('所属目录')} · {reviewFolderName(viewState, note.folderId)}</p>}
         {!previous && !!note.tags?.length && <p>{t('标签')} · {note.tags.join('、')}</p>}
         <div className="mewiki-ai-review-blocks">{note.blocks.map(block => <div key={block.id} data-review-block-id={block.id}>{renderBlock(block, note, viewState)}</div>)}</div>
       </RenderedChange>;
       return <div className="mewiki-ai-native-review" data-native-review="note">{renderComparison({ kind: 'page' }, previous && page(previous, originalState, 'remove'), current && page(current, state, 'add'))}</div>;
     }
-    const metadata = (note: ResearchNote | null) => note ? { ...getResearchNoteMetadata(note), frontmatter: note.frontmatter, annotations: note.theory?.annotations, relations: note.theory?.relations } : {};
+    const metadata = (note: ResearchNote | null) => note ? { ...getResearchNoteMetadata(note), folderId: note.folderId ?? '', frontmatter: note.frontmatter, annotations: note.theory?.annotations, relations: note.theory?.relations } : {};
     return <div className="mewiki-ai-native-review" data-native-review="note"><h1 className={!previous && current ? 'mewiki-ai-review-new-title' : undefined}>{current?.title ?? previous?.title ?? proposal.title}</h1>
       {renderActions?.({ kind: 'page' })}
       <Fields before={metadata(previous)} after={metadata(current)} keys={[...Object.keys(aiNoteFields).filter(key => key !== 'updatedAt' || edits.some(edit => edit.fields.updatedAt !== undefined)), 'annotations', 'relations']} {...fieldProps} />

@@ -1,5 +1,5 @@
 import { resolveSymbolEntry, type ResearchSymbolEntry } from "./researchDictionary.ts";
-import { symbolPositionSuffix } from "./researchSymbolPositions.ts";
+import { matchesSymbolPosition, symbolPositionSuffix } from "./researchSymbolPositions.ts";
 
 export interface InlineResearchSymbol {
   start: number;
@@ -128,7 +128,20 @@ export function findInlineResearchSymbols(tex: string, symbols: readonly Researc
         const defaults = Object.fromEntries(entry.slots.map(slot => [slot.key, slot.defaultValue]));
         return comparable(resolveSymbolEntry(entry, defaults).tex) === comparable(instance);
       });
-      const candidates = exact.length ? exact : pattern.entries;
+      // A shared argument such as (t) may change independently of the defining index.
+      // Never infer an identity from a missing or unknown distinguishing slot.
+      let candidates = exact.length ? exact : pattern.entries;
+      if (!exact.length && candidates.length > 1) {
+        const [first] = candidates;
+        const commonArgument = candidates.every(entry => entry.slots[2]?.defaultValue === first.slots[2]?.defaultValue);
+        const indices = first.slots.filter((slot, index) => slot.key !== "x3" &&
+          candidates.some(entry => entry.slots[index]?.defaultValue !== slot.defaultValue));
+        if (commonArgument && indices.length && indices.every(slot => !!bindings[slot.key])) {
+          const indexed = candidates.filter(entry => entry.slots.every(slot =>
+            slot.key === "x3" || matchesSymbolPosition(slot.key, slot.defaultValue, bindings[slot.key] ?? "")));
+          if (indexed.length === 1) candidates = indexed;
+        }
+      }
       const literalBindings = Object.fromEntries(candidates.filter(entry => entry.notation === symbolPositionSuffix)
         .map(entry => [entry.id, { x1: "", x2: "", x3: instance }]));
       matches.push({ start: tokens[at].start, end: tokens[end - 1].end, bindings, candidates,

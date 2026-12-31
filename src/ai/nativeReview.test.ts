@@ -46,6 +46,18 @@ function nestedFixture() {
 }
 
 describe('native operation review', () => {
+  it('shows the assigned path or unfiled destination without treating folder names as Markdown', () => {
+    const state = createNotebookFixture(), noteId = 'fixture-definition';
+    state.folders = [
+      { id: 'parent-folder', library: 'research', parentId: null, name: '试验', order: 0 },
+      { id: 'child-folder', library: 'research', parentId: 'parent-folder', name: '**原始数据**', order: 0 },
+    ];
+    const { html, result } = renderReview(state, { action: 'note-update', noteId, fields: { folderId: 'child-folder' } });
+    expect(html).toContain('试验 / **原始数据**');
+    expect(html).toContain('未归档');
+    expect(html).not.toContain('child-folder');
+    expect(renderReview(result.state, { action: 'note-update', noteId, fields: { folderId: '' } }).html).toContain('未归档');
+  });
   it('drops the frozen spacer height when a reviewer switches an insertion to a break', () => {
     const state = createNotebookFixture();
     const proposal = createNativeProposal(state, 'a', { action: 'block-insert', noteId: 'fixture-definition', blockType: 'decoration', fields: { kind: 'spacer', height: 100 } });

@@ -3,24 +3,18 @@ import { DeleteConfirmationProvider } from '../components/DeleteConfirmation.tsx
 import type { MessagePeer } from '../../public/integration/mewiki-host.js';
 import { localizeError, t } from '../i18n/locale.ts';
 import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
-import { resolveNoteEmbed } from '../domain/researchNoteEmbed.ts';
-import { findResearchBlock, flattenResearchBlocks } from '../domain/researchBlockTree.ts';
-import { resolveSymbolEntry } from '../domain/researchDictionary.ts';
-import { Formula } from '../components/Formula.tsx';
-import ResearchMathText from '../components/ResearchMathText.tsx';
-import { ResearchNoteLinkContext } from '../components/ResearchNoteLinkContext.ts';
-import { ResearchReferenceBlocks } from '../components/ResearchReadOnlyContent.tsx';
+import { findResearchBlock } from '../domain/researchBlockTree.ts';
 import { ResearchNoteContentPicker } from '../components/ResearchNoteEmbedPicker.tsx';
 import { ResearchContentLibraryContext } from '../state/ResearchContentLibraryContext.ts';
 import { selectLibrary, type LibraryProfile } from '../state/researchLibraryCatalog.ts';
 import { ResearchLibraryClient, type LibraryLocation } from '../state/researchLibraryClient.ts';
-import { noteDestinationUrl } from '../state/noteNavigation.ts';
-import { freezeSelection, readSelection, selectionAddress, selectionChanges, type NativeSelection, type SelectionAddress, type SelectionResult } from './referenceSelection.ts';
+import { freezeSelection, readSelection, selectionAddress, type NativeSelection, type SelectionAddress, type SelectionResult } from './referenceSelection.ts';
 import '../components/ResearchNotebook.css';
 import '../components/ResearchNoteLinks.css';
 import '../components/WorkspaceModal.css';
 import '../ui-controls.css';
 import '../ui-surfaces.css';
+import { Changes, NativeContent } from './NativeReferenceContent.tsx';
 import './ReferenceSurface.css';
 
 const client = (id: string) => new ResearchLibraryClient(fetch.bind(window), id);
@@ -111,61 +105,6 @@ export function ReferencePicker({ peer, initial, context }: {
       notice={<div className="reference-notice">{issue ? <span role="alert">{issue}</span> :
         link ? t('不勾选内容块时，仅插入笔记链接。') : t('插入后，所选内容及其引用的推导、词条和文献信息会随外部文档保存。')}</div>}
       onSelect={selection => void select(selection.sourceNoteId, selection.blockIds)} onClose={close} />
-  </ResearchContentLibraryContext.Provider>;
-}
-
-function Changes({ fixed, current, compare }: { fixed: ResearchNotebookState; current: ResearchNotebookState; compare: boolean }) {
-  const diff = selectionChanges(fixed, current);
-  const labels = [
-    diff.title && t('笔记标题'),
-    diff.changedTypes.has('formula') && t('公式或条件'),
-    (diff.changedTypes.has('paragraph') || diff.changedTypes.has('markdown') || diff.changedTypes.has('heading') || diff.changedTypes.has('list')) && t('正文'),
-    diff.blocks && !diff.changedTypes.size && t('引用顺序'),
-    [...diff.changedTypes].some(type => !['formula','paragraph','markdown','heading','list'].includes(type)) && t('内容块'),
-    ...diff.dependencies.map(row => row.after?.title || row.before?.title || t('引用来源')),
-    ...diff.symbols.map(row => t('符号') + ' · ' + (row.after ?? row.before)!.name),
-    ...diff.terms.map(row => t('术语') + ' · ' + (row.after ?? row.before)!.name),
-    ...diff.literature.map(row => row.after?.title || row.before?.title || t('文献')),
-  ].filter(Boolean);
-  const meanings = [...diff.symbols, ...diff.terms].filter(row => row.before?.meaning !== row.after?.meaning);
-  return <div className="reference-changes">
-    <span>{t('变更内容')}</span> {labels.join('、') || t('引用顺序')}
-    {compare && meanings.map((row, index) => <div key={index}>
-      <b>{(row.after ?? row.before)!.name}</b> {row.before?.meaning || '—'} → {row.after?.meaning || '—'}
-    </div>)}
-  </div>;
-}
-
-function NativeContent({ state, address }: { state: ResearchNotebookState; address: SelectionAddress }) {
-  const source = resolveNoteEmbed(state.notes, { sourceNoteId: address.noteId, blockIds: address.blockIds });
-  const open = (noteId: string, blockId?: string) => {
-    window.open(noteDestinationUrl(location.origin, { libraryId: address.libraryId, noteId, blockId }), '_blank', 'noopener,noreferrer');
-  };
-  const refs = state.notes.flatMap(note => flattenResearchBlocks(note.blocks)
-    .flatMap(block => block.type === 'formula' ? block.derivationReferences ?? [] : []));
-  const derivations = [...new Map(refs.map(ref => [JSON.stringify([ref.sourceNoteId, ref.blockIds]), ref])).values()];
-  return <ResearchContentLibraryContext.Provider value={{ notebook: state, directory: null, status: 'browser', busy: false }}>
-    <div className="reference-content is-readonly">
-      <ResearchReferenceBlocks source={source} state={state} error={null} onOpenNote={open} />
-      {derivations.map((ref, index) => <details key={index} className="reference-basis">
-        <summary>{t('推导依据')} · {ref.title}</summary>
-        <ResearchReferenceBlocks source={resolveNoteEmbed(state.notes, ref)} state={state} error={null} onOpenNote={open} />
-      </details>)}
-      {!!(state.symbols.length || state.terms?.length) && <details className="reference-glossary">
-        <summary>{t('符号与术语')}</summary>
-        <ResearchNoteLinkContext.Provider value={{ state, notes: state.notes, symbols: state.symbols, terms: state.terms ?? [], sourceNoteId: address.noteId, openNote: open }}>
-          <dl>
-            {state.symbols.map(entry => <div key={entry.id}>
-              <dt><Formula tex={resolveSymbolEntry(entry, Object.fromEntries(entry.slots.map(slot => [slot.key, slot.defaultValue]))).tex} /> {entry.name}</dt>
-              <dd><ResearchMathText text={entry.meaning} /></dd>
-            </div>)}
-            {state.terms?.map(entry => <div key={'term-' + entry.id}>
-              <dt>{entry.name}</dt><dd><ResearchMathText text={entry.meaning} /></dd>
-            </div>)}
-          </dl>
-        </ResearchNoteLinkContext.Provider>
-      </details>}
-    </div>
   </ResearchContentLibraryContext.Provider>;
 }
 

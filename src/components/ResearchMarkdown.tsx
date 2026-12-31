@@ -134,7 +134,7 @@ function ResearchSymbolReference({ href, source, entry, bindings }: { href?: str
   };
   const tex = resolveSymbolEntry(entry, bindings).tex;
   return <>
-    <button ref={root} type="button" data-reference-href={href} className="research-dictionary-symbol-reference" aria-label={t`符号：${entry.name}`} title={t`符号：${entry.name} · ${termForSymbol(context?.terms, entry.id)?.meaning ?? entry.meaning}`} aria-haspopup="dialog" aria-expanded={Boolean(target)}
+    <button ref={root} type="button" data-reference-href={href} className="research-dictionary-symbol-reference" aria-label={t`符号：${entry.name}`} title={t`符号：${entry.name} · ${termForSymbol(context?.terms, entry.id, bindings)?.meaning ?? entry.meaning}`} aria-haspopup="dialog" aria-expanded={Boolean(target)}
       onCopy={event => copyDictionaryReference(event, source, tex, workspace?.profile.id)} onClick={event => {
       event.preventDefault(); event.stopPropagation();
       selectDictionaryReference(event.currentTarget);

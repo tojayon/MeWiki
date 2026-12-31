@@ -1,6 +1,6 @@
 import { useLocale } from "../i18n/react.ts";
 import { t, formatDate } from "../i18n/locale.ts";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useDeleteConfirmation } from "./useDeleteConfirmation.ts";
 import {
   FilterX,
@@ -138,6 +138,7 @@ function NoteFilterPopover({
 }
 
 export function ResearchNoteListTools({
+  children,
   state,
   library = currentNoteLibrary(state),
   onChange,
@@ -147,6 +148,7 @@ export function ResearchNoteListTools({
   library?: ResearchNoteLibrary;
   onChange: (state: ResearchNotebookState) => void;
   onCreateNote: () => void;
+  children?: ReactNode;
 }) {
   useLocale();
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
@@ -197,6 +199,7 @@ export function ResearchNoteListTools({
         </button>
         <ResearchTagTreeToolbar />
       </div>
+      {children}
       {(filters.status !== "all" || filters.tag) && (
         <button
           className="research-note-active-filter"

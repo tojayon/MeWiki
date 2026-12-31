@@ -47,8 +47,8 @@ function signature(tex: string, ignoreFonts = false, inheritedFont: (offset: num
   return JSON.stringify(body);
 }
 
-export function aiSymbolNotation(entry: ResearchSymbolEntry) {
-  const bindings = Object.fromEntries(entry.slots.map(slot => [slot.key, slot.defaultValue]));
+export function aiSymbolNotation(entry: ResearchSymbolEntry, overrides?: Record<string, string>) {
+  const bindings = { ...Object.fromEntries(entry.slots.map(slot => [slot.key, slot.defaultValue])), ...overrides };
   const tex = resolveSymbolEntry(entry, bindings).tex;
   return { tex, bindings, markdown: dictionaryReferenceMarkdown('symbol', entry, `$${tex}$`, bindings) };
 }
@@ -70,7 +70,7 @@ function mathExpressions(markdown: string, symbols: readonly ResearchSymbolEntry
     const symbolId = kind === 'symbol' ? dictionaryReferenceId(url) : kind === 'term' ? termReferenceSelection(url).symbolId : undefined;
     if (symbolId) {
       const entry = symbols.find(symbol => symbol.id === symbolId);
-      if (entry) result.push(resolveSymbolEntry(entry, { ...aiSymbolNotation(entry).bindings, ...dictionaryReferenceBindings(url) }).tex);
+      if (entry) result.push(resolveSymbolEntry(entry, { ...aiSymbolNotation(entry).bindings, ...(kind === 'term' ? termReferenceSelection(url).symbolBindings : dictionaryReferenceBindings(url)) }).tex);
       return;
     }
     if ('children' in node) node.children.forEach(visit);

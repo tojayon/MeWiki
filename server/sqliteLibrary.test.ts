@@ -10,6 +10,7 @@ import {
   updateResearchNote,
 } from "../src/domain/researchNotebook.ts";
 import { isDeferredNote } from "../src/domain/researchNoteCatalog.ts";
+import { createFolder, deleteFolder, moveNotes } from "../src/domain/researchFolders.ts";
 import { ensureTheoryMaps } from "../src/domain/researchTheoryMap.ts";
 import { researchNoteLinkMarkdown } from "../src/domain/researchNoteLinks.ts";
 import {
@@ -118,6 +119,40 @@ async function transport(store: ResearchLibraryStore) {
 }
 
 describe("SQLite local library", () => {
+  it("persists folders as settings and moves catalog-only notes without overwriting their bodies", async () => {
+    const { store, notebook, third, base } = await fixture();
+    const { client, writes } = await transport(store);
+    const options = {
+      state: notebook, client, cache: { write() {}, original: () => null },
+      autosave: { enabled: false, delayMs: 600 },
+    };
+    const initial = new ResearchLibraryController(options);
+    await initial.initialize();
+    const root = createFolder(initial.getSnapshot().notebook, "research", null, "研究");
+    const nested = createFolder(root.state, "research", root.folder.id, "测试");
+    initial.setState(moveNotes(nested.state, "research", [third.id], nested.folder.id));
+    expect(isDeferredNote(initial.getSnapshot().notebook.notes[2])).toBe(true);
+    await initial.flush();
+    expect(JSON.parse(writes[0]).delta).toMatchObject({
+      settings: { folders: [root.folder, nested.folder] },
+      noteHeaders: [{ id: third.id, folderId: nested.folder.id, order: 0 }],
+    });
+    initial.dispose();
+    const disk = (await store.read()).file!;
+    expect(disk.notebook.notes[2]).toEqual({ ...third, folderId: nested.folder.id, order: 0 });
+    const broken = { ...disk.notebook, folders: [root.folder] };
+    await expect(store.saveDelta({ ...base, baseRevision: disk.revision,
+      delta: libraryDelta(disk.notebook, broken)! })).rejects.toThrow("所属目录");
+    const reopened = new ResearchLibraryController(options);
+    await reopened.initialize();
+    expect(reopened.getSnapshot().notebook.folders).toEqual(nested.state.folders);
+    reopened.setState(current => deleteFolder(current, "research", nested.folder.id));
+    await reopened.loadNotes([third.id]);
+    expect(reopened.getSnapshot().notebook.notes[2]).toEqual({ ...third, folderId: root.folder.id, order: 0 });
+    await reopened.flush();
+    reopened.dispose();
+    expect((await store.read()).file!.notebook.folders).toEqual([root.folder]);
+  });
   it("publishes only a complete migration, retains the exact JSON and fails closed on missing or broken databases", async () => {
     const { directory, store, settingsFile, base, dbFile } =
       await fixture("json");

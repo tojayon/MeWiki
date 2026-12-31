@@ -1,0 +1,125 @@
+.research-folder-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 5px;
+}
+.research-folder-tools button,
+.research-folder-error button,
+.research-folder-more,
+.research-folder-menu button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  min-height: 26px;
+  gap: 4px;
+  padding: 3px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--mewiki-ui-secondary);
+  font: inherit;
+  font-size: calc(12 * var(--mewiki-interface-unit, 1px));
+  cursor: pointer;
+}
+.research-folder-tools button:disabled, .research-folder-menu button:disabled { opacity: .5; cursor: default; }
+.research-folder-gap { flex: 1; }
+.research-folder-tools button:is([aria-pressed="true"], :hover:not(:disabled)),
+.research-folder-menu button:hover:not(:disabled),
+.research-folder-more:hover,
+.research-folder-tree .research-note-item:is([aria-pressed="true"],[aria-current]) {
+  color: var(--mewiki-ui-accent);
+  background-color: var(--mewiki-ui-selected);
+}
+.research-folder-tree {
+  --indent: calc(16 * var(--mewiki-interface-unit, 1px));
+  min-width: calc(135px + var(--folder-levels) * var(--indent));
+  padding: 4px 0;
+  margin: 0;
+  list-style: none;
+}
+.research-folder-children {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.research-folder-children::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset-block: 0 3px;
+  left: calc(14px + var(--folder-depth) * var(--indent));
+  width: 1px;
+  background: var(--mewiki-ui-border);
+}
+.research-file-row { position: relative; }
+.research-file-row > :is(.research-folder-heading, .research-note-item) {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 29px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 26px 4px calc(7px + var(--folder-depth) * var(--indent));
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+  color: var(--mewiki-ui-ink);
+  background-color: transparent;
+  font: inherit;
+  font-size: calc(13 * var(--mewiki-interface-unit, 1px));
+  line-height: 1.45;
+  cursor: pointer;
+}
+.research-file-row > .research-folder-heading { font-weight: 550; }
+.research-file-row > .research-note-item { padding-left: calc(27px + (var(--folder-depth) + 1) * var(--indent)); }
+.research-file-row > button:hover { background-color: var(--mewiki-ui-hover); }
+.research-file-row > .research-folder-heading:hover { background-image: var(--mewiki-ui-category-pattern); }
+.research-file-row > .research-note-item[aria-current]::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  content: "";
+  background: var(--mewiki-ui-accent);
+}
+.research-folder-heading > span, .research-file-row .research-note-item-copy > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: inherit;
+}
+.research-file-row .research-note-status-dot { align-self: center; margin-top: 0; }
+.research-folder-heading > svg { color: var(--mewiki-ui-warning); flex-shrink: 0; }
+.research-folder-heading[data-folder-id=""] > svg,
+.research-folder-heading .research-folder-chevron { color: var(--mewiki-ui-secondary); }
+.research-folder-heading[aria-expanded="true"] .research-folder-chevron { transform: rotate(90deg); }
+.research-folder-more {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 1px;
+  min-width: 22px;
+  min-height: 22px;
+}
+@media (hover: hover) {
+  .research-file-row:not(:hover,:focus-within) .research-folder-more { opacity: 0; }
+}
+@media (pointer: coarse) {
+  .research-file-row > button { min-height: 36px; }
+}
+.research-file-row > button[data-drop="inside"] { background-color: var(--mewiki-ui-selected); color: var(--mewiki-ui-accent); }
+.research-file-row > button[data-drop="before"] { box-shadow: inset 0 2px var(--mewiki-ui-accent); }
+.research-file-row > button[data-drop="after"] { box-shadow: inset 0 -2px var(--mewiki-ui-accent); }
+.research-folder-dialog[data-action="menu"] { width: min(218px, calc(100vw - 24px)); gap: 5px; padding: 7px; }
+.research-folder-dialog header strong { overflow-wrap: anywhere; }
+.research-folder-dialog header button { flex-shrink: 0; }
+.research-folder-menu { display: flex; flex-direction: column; }
+.research-folder-menu button { justify-content: flex-start; gap: 8px; min-height: 30px; padding: 5px 8px; color: var(--mewiki-ui-ink); }
+.research-folder-dialog[data-action="import"] { width: min(490px, calc(100vw - 24px)); }
+.research-folder-preview { min-height: 70px; overflow: auto; overscroll-behavior: contain; }
+.research-folder-preview label { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; align-items: center; padding-block: 4px; overflow-wrap: anywhere; }
+.research-folder-dialog p[role="alert"], .research-folder-error { color: var(--mewiki-ui-danger); }
+.research-folder-error { display: flex; justify-content: space-between; align-items: center; font-size: calc(12 * var(--mewiki-interface-unit, 1px)); padding: 4px 8px; }

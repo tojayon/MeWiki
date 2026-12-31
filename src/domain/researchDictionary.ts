@@ -7,7 +7,7 @@ import { normalizeResearchTags } from "./researchTags.ts";
 import { additionalFormulaOperators, type AdditionalFormulaOperator } from "./formulaOperatorExtensions.ts";
 import { joinFormulaTex } from "./formulaLatex.ts";
 import { inferFormulaAlignmentPoints } from "./formulaStructure.ts";
-import { listTermSymbolUses, termForSymbol } from "./researchTerms.ts";
+import { listTermSymbolUses } from "./researchTerms.ts";
 
 export type SymbolCategory = "time" | "index" | "state" | "control" | "communication" | "scheduler" | "evaluation" | "custom";
 export type IndexDomain = "packet" | "adoption" | "scheduler-event" | "loop" | "time" | "generic";
@@ -63,7 +63,7 @@ export type FormulaLayout = "centered" | "aligned";
 export type FormulaPart =
   | { type: "symbol"; entryId: string; bindings: Record<string, string>; source?: FormulaSourceReference }
   | { type: "operator"; operator: FormulaOperator }
-  | { type: "latex"; tex: string }
+  | { type: "latex"; tex: string; pending?: boolean }
   | { type: "lineBreak" }
   | { type: "alignmentPoint" };
 
@@ -234,7 +234,8 @@ export function updateSymbolEntry(state: ResearchNotebookState, entry: ResearchS
 }
 
 export function symbolEntryInUse(state: ResearchNotebookState, entryId: string) {
-  return !!termForSymbol(state.terms, entryId) || listSymbolUses(state.notes, entryId).length > 0 || listTermSymbolUses(state.notes, entryId).length > 0;
+  return !!state.terms?.some(term => term.symbolId === entryId) ||
+    !!state.theoryMaps?.documents.some(doc => doc.cards?.some(card => card.type === "symbol" && card.symbolId === entryId)) || listSymbolUses(state.notes, entryId).length > 0 || listTermSymbolUses(state.notes, entryId).length > 0;
 }
 
 export function deleteSymbolEntry(state: ResearchNotebookState, entryId: string): ResearchNotebookState {

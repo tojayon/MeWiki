@@ -28,14 +28,14 @@ const annotation = aiObject({ ref: reference, role: enumeration(['foundation', '
 const mapCard = { anyOf: [
   aiObject({ id: short, type: { const: 'note' }, noteId: short, ...theoryMapCardPresentationFields }, ['id', 'type', 'noteId']),
   aiObject({ id: short, type: { const: 'line' }, noteId: short, blockId: short, blockIds: { ...array(short, 200), minItems: 1 }, ...theoryMapCardPresentationFields }, ['id', 'type', 'noteId', 'blockId']),
-  aiObject({ id: short, type: { const: 'symbol' }, symbolId: short, ...theoryMapCardPresentationFields }, ['id', 'type', 'symbolId']),
+  aiObject({ id: short, type: { const: 'symbol' }, symbolId: short, symbolBindings: aiObject({ x1: short, x2: short, x3: short }), ...theoryMapCardPresentationFields }, ['id', 'type', 'symbolId']),
   aiObject({ id: short, type: { const: 'term' }, termId: short, ...theoryMapCardPresentationFields }, ['id', 'type', 'termId']),
 ] };
 const formulaSource = aiObject({ noteId: short, formulaId: short, outputId: short }, ['noteId', 'formulaId', 'outputId']);
 const formulaPart = { anyOf: [
   aiObject({ type: { const: 'symbol' }, entryId: short, bindings, source: formulaSource }, ['type', 'entryId', 'bindings']),
   aiObject({ type: { const: 'operator' }, operator: enumeration(formulaOperators.map(item => item.id)) }, ['type', 'operator']),
-  aiObject({ type: { const: 'latex' }, tex: { ...aiString, description: '单个局部片段，如词典未收录的符号、矩阵或分段函数。换行和对齐用 lineBreak 和 alignmentPoint。' } }, ['type', 'tex']),
+  aiObject({ type: { const: 'latex' }, pending: { ...boolean, description: '同形符号暂未确定含义，保留原始 TeX 供用户选择。' }, tex: { ...aiString, description: '单个局部片段，如词典未收录的符号、矩阵或分段函数。换行和对齐用 lineBreak 和 alignmentPoint。' } }, ['type', 'tex']),
   aiObject({ type: enumeration(['lineBreak', 'alignmentPoint']) }, ['type']),
 ] };
 const colors = (keys: string[]) => Object.fromEntries(keys.map(key => [key, { type: 'string', pattern: '^#[a-fA-F0-9]{3}([a-fA-F0-9]{3})?$' }]));
@@ -127,6 +127,7 @@ export const aiBlockFields = {
   evidence: { note: aiString },
 } satisfies Record<ResearchNotebookBlock['type'], Record<string, unknown>>;
 export const aiNoteFields = {
+  folderId: { ...short, description: '用 list_notes 的 foldersOnly:true 查询当前分区目录，传稳定 ID。空字符串移至未归档。省略时保留原目录，新建笔记默认未归档。' },
   title: short, tags: strings, library: enumeration(['foundation', 'research']), researchType: enumeration(['application', 'derivation']),
   basisNoteIds: strings, reviewStatus: enumeration(['pending', 'reviewing', 'reviewed']), createdAt: short, reviewedAt: short,
   frontmatter: { type: 'object', maxProperties: 100 },
@@ -135,9 +136,10 @@ export const aiNoteCreateFields = {
   title: { type: 'string', minLength: 1, maxLength: 300, description: '新笔记的标题。' },
   library: { ...aiNoteFields.library, description: '研究记录 research（默认）或基础理论 foundation。' },
   tags: aiNoteFields.tags,
+  folderId: aiNoteFields.folderId,
   content: { ...aiString, description: '可选 Markdown 正文。文献角标用 make_literature_reference 返回的 referenceMarkdown。独立公式会尝试拆分，复杂推导请用返回的 noteId 在同批通过 block-insert 插入 formula 的 parts。' },
 };
-export const aiNoteSnapshotFields = { ...aiNoteFields, updatedAt: short };
+export const aiNoteSnapshotFields = { ...aiNoteFields, order: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER }, updatedAt: short };
 export const aiSymbolFields = {
   name: short, aliases: strings, notation: aiString, meaning: aiString, category: enumeration(['time', 'index', 'state', 'control', 'communication', 'scheduler', 'evaluation', 'custom']), tags: strings, unit: short, scope: aiString,
   slots: { ...array(aiObject({ key: enumeration(['x1', 'x2', 'x3']), defaultValue: short, description: aiString }, ['key', 'defaultValue']), 3), minItems: 3 },
@@ -146,6 +148,8 @@ export const aiSymbolFields = {
 export const aiSymbolSnapshotFields = { ...aiSymbolFields, slots: array(aiObject({ key: enumeration(['x1', 'x2', 'x3']), label: short, domain: enumeration(['packet', 'adoption', 'scheduler-event', 'loop', 'time', 'generic']), defaultValue: short, description: aiString, examples: strings, optional: boolean, placement: enumeration(['inline', 'parentheses', 'suffix-subscript']) }, ['key', 'label', 'domain', 'defaultValue']), 3) };
 export const aiTermFields = {
   name: short, meaning: aiString, englishName: short, englishAbbreviation: short, chineseAbbreviation: short, aliases: strings,
+  symbolBindings: { ...aiObject({ x1: short, x2: short, x3: short }), description: '术语附带符号的取值，按对象整体替换，缺省位置沿用词典。x1 右上角标，x2 右下角标，x3 右侧变量。' },
+  symbolMatch: { ...array(enumeration(['x1', 'x2', 'x3']), 3), description: '反查术语时匹配的位置，须在 symbolBindings 给出非空值。仅下标区分时使用 ["x2"]，忽略时间。空数组为通用关联。' },
   symbolId: { ...short, description: '关联符号的稳定 ID。先用 read_dictionary_entry 完整读取已有符号，也可使用本批 symbol-save 新建回执的 entryId。省略保留原关联，传空字符串解除关联。概念定义写在术语 meaning 中。' },
   aliasEntries: array(aiObject({ id: short, name: short }, ['name'])), atoms: array(aiObject({ id: short, text: short, meaning: aiString }, ['text', 'meaning'])),
   tags: strings, scope: aiString, status: enumeration(['active', 'deprecated']),

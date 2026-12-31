@@ -18,13 +18,19 @@ MCP 1.9.0 和 Agent v19 共用 `symbol-save`、`symbol-delete`、`term-save`、`
 
 回归见 `src/ai/reviewVersions.test.ts`、`src/ai/externalReviewBatch.test.ts`、`server/aiConversationDisk.test.ts`、`server/researchLibraryStore.test.ts`、`src/state/researchLibraryController.test.ts`、`e2e/ai-review-versions.spec.ts` 和 `e2e/mewiki-mcp.spec.ts`。
 
+## 笔记目录
+
+Agent v26 和本地 MCP 1.16.0 通过 `list_notes({foldersOnly:true})` 分页列出目录。`noteFolders.ts` 从本次授权笔记向上收集祖先，只有显式整库范围和已绑定整库的本地 MCP 允许列出其余目录（含空目录）。笔记列表、检索和 `read_note` 返回已有目录的稳定 ID 和显示路径。目录读取不授予笔记读取权限。
+
+`note-create`、`note-update` 支持 `fields.folderId`。传空字符串表示未归档。工具阶段检查可见范围，应用和撤回按实时库校验目录存在且与目标笔记同分区。目录变动只影响所选笔记，清除旧位置的排序值，不重排无关笔记。手动顺序 `order` 仅用于快照恢复。审阅以 ID 判定冲突并显示当前路径，同一批的新笔记调整目录仍合入原建议。目录增删改及排序由界面管理。参见 `src/ai/noteFolders.test.ts`、`server/mewikiMcp.test.ts` 与[操作示例](../wiki/22-ai-workspace.md#让智能助理整理笔记目录)。
+
 ## 新建笔记与正文标签页建议
 
 Agent 工具 v20 与本地 MCP 1.10.0 共用 `noteCreateInstructions`、`noteEditInstructions`、`tabInstructions` 和原生操作。外部操作范围由 `reviewEvents.ts` 的 `externalEditActions` 约束工具发布、暂存与历史识别。标题使用 `note-update` 的 `fields.title`，单页标题用顶层 `title`，组名用 `block-update` 的 `fields.title`。单页支持增删改和排序，禁止借 `fields.tabs` 覆盖旧页。旧建议和会话仍按 v1 读取。
 
 `read_block` 可用 `includeDescendants` 返回子块的原生字段。按当前快照、笔记 ID、块 ID 和是否含后代分别记录分页范围。仅在返回成功且已覆盖整个投影时登记已读。删除按完整子树检查，移动和撤回按稳定位置核对。操作覆盖、嵌套隐私、分页及撤回回归见 `externalContent.test.ts`、`server/mewikiMcp.test.ts` 和 `e2e/mewiki-mcp.spec.ts`。
 
-新建笔记使用 `propose_edit` 的 `note-create`。只接收 `fields.title` 和可选的 `library`（默认 research）、`tags`、`content`。保留内置 `propose_note` 的既有创建语义。Markdown 解析时禁用备份快照，规范化后的块树保存在内部 `edit.noteBlocks`，由创建建议生成的 `generatedId` 固定笔记身份，`before` 为 null。新笔记的后续插入只在临时上下文授权草稿本身，其他笔记引用仍需完整读取来源。会话恢复逐层校验块树。外部审阅按生成的笔记 ID 分组，批准前不写入正文。相同身份和内容重复应用按已一致处理，禁止覆盖其他内容。撤回时校验创建后快照和后来建立的引用，再次应用复用原 ID。
+新建笔记使用 `propose_edit` 的 `note-create`。只接收 `fields.title` 和可选的 `library`（默认 research）、`folderId`、`tags`、`content`。保留内置 `propose_note` 的既有创建语义。Markdown 解析时禁用备份快照，规范化后的块树保存在内部 `edit.noteBlocks`，由创建建议生成的 `generatedId` 固定笔记身份，`before` 为 null。新笔记的后续插入只在临时上下文授权草稿本身，其他笔记引用仍需完整读取来源。会话恢复逐层校验块树。外部审阅按生成的笔记 ID 分组，批准前不写入正文。相同身份和内容重复应用按已一致处理，禁止覆盖其他内容。撤回时校验创建后快照和后来建立的引用，再次应用复用原 ID。
 
 `insertionDrafts.ts` 只在当轮或当前连接尚未提交的插入建议中匹配笔记、组和新页 ID。插入标签组返回默认页的 ID、标题和容器，新增单页也返回容器。只在临时状态预演所属建议，保留现有选区限制、读取检查、资源、公式和符号校验。组合成功后用相同建议 ID 替换待审稿，组内页写入已生成的 `edit.block`，单页子块写入内部可选字段 `edit.tabBlocks`。这两个快照都不能由工具直接传入。审批重验内容、引用和稳定 ID。提交或资料库版本改变后，旧草稿不再提供目标。
 
@@ -347,6 +353,6 @@ MCP 1.7.0 与 Agent v18 的 `make_literature_reference` 是只读工具。它按
 
 公式目录和编辑 schema 将 `conditions` 描述为正文 Markdown，`showExplanation` 控制在公式下方显示。`read_note` 在授权读取的结果中生成 `referenceMarkdown`，与 `read_dictionary_entry` 的符号和术语 Markdown 一起供正文及公式说明引用。
 
-术语的可选 `symbolId` 公开给 Agent 和 MCP。术语读取保留 `referenceMarkdown`，在符号可用时附上 `linkedSymbol` 和可复制的 `referenceWithSymbolMarkdown`，其中的 `symbol` 参数固定本次引用的符号标识。读取符号时用 `linkedTerm` 定位术语定义。内置 Agent 的 `term-save` 可通过 `symbolId` 建议绑定或清除，绑定要求先读取符号并通过已有的审阅、应用和撤回链；外部 MCP 支持在内容块建议中使用组合引用。
+术语的可选 `symbolId` 公开给 Agent 和 MCP。术语读取保留 `referenceMarkdown`，在符号可用时附上 `linkedSymbol` 和可复制的 `referenceWithSymbolMarkdown`，其中的 `symbol` 参数固定本次引用的符号标识。Agent v25 和 MCP 1.15.0 用 `linkedTerms` 列出术语和各自的 `resolved`，`linkedTerm` 对应默认实例。`symbolBindings` 决定术语附带的写法，`symbolMatch` 指定反查位置，组合链接固定本次覆盖的槽位。只变更匹配位置仍须先读取关联符号。编辑已有公式时保留未决局部 LaTeX 的 `pending`。词典合并由界面预览和确认。内置 Agent 的 `term-save` 可通过 `symbolId` 建议绑定或清除，绑定要求先读取符号并通过已有的审阅、应用和撤回链；外部 MCP 支持在内容块建议中使用组合引用。
 
 已提交的插入建议按 `editDependencies.ts` 核对原有内容块的相对顺序、容器位置及显式锚点。新增同级块可与另一对话的待审插入共存，应用时从当前版本保存撤回基线。

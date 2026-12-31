@@ -1,4 +1,5 @@
 import { createNotebookFixture as createResearchNotebook } from "../domain/testUtils/notebook.ts";
+import { createFolder, moveNotes } from "../domain/researchFolders.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { notebookAutosaveKey, readNotebookAutosave } from "./notebookAutosave.ts";
@@ -249,6 +250,23 @@ describe("notebook autosave preferences", () => {
 });
 
 describe("research library autosave coordination", () => {
+  it("protects a reviewed folder move from simultaneous edits to the same note header", async () => {
+    const f = await fixture();
+    const project = createFolder(createResearchNotebook(), "research", null, "项目");
+    f.setFile(await createResearchLibraryFile(project.state));
+    await f.controller.initialize();
+    const before = f.controller.getSnapshot().notebook;
+    const next = moveNotes(before, "research", ["fixture-results"], project.folder.id);
+    const pending = f.controller.commitReviewedChanges(before, next, async () => ({
+      saved: { directory: "D:/library", revision: "moved", savedAt: new Date().toISOString(), bytes: 100, elapsedMs: 2 },
+    }));
+    f.controller.setState({ ...before, notes: before.notes.map(note =>
+      note.id === "fixture-results" ? { ...note, title: "并发标题" } : note) });
+    await pending;
+    expect(f.controller.getSnapshot()).toMatchObject({ revision: "moved", status: "conflict" });
+    expect(f.controller.getSnapshot().notebook.notes.find(n => n.id === "fixture-results")?.title).toBe("并发标题");
+    f.controller.dispose();
+  });
   it("leaves a failed review untouched and keeps edits made during a successful retry", async () => {
     const { controller } = await fixture();
     await controller.initialize();

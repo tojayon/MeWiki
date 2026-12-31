@@ -1,4 +1,7 @@
 import { isDeferredNote } from "../domain/researchNoteCatalog.ts";
+import { normalizeResearchFolders } from "../domain/researchFolders.ts";
+import { getNoteLibrary } from "../domain/researchNoteLibraries.ts";
+import { isMeWikiManualNote } from "../domain/meWikiManual.ts";
 import Ajv from "ajv";
 import type { ResearchNotebookState } from "../domain/researchNotebook.ts";
 import { flattenResearchBlocks } from "../domain/researchBlockTree.ts";
@@ -32,6 +35,7 @@ export interface ResearchLibrarySummary {
 
 const string = { type: "string" };
 const identifier = { type: "string", minLength: 1 };
+const siblingOrder = { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
 const strings = { type: "array", items: string };
 const bindings = { type: "object", additionalProperties: string };
 const ref = {
@@ -77,6 +81,20 @@ const schema = {
         },
       },
     },
+    folders: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["id", "library", "parentId", "name", "order"],
+        properties: {
+          id: identifier,
+          library: { enum: ["foundation", "research"] },
+          parentId: { anyOf: [identifier, { type: "null" }] },
+          name: identifier,
+          order: siblingOrder,
+        },
+      },
+    },
     notes: {
       type: "array",
       items: {
@@ -90,6 +108,8 @@ const schema = {
           tags: strings,
           basisNoteIds: strings,
           library: { enum: ["foundation", "research"] },
+          folderId: identifier,
+          order: siblingOrder,
           researchType: { enum: ["application", "derivation"] },
           blocks: {
             type: "array",
@@ -167,6 +187,7 @@ const schema = {
                       entryId: identifier,
                       operator: identifier,
                       tex: { type: "string", minLength: 1, maxLength: 16000 },
+                      pending: { type: "boolean" },
                       bindings,
                       source: ref,
                     },
@@ -346,6 +367,8 @@ const schema = {
             },
           },
           symbolId: identifier,
+          symbolBindings: { type: "object", properties: { x1: string, x2: string, x3: string }, additionalProperties: false },
+          symbolMatch: { type: "array", uniqueItems: true, items: { enum: ["x1", "x2", "x3"] } },
           tags: strings,
           scope: string,
           status: { enum: ["active", "deprecated"] },
@@ -429,6 +452,16 @@ export function assertResearchLibraryNotebook(
       throw new Error("资料库包含重复标识，已停止保存。");
   };
   uniqueIds(state.notes);
+  // Reject damaged imports and incomplete moves. Only the legacy browser
+  // normalizer may repair a folder tree without changing the original file.
+  const folders = state.folders ?? [];
+  const normalized = normalizeResearchFolders(folders);
+  if (normalized.length !== folders.length || normalized.some((folder, i) => {
+    const saved = folders[i];
+    return folder.id !== saved.id || folder.parentId !== saved.parentId ||
+      folder.name !== saved.name || folder.order !== saved.order || folder.library !== saved.library;
+  })) throw new Error("资料库笔记目录结构无效，请检查名称、层级和所属分区。");
+  const folderLibraries = new Map(folders.map(folder => [folder.id, folder.library]));
   uniqueIds(state.symbols);
   if (state.terms) uniqueIds(state.terms);
   if (state.imageLibrary) uniqueIds(state.imageLibrary.map(image => ({ id: image.assetId })));
@@ -446,6 +479,9 @@ export function assertResearchLibraryNotebook(
       throw new Error("资料库内容格式错误：术语别名记录与别名数组不一致。");
   });
   state.notes.forEach((note) => {
+    if (note.folderId !== undefined &&
+        (isMeWikiManualNote(note) || folderLibraries.get(note.folderId) !== getNoteLibrary(note)))
+      throw new Error("笔记所属目录不存在或不在同一分区。");
     if (isDeferredNote(note)) throw new Error("笔记正文尚未读取，已停止生成完整备份。");
     const blocks = flattenResearchBlocks(note.blocks);
     uniqueIds(blocks);

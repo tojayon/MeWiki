@@ -133,7 +133,9 @@ export function FormulaCaretSurface({
       element.dataset.formulaIndex = String(index);
       const part = parts[index];
       const name = part.type === "symbol" ? symbols.find((entry) => entry.id === part.entryId)?.name : part.type === "operator" ? t(formulaOperators.find((entry) => entry.id === part.operator)?.label ?? "公式项") : part.type === "latex" ? `LaTeX：${part.tex}` : undefined;
-      element.title = (name ?? t("公式项")) + t(" · 单击选择 · 拖选多项 · 拖动已选内容移动 · 双击编辑");
+      const pending = part.type === "latex" && part.pending;
+      element.classList.toggle("research-formula-pending", !!pending);
+      element.title = pending ? t("双击选择关联符号") : (name ?? t("公式项")) + t(" · 单击选择 · 拖选多项 · 拖动已选内容移动 · 双击编辑");
     }
     const measure = () => {
       measured.current = measureCarets(canvas, model);

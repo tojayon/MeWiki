@@ -28,10 +28,11 @@ export default function ResearchTermPopover({ entry, target, onCancel, selection
   const current = termReferenceOptionValue(selection ?? { form: "name" });
   const forms = onApplyDisplay ? termReferenceFormOptions(entry) : [];
   const selected = forms.find(option => option.value === (draft ?? current) && !option.disabled) ?? forms[0];
+  const pinned = symbolId === selection?.symbolId ? selection?.symbolBindings : undefined;
   const dirty = selected?.value !== current || symbolId !== selection?.symbolId;
   const atoms = researchTermAtoms(entry);
   const visibleSymbolId = selection?.symbolId ?? entry.symbolId;
-  const visibleSymbol = resolveTermReferenceSymbol({ form: "name", symbolId: visibleSymbolId }, symbols);
+  const visibleSymbol = resolveTermReferenceSymbol({ form: "name", symbolId: visibleSymbolId, symbolBindings: selection?.symbolId ? selection.symbolBindings : entry.symbolBindings }, symbols);
   useFormulaPopover({ ref, triggerRef, getAnchor: () => target.getBoundingClientRect(), onCancel });
   useLayoutEffect(() => {
     ref.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
@@ -57,14 +58,14 @@ export default function ResearchTermPopover({ entry, target, onCancel, selection
     {onApplyDisplay && <>
       {editing && selected && <form className="research-term-display-form" onSubmit={event => {
         event.preventDefault();
-        if (dirty) setFailed(!onApplyDisplay(termReferenceMarkdown(entry, { ...selected.selection, symbolId })));
+        if (dirty) setFailed(!onApplyDisplay(termReferenceMarkdown(entry, { ...selected.selection, symbolId, symbolBindings: pinned })));
       }}>
         <label className="research-reference-field"><span>{t("术语引用形式")}</span>
           <select ref={displaySelect} value={selected.value} onChange={event => { setDraft(event.target.value); setFailed(false); }}>
             {forms.map(option => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
           </select>
         </label>
-        <ResearchTermReferenceSymbolPreview term={entry} selection={selected.selection} symbolId={symbolId} />
+        <ResearchTermReferenceSymbolPreview term={entry} selection={{ ...selected.selection, symbolBindings: pinned }} symbolId={symbolId} />
         {failed && <p role="status">{t("无法保存此处引用，请关闭面板后重试。")}</p>}
         <div className="research-reference-actions">
           <button type="button" className="research-reference-action" title={t("取消")} onClick={() => { displayButton.current?.focus({ preventScroll: true }); setDraft(null); setSymbolId(selection?.symbolId); setFailed(false); }}><X size={14} aria-hidden="true" />{t("取消")}</button>

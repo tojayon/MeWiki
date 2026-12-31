@@ -97,6 +97,7 @@ const schema = {
                   type: { const: "symbol" },
                   ...theoryMapCardPresentationFields,
                   symbolId: { type: "string", minLength: 1 },
+                  symbolBindings: { type: "object", properties: { x1: { type: "string" }, x2: { type: "string" }, x3: { type: "string" } }, additionalProperties: false },
                 },
               },
               {

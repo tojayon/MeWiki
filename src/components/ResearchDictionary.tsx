@@ -3,7 +3,8 @@ import UiInfo from './UiInfo.tsx';
 import { t, localizeError } from "../i18n/locale.ts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useDeleteConfirmation } from "./useDeleteConfirmation.ts";
-import { ArrowLeft, Check, Filter, FilterX, Pencil, Plus, ScanSearch, Search, Tags, Trash2 } from "lucide-react";
+import { SymbolMergePanel } from "./SymbolMergePanel.tsx";
+import { Merge, ArrowLeft, Check, Filter, FilterX, Pencil, Plus, ScanSearch, Search, Tags, Trash2 } from "lucide-react";
 import {
   createSymbolEntry,
   deleteSymbolEntry,
@@ -71,6 +72,7 @@ function ResearchSymbolDictionary({
   const draftInitialTags = useRef<string[]>([]);
   const [error, setError] = useState("");
   const [tagPanel, setTagPanel] = useState<{ entryId: string; trigger: HTMLButtonElement } | null>(null);
+  const [merging, setMerging] = useState(false);
   const [consistencyOpen, setConsistencyOpen] = useState(false);
 
   const selectedId = state.activeSymbolId || (showDetail ? state.symbols[0]?.id : "") || "";
@@ -105,19 +107,22 @@ function ResearchSymbolDictionary({
   };
 
   const inUse = useMemo(() => !!selected && symbolEntryInUse(state, selected.id), [selected, state]);
-  const linkedTerm = tagTarget ? termForSymbol(state.terms, tagTarget.id) : undefined;
+  const linkedTerms = tagTarget ? state.terms?.filter(term => term.symbolId === tagTarget.id) ?? [] : [];
+  const linkedTerm = tagTarget ? termForSymbol(state.terms, tagTarget.id, draft ? undefined : previewBindings) : undefined;
   const title = draft ? draft.name.trim() || t("新符号") : selected?.name || t("符号词典");
   const beginCreate = () => {
     onOpen();
     onChange({ ...state, view: "dictionary" });
     closeTagPanel();
     draftInitialTags.current = [];
+    setMerging(false);
     setDraft(initialDraft());
     setError("");
   };
   const beginEdit = () => {
     if (!selected) return;
     closeTagPanel();
+    setMerging(false);
     draftInitialTags.current = [...(selected.tags ?? [])];
     setDraft({ ...selected, aliases: [...(selected.aliases ?? [])], tags: [...(selected.tags ?? [])], slots: selected.slots.map((slot) => ({ ...slot, examples: slot.examples ? [...slot.examples] : undefined })) });
     setError("");
@@ -196,7 +201,10 @@ function ResearchSymbolDictionary({
                 {tagTarget && <button data-ui="icon-action" className="research-small-button" aria-label={t("管理符号标签")} title={t("管理符号标签")}
                   aria-expanded={!!tagPanel && tagPanel.entryId === tagTarget.id}
                   onClick={event => tagPanel?.entryId === tagTarget.id ? closeTagPanel() : setTagPanel({ entryId: tagTarget.id, trigger: event.currentTarget })}><Tags size={14} /></button>}
-                {selected && !draft && <button data-ui="icon-action" className="research-small-button" aria-label={t("一致性检查")} title={t("一致性检查")} onClick={() => setConsistencyOpen(true)}><ScanSearch size={14} /></button>}
+                {selected && !draft && state.symbols.some(item => item.id !== selected.id && item.notation === selected.notation) &&
+                  <button data-ui="icon-action" className="research-small-button" title={t("合并符号词条")} aria-label={t("合并符号词条")}
+                    aria-pressed={merging} onClick={() => { setConsistencyOpen(false); setMerging(value => !value); }}><Merge size={14}/></button>}
+                {selected && !draft && !merging && <button data-ui="icon-action" className="research-small-button" aria-label={t("一致性检查")} title={t("一致性检查")} onClick={() => setConsistencyOpen(true)}><ScanSearch size={14} /></button>}
                 <button data-ui="icon-action" className="research-small-button" onClick={beginCreate} aria-label={t("新建符号词条")} title={t("新建符号词条")}><Plus size={14} /></button>
                 {draft ? <>
                   <button data-ui="icon-action" className="research-small-button" onClick={() => { closeTagPanel(); setDraft(null); setError(""); }} aria-label={t("返回")} title={t("返回")}><ArrowLeft size={14} /></button>
@@ -232,8 +240,16 @@ function ResearchSymbolDictionary({
             </div>
             {error && <p className="research-symbol-error" role="alert">{localizeError(error)}</p>}
           </div>
+        ) : merging && selected ? (
+          <SymbolMergePanel state={state} target={selected} onClose={() => setMerging(false)} onApply={next => {
+            setMerging(false);
+            onChange(next);
+          }} />
         ) : selected ? (
           <div className="research-symbol-definition">
+            {linkedTerms.length > 1 && <div className="symbol-linked-terms">
+              {linkedTerms.map(term => <ResearchLinkedTermButton key={term.id} term={term} />)}
+            </div>}
             <ResearchSymbolDiagram key={selected.id} active={active} entry={selected} entries={state.symbols} bindings={previewBindings} linkedTerm={linkedTerm}
               onBindingChange={(key, value) => setPreviewState({ entryId: selected.id, bindings: { ...previewBindings, [key]: value } })} />
           </div>

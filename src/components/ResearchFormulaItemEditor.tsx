@@ -127,6 +127,7 @@ export function ResearchFormulaItemEditor({
   const previewBindings = useMemo(() => slotEditor
     ? { ...part.bindings, [slotEditor.key]: slotEditor.value }
     : part.bindings, [part, slotEditor]);
+  const variants = state.terms?.filter(term => term.symbolId === symbol?.id && term.symbolMatch?.length) ?? [];
   const preview = useMemo(() => symbol ? markSymbolDiagram(symbol, previewBindings) : undefined, [symbol, previewBindings]);
   const previewTex = preview?.tex;
   const previewMarkedTex = preview?.markedTex;
@@ -244,7 +245,7 @@ export function ResearchFormulaItemEditor({
                     aria-expanded={advancedOpen} aria-controls={advancedId}
                     onClick={() => setAdvancedOpen(value => !value)}><SlidersHorizontal size={14} /></button>
                   <button type="button" data-ui="icon-action" aria-label={t("符号说明")}
-                    title={[termForSymbol(state.terms, symbol.id)?.meaning ?? symbol.meaning, symbol.unit && t`单位：${symbol.unit}`, symbol.scope && t`范围：${symbol.scope}`, t("点击预览中的角标编辑，空位置点击 + 添加；回车完成，Esc 取消。")].filter(Boolean).join("\n")}><Info size={14} /></button>
+                    title={[termForSymbol(state.terms, symbol.id, previewBindings)?.meaning ?? symbol.meaning, symbol.unit && t`单位：${symbol.unit}`, symbol.scope && t`范围：${symbol.scope}`, t("点击预览中的角标编辑，空位置点击 + 添加；回车完成，Esc 取消。")].filter(Boolean).join("\n")}><Info size={14} /></button>
                   <button type="button" data-ui="icon-action" className="research-definition-open"
                     onClick={() => window.dispatchEvent(new CustomEvent("research-dictionary-open", { detail: symbol.id }))}
                     aria-label={t("打开词典词条")} title={t("打开词典词条")}><BookOpen size={14} /></button>
@@ -253,6 +254,17 @@ export function ResearchFormulaItemEditor({
                     onClick={() => setOperatorsOpen(value => !value)}>{operatorsOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}</button>
                 </span>
               </div>
+              {!!variants.length && <div className="symbol-linked-terms">
+                {variants.map(term => <button type="button" className="research-reference-action" key={term.id}
+                  aria-pressed={termForSymbol(variants, symbol.id, previewBindings)?.id === term.id}
+                  onClick={() => {
+                    const bindings = { ...previewBindings };
+                    for (const key of term.symbolMatch!) bindings[key] = term.symbolBindings![key];
+                    setSymbolPart({ ...part, bindings });
+                    setSlotEditor(null);
+                    setExplicitSymbolChoice(true);
+                  }}>{term.name}</button>)}
+              </div>}
               <div ref={previewRef} className="research-formula-symbol-preview" aria-label={t("符号预览")}>
                 <div className="research-formula-symbol-preview-drag-area" data-popover-drag-handle="" aria-hidden="true" title={t("拖动空白处移动窗口")} />
                 <Formula tex={previewTex ?? ""} block />
