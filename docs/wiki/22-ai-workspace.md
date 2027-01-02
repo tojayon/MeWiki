@@ -1,5 +1,13 @@
 # AI 服务与工作区
 
+## 白板绘图建议
+
+支持白板建议的新桌面包内置本地 MCP 入口。使用外部助理时，请为它单独配置要授权的资料库，连接时用 `--library` 指定资料库 ID，用 `--settings` 指定设置文件的绝对路径。连接后先调用 `get_capabilities` 核对资料库名称和 ID，详细配置见项目文档 `docs/integrations/README.md` 的「MeGraph 图形建议」。内置智能助理可直接在工作区使用。
+
+授权笔记后，可以请智能助理新建 MeGraph 白板、修改图名和分区、移动节点、填写 Markdown 卡片、设置端口、连线标签、实虚线或粒子动效。可见标题或正文可能包含引用文字。隐藏图层、折叠组成员、卡片私有数据、固定副本、定位字段、其他绘图模式的保留内容和原始文件不会作为白板正文发送。已有引用卡片可以调整位置、大小和接线。选取引用、查看原文和更新固定副本请在白板中操作。
+
+在“对话历史”审阅外部建议。批准后才能写入笔记。版本记录提供静态图与连接关系，点击缩略图可以放大、缩小和拖动。动效类型标在连线说明中，播放效果请在交互阅读中查看。删除节点前须明确处理关联线，锁定对象和隐藏连线受保护。如果提交后图形已有新改动，请让助理重新读取并提交建议。已有流程图、草图和白板之间的模式切换请留在绘图工具中完成。
+
 MeWiki 可以使用你自己的 AI 服务。先在“设置 → AI 服务”保存 API 地址、API Key、接口类型和模型，再点击窗口边缘的 AI 气泡打开悬浮聊天面板。模型可以逐步检索笔记、阅读原文、查询词典，并提出笔记或术语修改建议。每项建议由你点击应用后才进入资料库。
 
 使用 SQLite 资料库时，打开觅维 智能助理可能需要等待本机补齐笔记正文。发送给模型的资料仍按当前对话的引用和授权范围选取。MCP 读取指定库的已保存版本，未保存的修改请先按 `Ctrl+S`。明确应用或撤回建议会触发保存，即使关闭了自动保存。升级已有资料库的步骤见[保存与备份](15-storage-and-backup.md#本地存储格式与升级)。
@@ -550,14 +558,22 @@ codex mcp add mewiki-mcp -- node --experimental-strip-types D:/Projects/Develop/
 
 ### 让智能助理整理笔记目录
 
-可以说「将研究记录里的《温度实验记录》移到『试验 / 温度』，保留标签和正文，先给我审阅」。智能助理只会建议把笔记放入已有目录。若要新建、改名或删除目录，请在左栏操作。只引用部分笔记时，助理能看到这些笔记所在的目录及其上级。要选择空目录或其他分支，请开启「整库检索」。
+可以说「在研究记录里建一个『试验』目录，下面建『温度』，把《温度实验记录》移进去，保留标签和正文，先给我审阅」。使用内置智能助理时，打开「整库检索」才能调整目录结构。只引用部分笔记时，助理只能看到这些笔记所在的目录及其上级。
 
-外部智能体请先用 `get_capabilities` 确认本地 MCP 至少为 1.16.0。
+外部智能体先调用 `get_capabilities` 核对资料库，确认 `mcpVersion` 至少为 1.18.0，且 `review.actions` 包含所需的目录操作。更新后重新连接 MCP。如果连接中还有要保留的草稿，请先送审。
 
-1. 调用 `list_notes`，传 `{"library":"research","foldersOnly":true}`。在返回的 `items` 中按 `path` 核对目录，记下 `id`。基础理论使用 `foundation`。如有 `nextOffset`，按页继续读取。
-2. 移动已有笔记前，先用 `read_note` 读完正文、属性和块清单的全部分页。已归档的笔记会返回 `folderId` 和 `folderPath`。向 `propose_edit` 传 `{"action":"note-update","noteId":"n1","fields":{"folderId":"f1"}}`，将示例中的两个 ID 替换成实际值。移回「未归档」时传 `"folderId":""`。
-3. 新建时可以直接传 `{"action":"note-create","fields":{"title":"温度实验记录","library":"research","folderId":"f1"}}`。目录必须属于目标分区。省略目录时，新笔记放在「未归档」，同一分区内更新笔记会保留原目录。
-4. 用 `validate_review_draft` 核对后统一 `submit_review`。在「觅维 智能助理 → 对话历史 → 外部修改记录」中核对目录路径，批准后生效。若目标目录已删除，请重新选择。撤回需要原目录仍然存在。
+1. 调用 `list_notes`，传 `{"library":"research","foldersOnly":true}`。按 `path` 核对已有目录，记下 `id`。基础理论使用 `foundation`。如有 `nextOffset`，按页继续读取。另传 `folderId` 只列出直属子目录，去掉 `foldersOnly` 则列出直属笔记。空字符串分别表示顶层目录和未归档笔记。
+2. 先用 `get_edit_schema` 查询操作字段。假设两级目录都不存在，向 `propose_edit` 传 `{"action":"folder-create","fields":{"library":"research","name":"试验"}}`。再传 `{"action":"folder-create","fields":{"name":"温度","parentId":"f1"}}`。将 `f1` 换成上一步回执的 `folderId`。如已有目录，直接用它的 ID。
+3. 移动已有笔记前，用 `read_note` 读完正文、属性和块清单的全部分页。向 `propose_edit` 传 `{"action":"note-update","noteId":"n1","fields":{"folderId":"f2"}}`，用笔记 ID 和「温度」的目录 ID 替换示例值。移回「未归档」时传 `"folderId":""`。也可以用 `note-create` 新建笔记并在 `fields` 内指定同分区的 `folderId`。
+4. 给 `list_notes` 加上 `draft:true` 预览目录和笔记归属。用 `validate_review_draft` 核对依赖和冲突，再用最新的 `draftId` 调用 `submit_review`。到「觅维 智能助理 → 对话历史 → 外部修改记录」核对并批准。可按依赖顺序批准，也可整批批准，之后能在版本记录中撤回。
+
+| 想做的事 | 传给 `propose_edit` 的示例 |
+| --- | --- |
+| 将「温度」改名为「温度控制」 | `{"action":"folder-rename","folderId":"f2","fields":{"name":"温度控制"}}` |
+| 移至顶层，排在「试验」前 | `{"action":"folder-move","folderId":"f2","fields":{"parentId":"","beforeFolderId":"f1"}}` |
+| 只删除「试验」这一层 | `{"action":"folder-delete","folderId":"f1"}` |
+
+创建和移动时省略 `beforeFolderId` 会排在同级末尾。目录不能跨分区、移入自身或下级，也不能与同级目录重名。删除目录时，直属子目录和笔记上提一级，顶层的直属笔记回到「未归档」。如果审批前目录结构或相关笔记归属已变，请重新核对受影响的内容。送审校验失败时，草稿仍在原连接中。
 
 ### 让外部智能体改名、移动和删除内容
 

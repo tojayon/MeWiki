@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Archive, BookOpen, CheckCheck, ChevronRight, FileText, LibraryBig, MessageSquare, Sigma } from 'lucide-react';
+import { Archive, BookOpen, CheckCheck, ChevronRight, FileText, Folder, LibraryBig, MessageSquare, Sigma } from 'lucide-react';
 import type { ResearchNote } from '../domain/researchNotebook.ts';
 import type { AiConversationSummary } from '../ai/conversations.ts';
 import { groupReviewBatches, type ReviewBatch, type ReviewConflict, type ReviewDecision } from '../ai/externalReviewBatch.ts';
@@ -17,7 +17,7 @@ export interface HistoryReviewActions {
   open: (conversationId: string, proposalId?: string) => void;
 }
 
-const targetIcons = { note: FileText, literature: LibraryBig, symbol: Sigma, term: BookOpen };
+const targetIcons = { note: FileText, folder: Folder, literature: LibraryBig, symbol: Sigma, term: BookOpen };
 
 function key(batch: ReviewBatch) {
   return JSON.stringify([batch.conversationId, batch.targetType ?? 'note', batch.noteId, batch.ids]);
@@ -42,6 +42,7 @@ export function AiHistoryReviews({ sessions, actions, disabled }: {
   const groups = groupReviewBatches(sessions);
   if (!groups.length) return null;
   const labels = groups.map(([first]) => {
+    if (first.targetType === 'folder') return `${t('笔记目录')} · ${first.title || t('未命名')}`;
     if (first.targetType === 'literature') return `${t('文献')} · ${first.title || t('文献待填写')}`;
     if (first.targetType === 'symbol') return `${t('符号')} · ${first.title || t('未命名')}`;
     if (first.targetType === 'term') return `${t('术语')} · ${first.title || t('未命名')}`;
@@ -117,7 +118,7 @@ export function AiHistoryReviews({ sessions, actions, disabled }: {
             }}>
               <ChevronRight size={13} aria-hidden="true" /><Icon size={14} aria-hidden="true" />
               <span>{name}</span>{hint && <span className="mewiki-history-distinction">{hint}</span>}<small>{first.createIn
-                ? <>{t('新建笔记')} · {first.createIn === 'foundation' ? t('基础理论') : t('研究记录')}</>
+                ? <>{kind === 'folder' ? t('新建目录') : t('新建笔记')} · {first.createIn === 'foundation' ? t('基础理论') : t('研究记录')}</>
                 : t`${batches.length} 批 · ${size} 项`}</small>
             </button>
             {!!problems?.length && <button type="button" className="mewiki-history-fix" disabled={disabled}

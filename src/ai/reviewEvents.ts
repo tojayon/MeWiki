@@ -4,6 +4,7 @@ import type { AiNativeAction } from './nativeSchema.ts';
 /** The MCP tool list, read projections, staging and history must agree. */
 export const externalEditActions: ReadonlySet<string> = new Set([
   'note-create', 'note-update', 'note-delete',
+  'folder-create', 'folder-rename', 'folder-move', 'folder-delete',
   'block-insert', 'block-update', 'block-delete', 'block-move', 'flow-step-update',
   'tab-insert', 'tab-update', 'tab-delete', 'tab-move', 'literature-save', 'literature-delete',
   'symbol-save', 'symbol-delete', 'term-save', 'term-delete',

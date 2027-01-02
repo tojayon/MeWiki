@@ -62,6 +62,7 @@ export function noteEditDependenciesUnchanged(before: ResearchNote, current: Res
   }
   if (edit.action === 'block-update') {
     const dependencies = { ...edit.fields };
+    if (a.block.type === 'diagram' && 'graphPatch' in dependencies) Object.assign(dependencies, { mode: true, graph: true });
     // TeX, visual items and layout describe one expression.
     if (a.block.type === 'formula' && ('tex' in dependencies || 'parts' in dependencies || 'layout' in dependencies)) Object.assign(dependencies, { tex: true, parts: true, layout: true });
     if (a.block.type === 'decoration' && ('kind' in dependencies || 'height' in dependencies)) Object.assign(dependencies, { kind: true, height: true });

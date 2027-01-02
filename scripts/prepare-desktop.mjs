@@ -81,22 +81,29 @@ async function cleanStage(directory) {
   }
 }
 
-if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('Build this installer with x64 Node.js on Windows.');
-if (!process.env.npm_execpath) throw new Error('Run npm run desktop:prepare.');
-const npm = process.env.npm_execpath;
-await mkdir(workspace, { recursive: true });
-const stage = await mkdtemp(path.join(workspace, 'desktop-stage-'));
-try {
-  run(process.execPath, [npm, 'run', 'build']);
+export async function buildDesktopService(stage) {
+  const lock = JSON.parse(await readFile(path.join(root, 'package-lock.json'), 'utf8'));
+  // The desktop staging directory has no vendor folder. Bundle the parts
+  // imported from local packages instead of resolving them by registry version.
+  const localPackages = Object.entries(lock.packages[''].dependencies)
+    .filter(([, spec]) => spec.startsWith('file:')).map(([name]) => name);
   const result = await build({
     root,
+    ssr: { noExternal: localPackages },
+    envDir: false,
     configFile: false,
     publicDir: false,
     build: {
-      ssr: 'server/desktopService.ts',
+      ssr: true,
       outDir: stage,
       emptyOutDir: false,
-      rolldownOptions: { output: { entryFileNames: 'service.mjs' } },
+      rolldownOptions: {
+        input: {
+          service: path.join(root, 'server/desktopService.ts'),
+          'mewiki-mcp': path.join(root, 'scripts/mewiki-mcp.mjs'),
+        },
+        output: { entryFileNames: '[name].mjs' },
+      },
     },
   });
   if (Array.isArray(result) || !('output' in result)) throw new Error('Could not resolve desktop service dependencies.');
@@ -108,10 +115,10 @@ try {
       }
     }
   }
-  const lock = JSON.parse(await readFile(path.join(root, 'package-lock.json'), 'utf8'));
   const dependencies = Object.fromEntries([...packages].map(name => {
     const locked = lock.packages[`node_modules/${name}`];
     if (!locked?.version) throw new Error(`Missing locked desktop dependency: ${name}`);
+    if (locked.resolved?.startsWith('file:')) throw new Error(`Local desktop dependency was not bundled: ${name}`);
     return [name, locked.version];
   }));
   const manifest = { name: 'mewiki-desktop-runtime', version: lock.version, private: true, type: 'module', dependencies };
@@ -119,6 +126,10 @@ try {
   lock.packages[''] = { name: manifest.name, version: manifest.version, dependencies };
   await writeFile(path.join(stage, 'package.json'), JSON.stringify(manifest));
   await writeFile(path.join(stage, 'package-lock.json'), JSON.stringify(lock));
+}
+
+export async function assembleDesktopRuntime(stage, npm) {
+  await buildDesktopService(stage);
   run(process.execPath, [npm, 'install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], stage);
   await prepareNode(stage);
   await cp(path.join(root, 'dist'), path.join(stage, 'dist'), { recursive: true });
@@ -131,7 +142,19 @@ try {
   await cp(path.join(root, 'LICENSE'), path.join(stage, 'LICENSE'));
   await cp(path.join(root, 'THIRD_PARTY_NOTICES.md'), path.join(stage, 'THIRD_PARTY_NOTICES.md'));
   await cp(path.join(root, 'docs/licenses/THIRD_PARTY_LICENSES.txt'), path.join(stage, 'THIRD_PARTY_LICENSES.txt'));
-  await publishRuntime(stage);
-} finally {
-  await cleanStage(stage);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('Build this installer with x64 Node.js on Windows.');
+  const npm = process.env.npm_execpath;
+  if (!npm) throw new Error('Run npm run desktop:prepare.');
+  await mkdir(workspace, { recursive: true });
+  const stage = await mkdtemp(path.join(workspace, 'desktop-stage-'));
+  try {
+    run(process.execPath, [npm, 'run', 'build']);
+    await assembleDesktopRuntime(stage, npm);
+    await publishRuntime(stage);
+  } finally {
+    await cleanStage(stage);
+  }
 }

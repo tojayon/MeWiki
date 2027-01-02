@@ -1,15 +1,34 @@
 import { t } from '../i18n/locale.ts';
 import { noteFolderPath } from '../ai/noteFolders.ts';
+import type { AiNativeEdit } from '../ai/nativeEdits.ts';
+import { normalizeResearchFolders } from '../domain/researchFolders.ts';
 import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
+
+/** Resolve historical paths from the reviewed ancestors, including parents created in the same batch. */
+export function reviewFolderSnapshot(state: ResearchNotebookState, edit: AiNativeEdit) {
+  if (!edit.folderBaseline) return state;
+  try {
+    const { folders } = JSON.parse(edit.folderBaseline);
+    return Array.isArray(folders) ? { ...state, folders: normalizeResearchFolders(folders) } : state;
+  } catch { return state; }
+}
 
 export function reviewFolderName(state: ResearchNotebookState, value: unknown) {
   if (!value || typeof value !== 'string') return t('未归档');
-  return noteFolderPath(new Map(state.folders?.map(folder => [folder.id, folder])), value) || value;
+  return noteFolderPath(new Map(state.folders?.map(folder => [folder.id, folder])), value) || t('目录已移除');
+}
+
+export function reviewFolderValue(state: ResearchNotebookState, key: string, value: unknown) {
+  if (key === 'folderId') return reviewFolderName(state, value);
+  if (key === 'parentId') return value ? reviewFolderName(state, value) : t('顶层');
+  if (key === 'beforeFolderId') return value ? reviewFolderName(state, value) : t('同级末尾');
 }
 
 export function aiReviewFieldLabel(field: string): string {
   const labels: Record<string, string> = {
+    graph: t('MeGraph 白板'), graphPatch: t('MeGraph 白板'),
     tab: t('标签页'), tabs: t('标签页'), folderId: t('所属目录'),
+    parentId: t('上级目录'), beforeFolderId: t('排在此目录前'), order: t('排序值'),
     height: t('空白块高度（像素）'), spacer: t('空白块'), pageBreak: t('分页符'),
     title: t('标题'), blocks: t('正文'), content: t('建议正文'), text: t('内容'), name: t('名称'), meaning: t('定义'), englishName: t('英文名称'), englishAbbreviation: t('英文缩写'), chineseAbbreviation: t('中文缩写'),
     aliases: t('别名'), aliasEntries: t('别名'), atoms: t('原子词汇'), tags: t('标签'), scope: t('适用范围'), unit: t('单位'), status: t('状态'), symbolId: t('关联符号'), symbolBindings: t("符号取值"), symbolMatch: t("匹配位置"),

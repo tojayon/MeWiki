@@ -12,9 +12,10 @@ const { values } = parseArgs({ options: { library: { type: 'string' }, settings:
 const origin = simulationOrigin(values.workbench ?? process.env.WEBBENCH_URL ?? 'http://127.0.0.1:4183');
 const libraryId = values.library;
 if (!libraryId) throw new Error('请使用 --library 指定一个已经配置磁盘目录的资料库 ID。');
+// Only the source checkout has a well-defined relative settings path. A packaged MCP must be explicitly bound.
 const settingsFile = values.settings ?? process.env.MEWIKI_RESEARCH_SETTINGS ??
-  fileURLToPath(new URL('../.mewiki/research-library-settings.json', import.meta.url));
-if (!path.isAbsolute(settingsFile)) throw new Error('请使用绝对的设置文件路径。');
+  (import.meta.env?.SSR ? undefined : fileURLToPath(new URL('../.mewiki/research-library-settings.json', import.meta.url)));
+if (!settingsFile || !path.isAbsolute(settingsFile)) throw new Error('请使用绝对的设置文件路径。');
 const store = new ResearchLibraryStore({ settingsFile });
 const profile = (await store.catalog()).libraries.find(item => item.id === libraryId);
 const directory = profile?.directory;

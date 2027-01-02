@@ -13,6 +13,8 @@ import { defaultCalloutAppearance } from '../domain/researchCallout.ts';
 import { normalizeSpacerHeight } from '../domain/researchDecoration.ts';
 import { getResearchNoteMetadata } from '../domain/researchFrontmatter.ts';
 import { reviewFolderName } from './aiReviewFieldLabels.ts';
+import { nativeOperationLabel } from './aiNativeLabels.ts';
+import { orderedFolders, orderedNotes, type ResearchFolder } from '../domain/researchFolders.ts';
 import { getNoteLibrary, noteLibraries } from '../domain/researchNoteLibraries.ts';
 import { resolveSymbolEntry, type ResearchSymbolEntry } from '../domain/researchDictionary.ts';
 import { researchTabsTitle, type ResearchExamplesBlock } from '../domain/researchExamples.ts';
@@ -372,6 +374,37 @@ export default function AiNativeProposalReview({ proposal, before, after, state,
           const content = <section className="mewiki-ai-native-tab-body" data-review-tab-id={pair.id} data-review-changed={tabChanged}>{decision}{body}</section>;
           return whole || a && b ? content : <RenderedChange kind={b ? 'add' : 'remove'}>{content}</RenderedChange>;
         }} />
+    </div>;
+  }
+  if (proposal.target === 'folder') {
+    const previous = before as ResearchFolder | null, current = after as ResearchFolder | null;
+    const showFolder = (folder: ResearchFolder, view: ResearchNotebookState, kind: 'remove' | 'add') => {
+      const siblings = orderedFolders(view, folder.library, folder.parentId);
+      const position = siblings.findIndex(item => item.id === folder.id) + 1;
+      return <RenderedChange kind={kind}>
+        {source ? <pre>{JSON.stringify(folder, null, 2)}</pre> : <>
+          <p>{folder.library === 'foundation' ? t('基础理论') : t('研究记录')} / {reviewFolderName(view, folder.id)}</p>
+          {proposal.edit?.action !== 'folder-rename' && <p>{t`同级位置 ${position} / ${siblings.length}`}</p>}
+        </>}
+      </RenderedChange>;
+    };
+    const left = previous && showFolder(previous, originalState, 'remove');
+    const right = current && showFolder(current, state, 'add');
+    const deleted = previous && !current ? previous : null;
+    const children = deleted && orderedFolders(originalState, deleted.library, deleted.id);
+    const notes = deleted && orderedNotes(originalState, deleted.library, deleted.id);
+    const destination = deleted?.parentId && reviewFolderName(state, deleted.parentId);
+    return <div className="mewiki-ai-native-review" data-native-review="folder">
+      <h1>{proposal.edit ? nativeOperationLabel(proposal.edit.action) : proposal.title}</h1>
+      {renderComparison ? renderComparison({ kind: 'page' }, left, right) : <AiReviewPair before={left} after={right} />}
+      {children && children.length > 0 && <details>
+        <summary>{t`${children.length} 个子目录移至「${destination || t('顶层')}」`}</summary>
+        <ul>{children.map(folder => <li key={folder.id}>{folder.name}</li>)}</ul>
+      </details>}
+      {notes && notes.length > 0 && <details>
+        <summary>{t`${notes.length} 篇笔记移至「${destination || t('未归档')}」`}</summary>
+        <ul>{notes.map(note => <li key={note.id}>{note.title || t('未命名笔记')}</li>)}</ul>
+      </details>}
     </div>;
   }
   if (proposal.target === 'note') {

@@ -1,3 +1,26 @@
+import { blank, parseGraph, type Graph } from "megraph/core";
+import { visibleGraph } from "megraph/board";
+import { toSVG } from "megraph/svg";
+
+export const MAX_GRAPH_BYTES = 4 * 1024 * 1024;
+
+/** The notebook embeds one self-contained file. Never resolve host payloads or links on load. */
+export function parseDiagramGraph(source: string): Graph {
+  if (source.length > MAX_GRAPH_BYTES || new TextEncoder().encode(source).length > MAX_GRAPH_BYTES)
+    throw new Error("白板文件超过 4 MB，请拆分后再导入。");
+  const graph = parseGraph(source);
+  // A converted MeTex v1 record may be larger than the input file.
+  if (graph.legacy && new TextEncoder().encode(JSON.stringify(graph)).length > MAX_GRAPH_BYTES)
+    throw new Error("白板文件超过 4 MB，请拆分后再导入。");
+  if (graph.nodes.length > 2000 || graph.edges.length > 4000)
+    throw new Error("每张笔记白板最多支持 2,000 个节点和 4,000 条连线。");
+  return graph;
+}
+
+export function createGraphDiagram(id: string): ResearchDiagramBlock {
+  return { id, type: "diagram", mode: "megraph", graph: blank("MeGraph"), code: "", strokes: [] };
+}
+
 export const DRAWING_WIDTH = 960;
 export const DRAWING_HEIGHT = 540;
 export const MAX_DIAGRAM_CODE = 20_000;
@@ -19,7 +42,8 @@ export interface ResearchDiagramBlock {
   id: string;
   type: "diagram";
   title?: string;
-  mode: "mermaid" | "drawing";
+  mode: "mermaid" | "drawing" | "megraph";
+  graph?: Graph;
   code: string;
   strokes: ResearchDrawingStroke[];
 }
@@ -30,10 +54,12 @@ const finite = (value: unknown, min: number, max: number): value is number => ty
 
 export function normalizeDiagramBlock(value: unknown): ResearchDiagramBlock {
   const block = record(value);
-  if (typeof block.id !== "string" || !block.id || block.type !== "diagram" || !["mermaid", "drawing"].includes(String(block.mode))) fail("绘图内容类型无效。");
+  if (typeof block.id !== "string" || !block.id || block.type !== "diagram" || !["mermaid", "drawing", "megraph"].includes(String(block.mode))) fail("绘图内容类型无效。");
   if (typeof block.code !== "string" || block.code.length > MAX_DIAGRAM_CODE) fail("流程图源码最多 20,000 字符。");
   if (block.title !== undefined && (typeof block.title !== "string" || block.title.length > 500)) fail("绘图标题最多 500 字符。");
   if (!Array.isArray(block.strokes) || block.strokes.length > MAX_DRAWING_STROKES) fail("草图最多保存 500 笔，请分成多张绘图。");
+  if (block.mode === "megraph" && block.graph === undefined) fail("白板缺少图形数据。");
+  const graph = block.graph === undefined ? undefined : parseDiagramGraph(JSON.stringify(block.graph));
   const ids = new Set<string>();
   let total = 0;
   const strokes = block.strokes.map(value => {
@@ -54,7 +80,7 @@ export function normalizeDiagramBlock(value: unknown): ResearchDiagramBlock {
     if (stroke.kind === "text" && (typeof stroke.text !== "string" || stroke.text.length > 2000)) fail("草图文字最多 2,000 字符。");
     return { id: stroke.id, kind: stroke.kind, points, color: stroke.color, width: stroke.width, ...(stroke.kind === "text" ? { text: stroke.text } : {}) } as ResearchDrawingStroke;
   });
-  return { id: block.id, type: "diagram", ...(block.title !== undefined ? { title: block.title as string } : {}), mode: block.mode as ResearchDiagramBlock["mode"], code: block.code, strokes } as ResearchDiagramBlock;
+  return { id: block.id, type: "diagram", ...(block.title !== undefined ? { title: block.title as string } : {}), mode: block.mode as ResearchDiagramBlock["mode"], ...(graph ? { graph } : {}), code: block.code, strokes } as ResearchDiagramBlock;
 }
 
 /** Draft syntax can be invalid while editing; active resources are checked before rendering. */
@@ -93,11 +119,16 @@ export function drawingSvg(strokes: ResearchDrawingStroke[], title = "草图"): 
 }
 
 export function diagramText(block: ResearchDiagramBlock): string {
+  if (block.mode === "megraph" && block.graph) {
+    const { nodes, edges } = visibleGraph(block.graph);
+    return [block.title || block.graph.title, ...nodes.map(node => node.label), ...edges.map(edge => edge.label)].filter(Boolean).join("\n");
+  }
   return [block.title, block.code, ...block.strokes.filter(stroke => stroke.kind === "text").map(stroke => stroke.text)].filter(Boolean).join("\n");
 }
 
 export function serializeDiagramMarkdown(block: ResearchDiagramBlock): string {
-  const content = block.mode === "mermaid" ? block.code : drawingSvg(block.strokes, block.title);
-  const fence = "`".repeat(Math.max(3, ...[...content.matchAll(/`+/g)].map(match => match[0].length + 1)));
+  const content = block.mode === "mermaid" ? block.code
+    : block.mode === "megraph" && block.graph ? toSVG(block.graph) : drawingSvg(block.strokes, block.title);
+  const fence = "`".repeat(Array.from(content.matchAll(/`+/g)).reduce((longest, match) => Math.max(longest, match[0].length + 1), 3));
   return [block.title, `${fence}${block.mode === "mermaid" ? "mermaid" : "svg"}\n${content}\n${fence}`].filter(Boolean).join("\n\n");
 }

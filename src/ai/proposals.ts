@@ -140,6 +140,8 @@ export function previewAiProposal(state: ResearchNotebookState, proposal: AiProp
 }
 export function undoAiChange(state: ResearchNotebookState, change: AiChange, libraryId: string): ResearchNotebookState {
   if (change.libraryId !== libraryId) throw new Error('AI 修改属于其他资料库。');
+  if (change.target === 'folder' && !change.effects?.some(item => item.collection === 'folders' && item.id === change.targetId))
+    throw new Error('目录修改记录不完整，无法安全撤回。');
   if (change.effects) return restoreNativeEffects(state, change.effects);
   const current = change.target === 'note' ? state.notes.find(note => note.id === change.targetId) : state.terms?.find(term => term.id === change.targetId);
   if (!current || fingerprint(current) !== change.after) throw new Error('目标内容已变化，无法安全撤回。');

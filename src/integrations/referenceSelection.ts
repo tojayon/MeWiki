@@ -178,7 +178,10 @@ function portableBlock(block: ResearchNotebookBlock): ResearchNotebookBlock {
     case 'bookmark': return fields(block,[...common,'url','title','description','siteName']);
     case 'decoration': return fields(block,[...common,'kind','height']);
     case 'flow': return fields(block,[...common,'title','steps','layout','groupHeight','layoutLocked','autoLayout','appearance','edges']);
-    case 'diagram': return fields(block,[...common,'title','mode','code','strokes']);
+    case 'diagram':
+      // v1 has no portable board format. Neither active nor dormant private card data may leave the library.
+      if (block.mode === 'megraph') throw Error('选区包含 MeGraph 白板，请选择仅链接或缩小范围。');
+      return fields(block,[...common,'title','mode','code','strokes']);
     case 'dataset': return fields(block,[...common,'title','columns','rows','sheetName','chart']);
     case 'citation': return fields(block,[...common,...bibliography,'notes','pdfPage']);
     default: throw Error(unsupported);

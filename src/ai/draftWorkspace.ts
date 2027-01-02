@@ -1,5 +1,6 @@
 import { flattenResearchBlocks } from '../domain/researchBlockTree.ts';
 import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
+import { canManageFolders } from './noteFolders.ts';
 import { citationContext } from './literatureReferences.ts';
 import { runNativeEdit } from './nativeEdits.ts';
 import type { AiNativeProposal } from './nativeProposals.ts';
@@ -61,20 +62,40 @@ function scoped(ctx: AiToolContext, state: ResearchNotebookState, providers: AiN
 }
 
 export function draftReadContext(ctx: AiToolContext): AiToolContext {
+  const allowFolders = canManageFolders(ctx);
   const proposals = [...ctx.pendingEditProposals, ...ctx.proposals].filter(p => p.libraryId === ctx.libraryId &&
+    (p.kind !== 'native' || p.target !== 'folder' || allowFolders) &&
     (p.kind !== 'native' || p.target !== 'note' || ctx.noteIds.has(p.targetId) || p.edit.action === 'note-create'));
   const state = draftNotebook(ctx.state, proposals);
   return { ...scoped(ctx, state, additions(ctx, proposals)), readNoteIds: new Set(), blockReadRanges: new Map(),
     noteReadRanges: new Map(), sectionAnchors: new Map(), sectionReads: new Set() };
 }
 
-/** Compose insertions only. Originals and pending replacements must retain their saved baselines. */
-export function insertionContext(ctx: AiToolContext): AiToolContext {
-  const providers = additions(ctx, [...ctx.pendingEditProposals, ...ctx.proposals]);
-  if (!providers.length) return ctx;
+/** Replay only the structure needed for the next edit. A folder deletion
+ * promotes its direct members, so replay their pending assignments first. */
+function structureContext(ctx: AiToolContext, insertions: boolean, deleting = false): AiToolContext {
+  const all = [...ctx.pendingEditProposals, ...ctx.proposals].filter(p => p.libraryId === ctx.libraryId);
+  const includeFolders = canManageFolders(ctx);
+  const folders = includeFolders && all.some(p => p.kind === 'native' && p.target === 'folder');
+  if (!insertions && !folders && !(deleting && includeFolders)) return ctx;
+  const members = includeFolders && (deleting || all.some(p => p.kind === 'native' && p.edit.action === 'folder-delete'));
+  const providers = new Set(additions(ctx, all));
+  const operations = all.filter((p): p is AiNativeProposal => p.kind === 'native' &&
+    (includeFolders && p.target === 'folder' || providers.has(p) && (insertions || p.edit.action === 'note-create') ||
+      members && ctx.noteIds.has(p.targetId) && (p.edit.action === 'note-delete' || p.edit.action === 'note-update' &&
+        ('folderId' in p.edit.fields || 'library' in p.edit.fields))));
+  if (!operations.length) return ctx;
   let state = ctx.state;
-  for (const p of withProposalDependencies(providers, providers)) state = runNativeEdit(state, p.edit);
-  return scoped(ctx, state, providers);
+  for (const p of withProposalDependencies(operations, operations)) state = runNativeEdit(state, p.edit);
+  return scoped(ctx, state, operations.filter(p => providers.has(p)));
+}
+
+export function folderContext(ctx: AiToolContext, deleting = false) {
+  return structureContext(ctx, false, deleting);
+}
+
+export function insertionContext(ctx: AiToolContext) {
+  return structureContext(ctx, true);
 }
 
 /** Check links against the proposed tree. Unrelated text conflicts remain reviewable. */

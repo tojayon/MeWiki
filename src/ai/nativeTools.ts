@@ -1,6 +1,7 @@
 import type { AiToolContext } from './tools.ts';
 import type { AiToolDefinition } from './types.ts';
-import { aiBlockFields, aiFlowStepFields, aiLiteratureFields, aiMapFields, aiNativeEditSchema, aiNoteCreateFields, aiNoteFields, aiObject, aiRelationFields, aiString, aiSymbolFields, aiSymbolSnapshotFields, aiTermFields, validateAiFields, type AiNativeAction } from './nativeSchema.ts';
+import { readGraphView } from 'megraph-commands';
+import { aiBlockFields, aiFlowStepFields, aiFolderFields, isFolderAction, aiLiteratureFields, aiMapFields, aiNativeEditSchema, aiNoteCreateFields, aiNoteFields, aiObject, aiRelationFields, aiString, aiSymbolFields, aiSymbolSnapshotFields, aiTermFields, validateAiFields, type AiNativeAction } from './nativeSchema.ts';
 import { createNativeProposal, type AiNativeProposal } from './nativeProposals.ts';
 import { changedDerivationReferences, ensureAiTheoryMaps, nativeFingerprint, runNativeEdit } from './nativeEdits.ts';
 import { findResearchBlock, flattenResearchBlocks, getResearchBlockContainer, researchContainerId, type ResearchBlockContainer } from '../domain/researchBlockTree.ts';
@@ -9,16 +10,16 @@ import { theoryMapCardBlockIds, type TheoryMapCard, type TheoryMapDocument } fro
 import { readableAiNote } from './readable.ts';
 import { isMeWikiManualNote } from '../domain/meWikiManual.ts';
 import type { FormulaDerivationReference, ResearchNote, ResearchNotebookBlock } from '../domain/researchNotebook.ts';
-import { noteFolderInfo, readableNoteFolders } from './noteFolders.ts';
+import { canManageFolders, noteFolderPath, noteFolderInfo, readableNoteFolders } from './noteFolders.ts';
 import { termForSymbol, termReferenceMarkdown, type ResearchTermEntry } from '../domain/researchTerms.ts';
 import { aiSymbolConventions, aiSymbolNotation, assertAiProposalSymbolNotation } from './symbolNotation.ts';
 import { noteSections } from './noteSections.ts';
 import { draftAliasSchema } from './draftReferences.ts';
-import { draftInstructions, insertionContext } from './draftWorkspace.ts';
+import { draftInstructions, folderContext, insertionContext } from './draftWorkspace.ts';
 import { isAiEditTaskAction } from './editTask.ts';
 import { literatureReferencesInMarkdown } from '../domain/researchCitation.ts';
 import { citationContext } from './literatureReferences.ts';
-import { formulaExample, literatureReferenceInstructions, noteCreateInstructions, noteEditInstructions, tabInstructions } from './contentCatalog.ts';
+import { folderInstructions, formulaExample, literatureReferenceInstructions, noteCreateInstructions, noteEditInstructions, tabInstructions } from './contentCatalog.ts';
 import { combineInsertionDraft, insertionReceipt, pendingInsertionOwner } from './insertionDrafts.ts';
 
 export type AiExecutableTool = AiToolDefinition & { execute: (ctx: AiToolContext, args: Record<string, unknown>) => unknown };
@@ -93,6 +94,9 @@ export function nativeBlockLocation(note: ResearchNote, block: ResearchNotebookB
   };
 }
 function blockFields(block: ResearchNotebookBlock) {
+  if (block.type === 'diagram' && block.mode === 'megraph') return {
+    title: block.title, section: block.section, mode: block.mode, graphView: block.graph && readGraphView(block.graph),
+  };
   if (block.type === 'external') return { title: block.title, summary: block.summary, note: block.note };
   if (block.type === 'evidence') return { runTitle: block.runTitle, time: block.time, eventLabel: block.eventLabel, note: block.note };
   return projectAiFields(block, aiBlockFields[block.type]);
@@ -196,6 +200,8 @@ function requireKnownResources(ctx: AiToolContext, fields: Record<string, unknow
 }
 
 const actionKeys: Record<AiNativeAction, string[]> = {
+  'folder-create': ['fields'], 'folder-rename': ['folderId', 'fields'],
+  'folder-move': ['folderId', 'fields'], 'folder-delete': ['folderId'],
   'note-create': ['fields'], 'note-update': ['noteId', 'fields'], 'note-delete': ['noteId'],
   'block-insert': ['noteId', 'blockType', 'fields', 'container', 'beforeBlockId'],
   'block-update': ['noteId', 'blockId', 'fields'], 'block-delete': ['noteId', 'blockId'],
@@ -213,7 +219,10 @@ function nativeEditContract(action: AiNativeAction, blockType?: unknown) {
   if (action === 'block-insert' || action === 'block-update') {
     if (typeof blockType !== 'string' || !Object.hasOwn(aiBlockFields, blockType)) fail('读取内容块字段契约时必须指定有效的 blockType 内容类型。');
     fields = aiBlockFields[blockType as keyof typeof aiBlockFields];
+    if (blockType === 'diagram' && action === 'block-update')
+      fields = { ...fields, mode: { type: 'string', enum: ['mermaid', 'drawing'] } };
   } else if (action === 'flow-step-update') fields = aiFlowStepFields;
+  else if (isFolderAction(action)) fields = aiFolderFields[action];
   else if (action === 'note-create') fields = aiNoteCreateFields;
   else if (action === 'note-update') fields = aiNoteFields;
   else if (action === 'symbol-save') fields = aiSymbolFields;
@@ -221,12 +230,14 @@ function nativeEditContract(action: AiNativeAction, blockType?: unknown) {
   else if (action === 'literature-save') fields = aiLiteratureFields;
   else if (action === 'map-create' || action === 'map-update') fields = aiMapFields;
   else if (action === 'relation-save') fields = aiRelationFields;
-  const fieldRequired = action === 'note-create' ? ['title'] : action === 'map-create' ? ['noteIds'] : action === 'relation-save' ? ['source', 'target', 'kind', 'description'] : [];
+  const fieldRequired = action === 'folder-create' || action === 'folder-rename' ? ['name'] : action === 'folder-move' ? ['parentId']
+    : action === 'note-create' ? ['title'] : action === 'map-create' ? ['noteIds'] : action === 'relation-save' ? ['source', 'target', 'kind', 'description'] : [];
   const requiresFields = fieldRequired.length > 0 || ['note-update', 'block-update', 'literature-save', 'symbol-save', 'term-save'].includes(action);
   const fieldSchema = aiObject(fields, fieldRequired);
   const base = aiNativeEditSchema.properties as Record<string, unknown>;
   const properties = { action: { const: action }, ...Object.fromEntries(actionKeys[action].map(key => [key, key === 'fields' ? fieldSchema : base[key]])) };
   const required = ['action'];
+  if (action.startsWith('folder-') && action !== 'folder-create') required.push('folderId');
   if (action === 'flow-step-update') required.push('noteId', 'blockId', 'stepId', 'fields');
   if (action === 'note-update' || action === 'note-delete' || action.startsWith('block-') || action.startsWith('tab-')) required.push('noteId');
   if ((action.startsWith('block-') && action !== 'block-insert') || action.startsWith('tab-')) required.push('blockId');
@@ -262,6 +273,15 @@ export function assertNativeEditAccess(ctx: AiToolContext, args: Record<string, 
   const contract = nativeEditContract(action, args.blockType ?? current?.type);
   validateAiFields(args, contract.parameters.properties, contract.parameters.required);
   const fields = (args.fields ?? {}) as Record<string, unknown>;
+  if (action.startsWith('folder-')) {
+    if (!canManageFolders(ctx)) fail('管理目录需要整库授权。');
+    for (const key of [args.folderId, fields.parentId, fields.beforeFolderId]) {
+      if (typeof key !== 'string' || !key || ctx.readFolderIds.has(key)) continue;
+      if (![...ctx.pendingEditProposals, ...ctx.proposals].some(p => p.kind === 'native' && p.libraryId === ctx.libraryId &&
+          p.edit.action === 'folder-create' && p.targetId === key))
+        fail('请先用 list_notes 传 foldersOnly:true 读取目标目录、父目录和排序参照目录。');
+    }
+  }
   if (action === 'flow-step-update') {
     const block = blockReadRequired(ctx, note!, args.blockId);
     if (block.type !== 'flow' || !block.steps.some(step => step.id === args.stepId)) fail('目标流程步骤已不存在。');
@@ -462,9 +482,14 @@ export const nativeAiTools: AiExecutableTool[] = [
       }
     }
     return { action, ...contract,
+      ...(args.blockType === 'diagram' && (action === 'block-insert' || action === 'block-update') ? {
+        megraph: '新建时设 mode 为 megraph。已有白板先 read_block 查看 fields.graphView，更新只传 graphPatch、title 或 section，不传 mode、graphView、graph、code、strokes。其它模式不能转为白板。编号取自可见图，新编号自行指定。edit 为 geometry 的卡片只能改 x、y、width、height 和接线，none 不可编辑。',
+        graphPatchExample: { addNodes: [{ id: 's', label: '采样 s', x: 0, y: 0 }, { id: 'a', label: '采纳 aₙ', x: 350, y: 0 }],
+          addEdges: [{ id: 'age', source: 's', target: 'a', label: '采纳包龄', dashed: true, from: 'top', to: 'top', route: 'step' }] },
+      } : {}),
       ...(['note-create', 'block-insert', 'block-update'].includes(action) ? { draftReferences: draftInstructions } : {}),
       ...(args.blockType === 'formula' && (action === 'block-insert' || action === 'block-update') ? { formulaExample } : {}),
-      ...(canCite ? { literatureReferences: literatureReferenceInstructions } : {}), notes: action === 'note-create' ? noteCreateInstructions : noteEditInstructions + '稳定 ID 由读取结果提供。' + tabInstructions + 'Callout 子块单独读取和编辑，插入或移入时用 container: {calloutBlockId} 指定提示块。修改已有流程卡的标题、编号、正文或样式时，每张卡使用一次 flow-step-update，stepId 取自 read_block 的 steps。增删步骤、调整布局或连线用 block-update。符号槽位使用 x1/x2/x3。新标签页及新词条子项 ID 可省略，由程序生成。' };
+      ...(canCite ? { literatureReferences: literatureReferenceInstructions } : {}), notes: action.startsWith('folder-') ? folderInstructions : action === 'note-create' ? noteCreateInstructions : noteEditInstructions + '稳定 ID 由读取结果提供。' + tabInstructions + 'Callout 子块单独读取和编辑，插入或移入时用 container: {calloutBlockId} 指定提示块。修改已有流程卡的标题、编号、正文或样式时，每张卡使用一次 flow-step-update，stepId 取自 read_block 的 steps。增删步骤、调整布局或连线用 block-update。符号槽位使用 x1/x2/x3。新标签页及新词条子项 ID 可省略，由程序生成。' };
   } },
   { name: 'read_block', description: '读取授权笔记中一个内容块的完整可编辑字段、容器路径、子块 ID 和操作列表。修改时保留 fields 内的 mewiki-cite 链接源码。段落的 literatureReferences 提供已有角标在 fields.text 中的起止位置和 items。不要将 readable 的编号写回。修改、删除或移动前先读取。删除容器前传 includeDescendants:true 一并读取全部后代。超大内容返回 blockJson 片段，保持原参数，按 nextOffset 传 offset 读到末尾，拼接后解析。不读取附件原件和插件私有数据。', parameters: aiObject({ noteId: aiString, blockId: aiString, includeDescendants: { type: 'boolean' }, offset: { type: 'integer', minimum: 0 } }, ['noteId', 'blockId']), execute: (ctx, args) => {
     const note = nativeReadNote(ctx, args.noteId), block = findResearchBlock(note.blocks, id(args.blockId))?.block ?? fail('目标内容块已不存在。');
@@ -549,18 +574,20 @@ export const nativeAiTools: AiExecutableTool[] = [
     if (!readableMap(doc)) fail('理论地图不在本次授权笔记的相关范围内。');
     const result = budgetAiRead(ctx, scoped(doc)); if (result.scopeComplete) ctx.readMapIds.add(doc.id); return result;
   } },
-  { name: 'propose_edit', description: '提出待用户审阅的原生操作，不保存。支持新建笔记（note-create，传 fields.title 和可选的 library、folderId、tags、content）、笔记属性/删除，所有原生块的字段修改/插入/删除/移动，标签页增删改排序，符号、术语和文献增删改（literature-save、literature-delete），理论地图和关系。先 get_edit_schema 了解 fields；已有目标必须先读取。通过 flow-step-update 逐张修改已有流程卡，布局及连线通过 block-update 修改。examples 内文字可通过具体子块 ID 编辑。外部来源仅能改备注或移动/删除，不改插件私有数据。', parameters: aiNativeEditSchema, execute: (ctx, args) => {
+  { name: 'propose_edit', description: '提出待用户审阅的原生操作，不保存。整库授权可新建、重命名、移动、排序和删除目录。支持新建笔记（note-create，传 fields.title 和可选的 library、folderId、tags、content）、笔记属性/删除，所有原生块的字段修改/插入/删除/移动，标签页增删改排序，符号、术语和文献增删改（literature-save、literature-delete），理论地图和关系。先 get_edit_schema 了解 fields；已有目标必须先读取。通过 flow-step-update 逐张修改已有流程卡，布局及连线通过 block-update 修改。examples 内文字可通过具体子块 ID 编辑。外部来源仅能改备注或移动/删除，不改插件私有数据。', parameters: aiNativeEditSchema, execute: (ctx, args) => {
     const action = id(args.action);
     const context = ['note-create', 'block-insert', 'block-update', 'flow-step-update', 'tab-insert', 'tab-update'].includes(action)
       ? citationContext(ctx) : action === 'term-save' ? linkedSymbolContext(ctx, args) : ctx;
     const draft = pendingInsertionOwner(context, args);
     if (!draft && ctx.proposals.length >= (ctx.nativeProposalLimit ?? 20)) fail('本次建议数量已达到上限。');
     const working = action.startsWith('block-') || action.startsWith('tab-') || action === 'flow-step-update' || draft
-      ? insertionContext(context) : context;
+      ? insertionContext(context) : action.startsWith('folder-') || action === 'note-create' || action === 'note-update'
+        ? folderContext(context, action === 'folder-delete') : context;
     assertNativeEditAccess(working, args);
     const created = createNativeProposal(working.state, ctx.libraryId, args, ctx.readDictionaryIds);
     // Insertion overlays are visible for reference resolution, not part of a saved baseline.
-    const original = !draft && created.target === 'note' && created.before && working !== context
+    // A note moved after its directory was deleted starts from the promoted position.
+    const original = !draft && action !== 'note-update' && created.target === 'note' && created.before && working !== context
       ? context.state.notes.find(note => note.id === created.targetId) : undefined;
     const proposals = draft ? [created] : separateFlowSteps(working, created);
     if (original) for (const proposal of proposals) proposal.before = structuredClone(original);
@@ -573,6 +600,13 @@ export const nativeAiTools: AiExecutableTool[] = [
       insertionContext({ ...context, proposals: next });
       ctx.proposals[draft.index] = combined;
     } else ctx.proposals.push(...proposals);
+    if (first.target === 'folder') {
+      const tree = action === 'folder-delete' ? working.state : runNativeEdit(working.state, first.edit);
+      const folders = new Map(tree.folders?.map(folder => [folder.id, folder]));
+      const folder = folders.get(first.targetId)!;
+      return { proposalId: first.id, folderId: folder.id, library: folder.library, parentId: folder.parentId,
+        path: noteFolderPath(folders, folder.id), status: '等待用户审阅', title: first.title, action };
+    }
     return { proposalId: draft?.proposal.id ?? first.id, ...(draft ? { combined: true } : {}),
       ...(proposals.length > 1 ? { proposalIds: proposals.map(proposal => proposal.id) } : {}),
       ...insertionReceipt(first.edit), status: '等待用户审阅', title: first.title, action };

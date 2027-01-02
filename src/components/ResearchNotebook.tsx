@@ -10,6 +10,7 @@ import { closeSettings, openSettings } from "../state/settingsNavigation.ts";
 import { useSettingsNavigation } from "../state/useSettingsNavigation.ts";
 import { useLocale } from "../i18n/react.ts";
 import {t, localizeError, getLocale as interfaceLocale } from "../i18n/locale.ts";
+import { createGraphDiagram } from "../domain/researchDiagram.ts";
 import ResearchRichBlock from "./ResearchRichBlock.tsx";
 import ResearchNoteEmbed from './ResearchNoteEmbed.tsx';
 import ResearchNoteEmbedPicker from './ResearchNoteEmbedPicker.tsx';
@@ -1467,7 +1468,7 @@ export default function ResearchNotebook({
     position: BlockInsertPosition = "above",
     targetArea?: TheoryContentArea,
     targetContainer?: ResearchBlockContainer,
-    { provider, calloutFormat, noteEmbed, decorationKind }: BlockInsertOptions & { noteEmbed?: ResearchNoteEmbedBlock } = {},
+    { provider, calloutFormat, noteEmbed, decorationKind, diagramMode }: BlockInsertOptions & { noteEmbed?: ResearchNoteEmbedBlock } = {},
   ) => {
     if (type === "evidence" && !citation) return;
     if (type === 'noteEmbed' && !noteEmbed) {
@@ -1508,6 +1509,8 @@ export default function ResearchNotebook({
       beforeBlockId = sectionInsertionBefore(currentNote.blocks, targetArea);
     const block: ResearchNotebookBlock | null = type === "decoration"
       ? createResearchDecoration(crypto.randomUUID(), decorationKind)
+      : type === "diagram" && diagramMode === "megraph"
+      ? createGraphDiagram(crypto.randomUUID())
       : noteEmbed ?? (
       type === "external" && external
         ? { id: crypto.randomUUID(), type: "external" as const, ...external }
@@ -1629,6 +1632,8 @@ export default function ResearchNotebook({
     const beforeId = position === "below" ? location.siblings[location.index + 1]?.id : adjacentBlockId;
     const block: ResearchNotebookBlock | null = type === "decoration"
       ? createResearchDecoration(crypto.randomUUID(), options?.decorationKind)
+      : type === "diagram" && options?.diagramMode === "megraph"
+      ? createGraphDiagram(crypto.randomUUID())
       : type === "external" && external
       ? { id: crypto.randomUUID(), type: "external", ...external }
       : createResearchContentBlock(type, citation);
@@ -3244,7 +3249,7 @@ export default function ResearchNotebook({
                                   if (
                                     readOnly ||
                                     target?.closest(
-                                      ".research-formula-editor, .research-formula-composer, .research-media-block, input, textarea:not(.research-text-source)",
+                                      ".research-graph-dialog, .research-formula-editor, .research-formula-composer, .research-media-block, input, textarea:not(.research-text-source)",
                                     )
                                   )
                                     return;

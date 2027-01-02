@@ -1,0 +1,109 @@
+{
+  "format": "megraph",
+  "version": 2,
+  "title": "采样流程图",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "采样 s",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "icon": "wave",
+      "tone": "blue"
+    },
+    {
+      "id": "n1",
+      "label": "调度 tₖ",
+      "shape": "rect",
+      "x": 280.88,
+      "y": 0,
+      "icon": "clock",
+      "tone": "slate"
+    },
+    {
+      "id": "n2",
+      "label": "采纳 aₙ",
+      "shape": "rect",
+      "x": 561.76,
+      "y": 0,
+      "icon": "check",
+      "tone": "blue"
+    },
+    {
+      "id": "n3",
+      "label": "评价 t",
+      "shape": "rect",
+      "x": 842.6400000000001,
+      "y": 0,
+      "icon": "chart",
+      "tone": "slate"
+    },
+    {
+      "id": "n4",
+      "label": "下次采纳",
+      "shape": "rect",
+      "x": 1123.5200000000002,
+      "y": 0,
+      "icon": "repeat",
+      "tone": "slate"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "label": "调度时包龄",
+      "source": "n0",
+      "target": "n1",
+      "from": "right",
+      "to": "left",
+      "route": "straight",
+      "dashed": false,
+      "tone": "slate"
+    },
+    {
+      "id": "e1",
+      "label": "剩余等待时间",
+      "source": "n1",
+      "target": "n2",
+      "from": "right",
+      "to": "left",
+      "route": "straight",
+      "dashed": false,
+      "tone": "slate"
+    },
+    {
+      "id": "e2",
+      "label": "已保持时长",
+      "source": "n2",
+      "target": "n3",
+      "from": "right",
+      "to": "left",
+      "route": "straight",
+      "dashed": false,
+      "tone": "slate"
+    },
+    {
+      "id": "e3",
+      "label": "",
+      "source": "n3",
+      "target": "n4",
+      "from": "right",
+      "to": "left",
+      "route": "straight",
+      "dashed": false,
+      "tone": "slate"
+    },
+    {
+      "id": "age",
+      "source": "n0",
+      "target": "n2",
+      "from": "top",
+      "to": "top",
+      "label": "采纳包龄",
+      "route": "step",
+      "dashed": true,
+      "tone": "blue"
+    }
+  ]
+}

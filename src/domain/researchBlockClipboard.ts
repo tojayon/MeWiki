@@ -1,3 +1,4 @@
+import { diagramText } from "./researchDiagram.ts";
 import { externalContentText } from "../integrations/externalContent.ts";
 import { serializeBookmarkMarkdown } from "./researchBookmark.ts";
 import { serializeDecorationMarkdown } from "./researchDecoration.ts";
@@ -48,7 +49,7 @@ export function researchBlockClipboardMarkdown(state: ResearchNotebookState, not
         return quote(paragraphs(title, content));
       }
       case "flow": return serializeResearchFlowMarkdown({ ...item, steps: item.steps.map(step => ({ ...step, text: clean(step.text) ?? "" })) });
-      case "diagram": return item.mode === "mermaid" ? serializeResearchRichMarkdown(item)
+      case "diagram": return item.mode === "megraph" ? diagramText(item) : item.mode === "mermaid" ? serializeResearchRichMarkdown(item)
         : paragraphs(item.title, ...item.strokes.filter(stroke => stroke.kind === "text").map(stroke => stroke.text));
       case "media": return clean(serializeResearchMediaMarkdown({ ...item, alt: item.alt || (item.kind === "image" ? "图片" : undefined) })) ?? "";
       case "bookmark": return clean(serializeBookmarkMarkdown(item)) ?? "";

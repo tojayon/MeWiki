@@ -4,7 +4,9 @@ import { readableAiNote } from './readable.ts';
 import { flattenResearchBlocks } from '../domain/researchBlockTree.ts';
 import { researchNoteLinkUrl } from '../domain/researchNoteLinks.ts';
 import type { ResearchNote } from '../domain/researchNotebook.ts';
-import { noteFolderInfo, noteFolderPath, readableNoteFolders } from './noteFolders.ts';
+import { compareFolderOrder } from '../domain/researchFolders.ts';
+import { isMeWikiManualNote } from '../domain/meWikiManual.ts';
+import { canManageFolders, noteFolderInfo, noteFolderPath, readableNoteFolders } from './noteFolders.ts';
 
 export const aiSearchPageFields = (max: number) => ({ offset: { type: 'integer', minimum: 0, maximum: 1000000 }, limit: { type: 'integer', minimum: 1, maximum: max } });
 export const aiNoteLibraryField = { type: 'string', enum: ['foundation', 'research'] };
@@ -18,19 +20,39 @@ const lower = (text: string) => text.toLocaleLowerCase();
 export function listAiNotes(context: AiToolContext, args: Record<string, unknown>) {
   const query = typeof args.query === 'string' ? lower(args.query.trim()) : '';
   const folders = readableNoteFolders(context);
+  const direct = args.folderId !== undefined;
   if (args.foldersOnly) {
-    const items = [...folders.values()].filter(folder => args.library === undefined || folder.library === args.library)
-      .map(({ id, parentId, name, library }) => ({ id, parentId, name: name.slice(0, 1000), library, path: noteFolderPath(folders, id).slice(0, 1000) }))
+    const full = canManageFolders(context);
+    const childCounts = new Map<string, number>(), noteCounts = new Map<string, number>();
+    if (full) {
+      for (const { parentId } of folders.values())
+        if (parentId) childCounts.set(parentId, (childCounts.get(parentId) ?? 0) + 1);
+      for (const note of context.state.notes)
+        if (note.folderId && context.noteIds.has(note.id) && !isMeWikiManualNote(note))
+          noteCounts.set(note.folderId, (noteCounts.get(note.folderId) ?? 0) + 1);
+    }
+    const items = [...folders.values()].filter(folder => (args.library === undefined || folder.library === args.library) &&
+        (!direct || (folder.parentId ?? '') === args.folderId))
+      .map(({ id, parentId, name, library, order }) => ({ id, parentId, name: name.slice(0, 1000), library,
+        path: noteFolderPath(folders, id).slice(0, 1000),
+        ...(full ? { order, childFolderCount: childCounts.get(id) ?? 0, noteCount: noteCounts.get(id) ?? 0 } : {}) }))
       .filter(folder => lower(folder.path).includes(query) || lower(folder.name).includes(query))
-      .sort((a, b) => a.path.localeCompare(b.path) || a.id.localeCompare(b.id));
-    return page(context, items, args, 50);
+      .sort((a, b) => direct ? a.library.localeCompare(b.library) || compareFolderOrder(a, b)
+        : a.path.localeCompare(b.path) || a.id.localeCompare(b.id));
+    const result = page(context, items, args, 50);
+    for (const folder of result.items) context.readFolderIds.add(folder.id);
+    return result;
   }
-  const items = context.state.notes.filter(note => context.noteIds.has(note.id) && matchesLibrary(note, args.library))
+  const notes = context.state.notes.filter(note => context.noteIds.has(note.id) && matchesLibrary(note, args.library) &&
+    (!direct || (note.folderId ?? '') === args.folderId && !isMeWikiManualNote(note)));
+  if (direct) notes.sort(compareFolderOrder);
+  const items = notes
     .flatMap(note => {
       const info = noteFolderInfo(folders, note);
       if (!lower([note.title, ...(note.tags ?? []), info.folderPath].join(' ')).includes(query)) return [];
       return [{ id: note.id, title: note.title.slice(0, 1000), library: noteLibrary(note), ...info, tags: note.tags?.slice(0, 50).map(tag => tag.slice(0, 100)), url: researchNoteLinkUrl(note.id) }];
-    }).sort((a, b) => a.id.localeCompare(b.id));
+    });
+  if (!direct) items.sort((a, b) => a.id.localeCompare(b.id));
   return page(context, items, args, 50);
 }
 export function searchAiNotes(context: AiToolContext, args: Record<string, unknown>) {

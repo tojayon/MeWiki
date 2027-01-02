@@ -26,14 +26,14 @@ export function aiReviewLocation(proposal: AiProposal, change?: AiChange): AiRev
   if (edit.action === 'flow-step-update') return { kind: 'flow-step', blockId: edit.blockId, stepId: edit.stepId };
   if (edit.action.startsWith('tab-')) return { kind: 'tab', blockId: edit.blockId, tabId: edit.action === 'tab-insert' ? edit.generatedId : edit.tabId };
   if (edit.action.startsWith('block-')) return { kind: 'block', blockId: edit.action === 'block-insert' ? edit.generatedId : edit.blockId };
-  if (edit.action === 'note-create' || edit.action.endsWith('-delete')) return { kind: 'page' };
+  if (proposal.target === 'folder' || edit.action === 'note-create' || edit.action.endsWith('-delete')) return { kind: 'page' };
   const field = edit.action.startsWith('relation-') ? 'relations' : Object.keys(edit.fields)[0];
   return field ? { kind: 'field', field } : { kind: 'page' };
 }
 
 export function canAdjustAiProposal(proposal: AiProposal): boolean {
   return proposal.kind !== 'delete-text' && (proposal.kind !== 'native' ||
-    !proposal.edit.action.endsWith('-delete') && !proposal.edit.action.endsWith('-move'));
+    proposal.target !== 'folder' && !proposal.edit.action.endsWith('-delete') && !proposal.edit.action.endsWith('-move'));
 }
 
 function capturedState(state: ResearchNotebookState, proposal: AiProposal): ResearchNotebookState {
@@ -74,6 +74,7 @@ export function reviseAiProposal(state: ResearchNotebookState, proposal: AiPropo
     if (noteBlocks) edit.noteBlocks = noteBlocks;
     if (tabBlocks) edit.tabBlocks = tabBlocks;
     if (block?.type === 'decoration' && edit.block?.type === 'decoration') edit.block.id = generatedId;
+    else if (block?.type === 'diagram' && edit.block?.type === 'diagram' && edit.fields.graphPatch) edit.block.id = generatedId;
     else if (block) edit.block = { ...block, ...edit.fields, id: generatedId } as typeof block;
     runNativeEdit(base, edit);
     adjusted = { ...proposal, edit, ...(edit.action === 'note-create' ? { title: edit.fields.title as string } : {}) };

@@ -1,3 +1,4 @@
+import { graphPatchSchema } from 'megraph-commands';
 import { compileAiFieldValidator } from './fieldValidation.ts';
 import type { ResearchNotebookBlock } from '../domain/researchNotebook.ts';
 import { formulaOperators } from '../domain/researchDictionary.ts';
@@ -97,7 +98,7 @@ export const aiBlockFields = {
   bookmark: { title: short, description: aiString, siteName: short, url: short, section },
   citation: { title: short, authors: short, year: short, venue: short, volume: short, issue: short, pages: short, articleNumber: short, doi: short, url: short, notes: aiString, pdf: source, pdfName: short, pdfPage: { type: 'integer', minimum: 1 }, section },
   dataset: { title: short, columns: strings, rows: array(array(aiString), 2000), source, sourceName: short, sheetName: short, chart: aiObject({ kind: enumeration(['line', 'scatter', 'bar']), x: { type: 'integer', minimum: 0 }, ys: array({ type: 'integer', minimum: 0 }, 10) }, ['kind', 'x', 'ys']), section },
-  diagram: { title: short, mode: enumeration(['mermaid', 'drawing']), code: aiString, strokes: array(aiObject({ id: short, kind: enumeration(['pen', 'line', 'arrow', 'rect', 'ellipse', 'text']), points: array(position, 4000), color: short, width: number, text: short }, ['id', 'kind', 'points', 'color', 'width']), 500), section },
+  diagram: { title: short, mode: enumeration(['mermaid', 'drawing', 'megraph']), graphPatch: graphPatchSchema, code: aiString, strokes: array(aiObject({ id: short, kind: enumeration(['pen', 'line', 'arrow', 'rect', 'ellipse', 'text']), points: array(position, 4000), color: short, width: number, text: short }, ['id', 'kind', 'points', 'color', 'width']), 500), section },
   flow: {
     layoutLocked: boolean,
     groupHeight: { type: 'integer', minimum: flowGroupRegionMinHeight, maximum: flowLimits.position },
@@ -140,6 +141,19 @@ export const aiNoteCreateFields = {
   content: { ...aiString, description: '可选 Markdown 正文。文献角标用 make_literature_reference 返回的 referenceMarkdown。独立公式会尝试拆分，复杂推导请用返回的 noteId 在同批通过 block-insert 插入 formula 的 parts。' },
 };
 export const aiNoteSnapshotFields = { ...aiNoteFields, order: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER }, updatedAt: short };
+const folderName = { ...short, minLength: 1, description: '单级目录名称。不可包含斜杠、反斜杠和换行。' };
+const parentId = { ...short, description: '同一分区的父目录 ID。空字符串表示顶层。' };
+const beforeFolderId = { ...short, minLength: 1, description: '在目标父目录下排在此目录 ID 前，省略时追加到末尾。' };
+export const aiFolderFields = {
+  'folder-create': { name: folderName, library: aiNoteCreateFields.library, parentId, beforeFolderId },
+  'folder-rename': { name: folderName },
+  'folder-move': { parentId, beforeFolderId },
+  'folder-delete': {},
+};
+export type AiFolderAction = keyof typeof aiFolderFields;
+export function isFolderAction(action: string): action is AiFolderAction {
+  return Object.hasOwn(aiFolderFields, action);
+}
 export const aiSymbolFields = {
   name: short, aliases: strings, notation: aiString, meaning: aiString, category: enumeration(['time', 'index', 'state', 'control', 'communication', 'scheduler', 'evaluation', 'custom']), tags: strings, unit: short, scope: aiString,
   slots: { ...array(aiObject({ key: enumeration(['x1', 'x2', 'x3']), defaultValue: short, description: aiString }, ['key', 'defaultValue']), 3), minItems: 3 },
@@ -169,11 +183,11 @@ export const aiLiteratureSnapshotFields = {
 };
 export const aiMapFields = { title: short, noteIds: strings, annotations: array(annotation), cards: array(mapCard), cardEdges: theoryMapCardEdgesSchema, view: aiObject({ expandedNoteIds: strings, showAllBlocks: boolean, selectedNodeId: short, layout }) };
 export const aiRelationFields = { source: reference, target: reference, kind: enumeration(['derivation', 'assumption', 'adaptation']), description: aiString };
-export const aiNativeActions = ['note-create', 'note-update', 'note-delete', 'block-insert', 'block-update', 'block-delete', 'block-move', 'flow-step-update', 'tab-insert', 'tab-update', 'tab-delete', 'tab-move', 'symbol-save', 'symbol-delete', 'term-save', 'term-delete', 'literature-save', 'literature-delete', 'map-create', 'map-update', 'map-delete', 'relation-save', 'relation-delete'] as const;
+export const aiNativeActions = ['note-create', 'note-update', 'note-delete', 'folder-create', 'folder-rename', 'folder-move', 'folder-delete', 'block-insert', 'block-update', 'block-delete', 'block-move', 'flow-step-update', 'tab-insert', 'tab-update', 'tab-delete', 'tab-move', 'symbol-save', 'symbol-delete', 'term-save', 'term-delete', 'literature-save', 'literature-delete', 'map-create', 'map-update', 'map-delete', 'relation-save', 'relation-delete'] as const;
 export type AiNativeAction = typeof aiNativeActions[number];
 export const aiNativeEditSchema = aiObject({
   action: enumeration(aiNativeActions), noteId: short, blockId: short, blockType: enumeration(Object.keys(aiBlockFields)), tabId: short, stepId: short,
-  entryId: short, mapId: short, relationId: short, title: short, beforeBlockId: short, beforeTabId: short,
+  entryId: short, folderId: short, mapId: short, relationId: short, title: short, beforeBlockId: short, beforeTabId: short,
   container: { anyOf: [
     aiObject({ exampleBlockId: short, tabId: short }, ['exampleBlockId', 'tabId']),
     aiObject({ calloutBlockId: short }, ['calloutBlockId']),
@@ -193,6 +207,19 @@ export function validateAiFields(value: unknown, properties: Record<string, unkn
 export function validateAiNativeInput(value: unknown): asserts value is Record<string, unknown> {
   validateAiFields(value, aiNativeEditSchema.properties, ['action']);
   const action = value.action as AiNativeAction;
+  if (isFolderAction(action)) {
+    const create = action === 'folder-create';
+    const accepted = create ? ['action', 'fields'] : ['action', 'fields', 'folderId'];
+    if (Object.keys(value).some(key => !accepted.includes(key))) throw new Error('AI 操作包含无关字段。');
+    if (!create && (typeof value.folderId !== 'string' || !value.folderId.trim())) throw new Error('AI 操作缺少目标或必填字段。');
+    const fields = value.fields ?? {};
+    validateAiFields(fields, aiFolderFields[action], action === 'folder-delete' ? [] : [action === 'folder-move' ? 'parentId' : 'name']);
+    if (typeof fields.name === 'string' && !fields.name.trim()) throw new Error('请输入目录名称。');
+    if (typeof fields.name === 'string' && /[\\/\r\n]/.test(fields.name)) throw new Error('目录名称不能包含斜杠、反斜杠或换行。');
+    if (fields.beforeFolderId !== undefined && (fields.beforeFolderId === value.folderId || !(fields.beforeFolderId as string).trim()))
+      throw new Error('目标位置已改变，请重新选择。');
+    return;
+  }
   const allowed = action === 'block-insert' ? ['noteId', 'blockType', 'container', 'beforeBlockId']
     : action === 'flow-step-update' ? ['noteId', 'blockId', 'stepId']
     : action === 'block-move' ? ['noteId', 'blockId', 'container', 'beforeBlockId']

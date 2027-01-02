@@ -146,7 +146,7 @@ function noteDocuments(note: ResearchNote | null, symbols: ResearchSymbolEntry[]
       result.set(block.id, { text: [block.title, ...block.tabs.map(tab => tab.title)].filter(Boolean).join('\n\n') });
     } else if (block.type === 'callout') {
       result.set(block.id, { text: [block.title, block.subtitle?.text, block.text].filter(Boolean).join('\n\n') });
-    } else if (block.type === 'diagram') {
+    } else if (block.type === 'diagram' && block.mode !== 'megraph') {
       // Mermaid source is code, while drawing labels are prose.
       result.set(block.id, { text: [block.title, ...(block.strokes ?? []).map(stroke => stroke.text)].filter(Boolean).join('\n\n') });
     } else if (block.type === 'external' || block.type === 'evidence') {

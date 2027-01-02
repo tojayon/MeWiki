@@ -93,13 +93,29 @@ function insertedBlocks(item: AiProposal) {
     : edit.action === 'block-insert' && edit.block ? [edit.block] : edit.action === 'tab-insert' ? edit.tabBlocks ?? [] : []);
 }
 
+export function proposalFolderReferences(item: AiProposal): string[] {
+  if (item.kind !== 'native') return [];
+  const { action, fields } = item.edit;
+  const ids = item.target === 'folder'
+    ? [action === 'folder-create' ? undefined : item.targetId, fields.parentId, fields.beforeFolderId]
+    : action === 'note-create' || action === 'note-update' ? [fields.folderId] : [];
+  return ids.filter((id): id is string => typeof id === 'string' && !!id);
+}
+
 /** Derive the graph from frozen IDs, even when a proposal can no longer be applied. */
 export function proposalDependencies(proposals: readonly AiProposal[]): Map<string, string[]> {
   const providers = new Map<string, string>();
+  const folderProviders = new Map<string, string>();
+  const lastFolderEdit = new Map<string, string>();
+  const memberEdits = new Map<string, Set<string>>();
+  const lastPromotion = new Map<string, string>();
   const address = (item: AiProposal, id: string) => JSON.stringify([item.libraryId, id]);
+  const membersKey = (item: AiProposal, library: unknown, folderId: unknown) =>
+    JSON.stringify([item.libraryId, library === 'foundation' ? 'foundation' : 'research', folderId || null]);
   const inserted = new Map(proposals.map(item => [item, insertedBlocks(item)]));
   for (const item of proposals) {
     const provide = (id: string) => providers.set(address(item, id), item.id);
+    if (item.kind === 'native' && item.edit.action === 'folder-create') folderProviders.set(address(item, item.targetId), item.id);
     if (item.kind === 'create' || (item.kind === 'native' && item.edit.action === 'note-create')) provide(key(item.targetId));
     if (item.kind === 'native' && item.edit.action === 'tab-insert') provide(key(item.targetId, item.edit.blockId, item.edit.generatedId));
     for (const block of inserted.get(item)!) provide(key(item.targetId, block.id));
@@ -107,6 +123,10 @@ export function proposalDependencies(proposals: readonly AiProposal[]): Map<stri
   const graph = new Map<string, string[]>();
   for (const item of proposals) {
     const dependencies = new Set<string>();
+    for (const folderId of proposalFolderReferences(item)) {
+      const id = folderProviders.get(address(item, folderId));
+      if (id && id !== item.id) dependencies.add(id);
+    }
     const need = (noteId: string, blockId?: string, tabId?: string) => {
       const id = providers.get(address(item, key(noteId, blockId, tabId)));
       if (id && id !== item.id) dependencies.add(id);
@@ -130,8 +150,41 @@ export function proposalDependencies(proposals: readonly AiProposal[]): Map<stri
         need(part.source.noteId, part.source.formulaId);
       }
     };
-    if (item.kind === 'native' && item.target === 'note') {
+    if (item.kind === 'native' && item.target === 'folder') {
+      const { edit, before, targetId } = item;
+      // Reordering a single folder may also renumber its siblings. Keep each
+      // partition's folder actions in draft order, independent of UI grouping.
+      const library = before && 'library' in before ? before.library : edit.fields.library;
+      const partition = address(item, library === 'foundation' ? 'foundation' : 'research');
+      const previous = lastFolderEdit.get(partition);
+      if (previous) dependencies.add(previous);
+      lastFolderEdit.set(partition, item.id);
+      // Deletion snapshots both the source and the destination of promoted notes.
+      if (edit.action === 'folder-delete' && before && 'parentId' in before) {
+        for (const folderId of [targetId, before.parentId]) {
+          const group = membersKey(item, library, folderId);
+          for (const id of memberEdits.get(group) ?? []) dependencies.add(id);
+          lastPromotion.set(group, item.id);
+          memberEdits.delete(group);
+        }
+      }
+    } else if (item.kind === 'native' && item.target === 'note') {
       const { edit, targetId } = item;
+      if (edit.action === 'note-create' || edit.action === 'note-delete' ||
+          edit.action === 'note-update' && ('library' in edit.fields || 'folderId' in edit.fields)) {
+        const original = item.before && 'blocks' in item.before ? item.before : undefined;
+        const groups = new Set<string>();
+        if (original) groups.add(membersKey(item, original.library, original.folderId));
+        if (edit.action !== 'note-delete')
+          groups.add(membersKey(item, edit.fields.library ?? original?.library, edit.fields.folderId ?? original?.folderId));
+        for (const group of groups) {
+          const promotion = lastPromotion.get(group);
+          if (promotion) dependencies.add(promotion);
+          const members = memberEdits.get(group) ?? new Set<string>();
+          members.add(item.id);
+          memberEdits.set(group, members);
+        }
+      }
       need(targetId);
       if (edit.blockId) need(targetId, edit.blockId);
       if (edit.beforeBlockId) need(targetId, edit.beforeBlockId);

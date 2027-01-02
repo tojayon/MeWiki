@@ -4,13 +4,13 @@ import type { ResearchNotebookState } from '../domain/researchNotebook.ts';
 import type { AiConversationSummary } from './conversations.ts';
 import { AI_SESSION_PROPOSAL_LIMIT } from './limits.ts';
 import type { AiNativeProposal } from './nativeProposals.ts';
-import { proposalDependencies, withProposalDependencies } from './proposalDependencies.ts';
+import { proposalDependencies, proposalFolderReferences, withProposalDependencies } from './proposalDependencies.ts';
 import { applyExternalEdit, reviewAddresses, suggestedFields, undoExternalEdit, versionFields, versionPair } from './reviewMerge.ts';
 import { nativeEditTarget, nativeEntity, type AiNativeTarget } from './nativeEdits.ts';
 import { externalEditActions, type ExternalReview, type ReviewEvent } from './reviewEvents.ts';
 import type { AiSession } from './session.ts';
 
-export type ReviewTargetType = 'note' | 'literature' | 'symbol' | 'term';
+export type ReviewTargetType = 'note' | 'literature' | 'symbol' | 'term' | 'folder';
 export interface ReviewTarget { noteId: string; targetType?: ReviewTargetType; title: string; ids: string[]; createIn?: 'foundation' | 'research' }
 function reviewTargetType({ target }: AiNativeProposal): ReviewTargetType {
   if (target === 'map') throw new Error(reviewChanged);
@@ -44,7 +44,7 @@ export function isReviewSummary(value: ExternalReviewSummary | undefined): value
   for (const target of value.targets) {
     const groupKey = JSON.stringify([target?.targetType ?? 'note', target?.noteId]);
     if (!target || typeof target.noteId !== 'string' || !target.noteId || notes.has(groupKey) ||
-        (target.targetType !== undefined && !['note', 'literature', 'symbol', 'term'].includes(target.targetType)) ||
+        (target.targetType !== undefined && !['note', 'literature', 'symbol', 'term', 'folder'].includes(target.targetType)) ||
         (target.createIn !== undefined && target.createIn !== 'foundation' && target.createIn !== 'research') ||
         typeof target.title !== 'string' || !Array.isArray(target.ids) || !target.ids.length ||
         ids.size + target.ids.length > AI_SESSION_PROPOSAL_LIMIT) return false;
@@ -107,7 +107,8 @@ export function summarizeExternalReview(session: AiSession): ExternalReviewSumma
     const groupKey = JSON.stringify([targetType, noteId]);
     const title = (proposal.before && 'title' in proposal.before ? proposal.before.title : proposal.title) || proposal.title;
     const target: ReviewTarget = targets.get(groupKey) ?? { noteId, targetType, title, ids: [] };
-    if (proposal.edit.action === 'note-create') target.createIn = proposal.edit.fields.library === 'foundation' ? 'foundation' : 'research';
+    if (proposal.edit.action === 'note-create' || proposal.edit.action === 'folder-create')
+      target.createIn = proposal.edit.fields.library === 'foundation' ? 'foundation' : 'research';
     target.ids.push(proposal.id);
     targets.set(groupKey, target);
   }
@@ -196,7 +197,10 @@ function validateSelection(libraryId: string, selection: ReviewSelection[], snap
         : status === 'pending' || status === 'undone';
       if (!allowed) throw new Error(reviewChanged);
     }
-    return { session, revision, proposals, submittedAt: review.submittedAt };
+    // An unrelated folder with the same ID cannot stand in for a skipped creation.
+    const skippedFolders = new Set(review.proposals.filter(item => item.edit.action === 'folder-create' &&
+      !ids.has(item.id) && !['applied', 'same'].includes(reviewStatus(session, item.id))).map(item => item.targetId));
+    return { session, revision, proposals, submittedAt: review.submittedAt, skippedFolders };
   }).sort((a, b) => a.submittedAt.localeCompare(b.submittedAt));
 }
 
@@ -274,7 +278,8 @@ export function planExternalApprovals(state: ResearchNotebookState, libraryId: s
         }
       }
     }
-    return proposals.map(proposal => ({ proposal, row: byId.get(conversationId)!, prerequisites: graph.get(proposal.id) ?? [] }));
+    return proposals.map(proposal => ({ proposal, row: byId.get(conversationId)!, prerequisites: graph.get(proposal.id) ?? [],
+      missingFolder: proposalFolderReferences(proposal).some(id => task.skippedFolders.has(id)) }));
   });
   if (action === 'undo') {
     const order = ({ proposal, row }: typeof steps[number]) => row.session.externalReview?.events?.findLast(e =>
@@ -285,7 +290,7 @@ export function planExternalApprovals(state: ResearchNotebookState, libraryId: s
   }
   const deleting = new Set(steps.flatMap(({ proposal }) =>
     proposal.target === 'note' && proposal.edit.action.endsWith('-delete') ? deletionScopes(proposal).slice(-1) : []));
-  for (const { proposal, row } of steps) {
+  for (const { proposal, row, missingFolder } of steps) {
     const { session } = row;
     const { id, targetId, edit } = proposal;
     const addresses = reviewAddresses(edit);
@@ -303,6 +308,7 @@ export function planExternalApprovals(state: ResearchNotebookState, libraryId: s
         event.after = current();
         row.session = recordDecision(session, proposal, event);
       } else {
+        if (missingFolder) throw new Error('目标目录尚未批准，请先批准新建目录或一并批准。');
         const result = applyExternalEdit(notebook, proposal, libraryId, action === 'resolve', decision.text);
         if (result.change) Object.assign(event, versionPair(result.change, edit));
         else { event.action = 'same'; event.after = current(); sameCount++; }
@@ -337,7 +343,8 @@ export function planExternalApprovals(state: ResearchNotebookState, libraryId: s
           const [first, next] = action === 'undo' ? [proposal.id, parent] : [parent, proposal.id];
           if (!issues.has(JSON.stringify([conversationId, first])) || issues.has(JSON.stringify([conversationId, next]))) continue;
           const affected = row.session.proposals.find(item => item.id === next)!;
-          const issue = { conversationId, proposalId: next, noteId: affected.targetId, message: '关联建议存在冲突，请先核对引用来源。' };
+          const issue = { conversationId, proposalId: next, noteId: affected.targetId,
+            ...(affected.kind === 'native' ? { targetType: reviewTargetType(affected) } : {}), message: '关联建议存在冲突，请先核对引用来源。' };
           issues.set(key(issue), issue);
         }
       }

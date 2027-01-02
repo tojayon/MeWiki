@@ -1,5 +1,9 @@
 .research-diagram-block { min-width: 0; color: var(--mewiki-ui-ink); margin: 5px 0; }
 .research-diagram-toolbar, .research-drawing-tools { display: flex; align-items: center; gap: 4px; min-width: 0; flex-wrap: wrap; padding: 4px 0; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); }
+.research-graph-empty { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 120px; }
+.research-diagram-block[data-diagram-mode="megraph"] .research-diagram-preview { background: white; }
+.research-diagram-block[data-diagram-mode="megraph"] .research-diagram-preview > svg { max-height: 65vh; }
+.research-diagram-block[data-diagram-mode="megraph"] .research-diagram-toolbar > strong { flex-shrink: 1; max-width: 52%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .research-diagram-toolbar-space { flex: 1; min-width: 2px; }
 .research-diagram-block button:not([data-ui]) { padding: 5px 8px; background: var(--mewiki-ui-surface); border: 1px solid var(--mewiki-ui-border); border-radius: 4px; font-size: calc(var(--mewiki-interface-unit, 1px) * 12); color: var(--mewiki-ui-secondary); cursor: pointer; }
 .research-diagram-block button[aria-pressed="true"] { background: var(--mewiki-ui-selected); color: var(--mewiki-ui-secondary); }

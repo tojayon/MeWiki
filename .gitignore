@@ -48,6 +48,9 @@ research-library.webbench.json
 *.7z
 *.tar
 *.tgz
+!vendor/megraph-0.9.0.tgz
+!vendor/megraph-commands-0.1.0.tgz
+!vendor/megraph-mewiki-0.9.0.tgz
 *.mewiki-plugin
 
 # Internal browser verification screenshots

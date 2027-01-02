@@ -2,11 +2,14 @@ import { findResearchBlock, flattenResearchBlocks, getResearchBlockContainer, re
 import { applyResearchNoteMetadata, getResearchNoteMetadata } from '../domain/researchFrontmatter.ts';
 import { blockContentReferences, noteEmbedSelectionError } from '../domain/researchNoteEmbed.ts';
 import { restoreRemovedResearchBlock, updateResearchNote, type ResearchNote, type ResearchNotebookBlock, type ResearchNotebookState } from '../domain/researchNotebook.ts';
+import { patchDiagramGraph } from './diagramEdits.ts';
+import type { Graph } from 'megraph-commands';
 import { mergeIndependentAiText } from './diff.ts';
 import { normalizeSpacerHeight } from '../domain/researchDecoration.ts';
 import { noteEditDependenciesUnchanged, retainedPosition } from './editDependencies.ts';
 import { checkedBlock, createdNote, guardRemovedContent, insertedTab, nativeEditTarget, nativeEntity, nativeFingerprint, runNativeEdit, type AiNativeEdit, type AiNativeEntity } from './nativeEdits.ts';
 import type { AiNativeProposal } from './nativeProposals.ts';
+import { isFolderAction } from './nativeSchema.ts';
 import { applyAiProposal, undoAiChange, type AiChange } from './proposals.ts';
 import type { ReviewFields } from './reviewEvents.ts';
 
@@ -30,6 +33,7 @@ export function reviewBlockId(edit: AiNativeEdit) {
 
 /** Fields with coupled semantics must be reviewed together. Separate step and style fields remain independent. */
 export function reviewAddresses(edit: AiNativeEdit) {
+  if (isFolderAction(edit.action)) return [JSON.stringify(['folder', nativeEditTarget(edit).id, 'structure'])];
   if (edit.action === 'note-create') return [JSON.stringify([edit.generatedId, 'create'])];
   const kind = entryTarget(edit);
   if (kind) {
@@ -43,6 +47,7 @@ export function reviewAddresses(edit: AiNativeEdit) {
   }
   const root = [edit.noteId, reviewBlockId(edit), edit.stepId];
   const keys = edit.action === 'block-insert' ? ['insert'] : Object.keys(edit.fields).flatMap(key => {
+    if (key === 'graphPatch') return ['graph'];
     if (expression.includes(key)) return ['expression'];
     if (key === 'height' || key === 'kind' && ['spacer', 'pageBreak'].includes(String(edit.fields.kind))) return ['decoration'];
     if (key === 'appearance') return Object.keys(asRecord(edit.fields.appearance)).map(field => 'appearance.' + field);
@@ -66,6 +71,10 @@ function metadata(note: ResearchNote): ReviewFields {
 }
 
 export function versionFields(note: ResearchNote | Record<string, unknown> | null | undefined, edit: AiNativeEdit): ReviewFields {
+  if (isFolderAction(edit.action)) {
+    const folder = asRecord(note);
+    return note ? { name: folder.name, library: folder.library, parentId: folder.parentId ?? '', order: folder.order } : {};
+  }
   if (edit.action === 'note-create' || edit.action === 'note-delete') return note
     ? { title: note.title, library: note.library, ...(note.folderId ? { folderId: note.folderId } : {}), tags: note.tags ?? [], blocks: note.blocks } : {};
   if (entryTarget(edit)) return note ? Object.fromEntries(Object.entries(note).filter(([key]) => key !== 'id')) : {};
@@ -86,6 +95,7 @@ export function versionFields(note: ResearchNote | Record<string, unknown> | nul
   if (edit.action === 'tab-move' && block?.type === 'examples')
     return { beforeTabId: block.tabs[block.tabs.findIndex(tab => tab.id === edit.tabId) + 1]?.id ?? null };
   const keys = new Set(Object.keys(edit.fields));
+  if (block?.type === 'diagram' && keys.delete('graphPatch')) keys.add('graph');
   if (block?.type === 'formula' && expression.some(key => keys.has(key))) expression.forEach(key => keys.add(key));
   if (block?.type === 'decoration' && (keys.has('kind') || keys.has('height'))) { keys.add('kind'); keys.add('height'); }
   return Object.fromEntries([...keys].map(key => [key, asRecord(value)[key] ?? null]));
@@ -93,7 +103,7 @@ export function versionFields(note: ResearchNote | Record<string, unknown> | nul
 
 export function versionPair(change: AiChange, edit: AiNativeEdit) {
   const kind = entryTarget(edit);
-  const collection = kind ? entryCollections[kind] : 'notes';
+  const collection = kind ? entryCollections[kind] : change.target === 'folder' ? 'folders' : 'notes';
   const effect = change.effects?.find(item => 'id' in item && item.collection === collection && item.id === change.targetId);
   return { before: versionFields(change.before as ResearchNote, edit),
     after: versionFields((effect ? effect.after : JSON.parse(change.after)) as ResearchNote, edit) };
@@ -163,6 +173,11 @@ export function suggestedFields(proposal: AiNativeProposal): ReviewFields {
   const { edit } = proposal;
   if (edit.action === 'note-create') return versionFields(createdNote(edit), edit);
   if (edit.action.endsWith('-delete')) return {};
+  if (edit.action === 'folder-create') return { library: 'research', parentId: '', ...edit.fields };
+  if (edit.action === 'folder-move') {
+    const { order: _order, ...base } = versionFields(asRecord(proposal.before), edit);
+    return { ...base, beforeFolderId: null, ...edit.fields };
+  }
   if (edit.action === 'block-move') return { container: edit.container ?? null, beforeBlockId: edit.beforeBlockId ?? null };
   if (edit.action === 'tab-move') return { beforeTabId: edit.beforeTabId ?? null };
   if (entryTarget(edit)) return { ...versionFields(asRecord(proposal.before), edit), ...edit.fields };
@@ -170,6 +185,10 @@ export function suggestedFields(proposal: AiNativeProposal): ReviewFields {
   if (edit.action === 'tab-insert') return { tab: insertedTab(edit) };
   if (edit.action === 'block-insert') return { block: edit.block };
   const base = versionFields(proposal.before as ResearchNote, edit);
+  if (edit.action === 'block-update' && edit.fields.graphPatch) {
+    const { graphPatch, ...fields } = edit.fields;
+    return { ...base, ...fields, graph: patchDiagramGraph(base.graph as Graph, graphPatch) };
+  }
   return { ...base, ...edit.fields,
     ...((base.kind === 'spacer' || base.kind === 'pageBreak') && 'height' in base ? decorationFields(base, edit.fields) : {}),
     ...(edit.fields.appearance ? { appearance: { ...asRecord(base.appearance), ...asRecord(edit.fields.appearance) } } : {}) };
@@ -247,6 +266,8 @@ export function applyExternalEdit(state: ResearchNotebookState, proposal: AiNati
   allowOverlap = false, text?: Record<string, string>): { state: ResearchNotebookState; change?: AiChange } {
   const { edit, targetId } = proposal;
   if (proposal.libraryId !== libraryId) throw new Error('AI 建议属于其他资料库。');
+  // Folder actions cover siblings and, on deletion, direct members. Never rebase a stale tree.
+  if (proposal.target === 'folder' || isFolderAction(edit.action)) return applyAiProposal(state, proposal, libraryId);
   const kind = entryTarget(edit);
   if (kind) {
     if (proposal.target !== kind || nativeEditTarget(edit).id !== targetId || !!edit.entryId !== !!proposal.before)
@@ -324,7 +345,14 @@ export function applyExternalEdit(state: ResearchNotebookState, proposal: AiNati
     if (!noteEditDependenciesUnchanged(before, current, edit)) throw new Error(movedTarget);
   } else {
     const { left, right, block } = checkedLocation(before, current, edit);
-    const fields = reconcile(left, right, edit.fields, allowOverlap, text, block.type === 'formula');
+    let requested = edit.fields;
+    if (block.type === 'diagram' && requested.graphPatch && (right.mode !== left.mode || !same(left.graph, right.graph))) {
+      if (right.mode !== 'megraph' || !same(right.graph, patchDiagramGraph(left.graph as Graph, requested.graphPatch)))
+        throw new Error('白板已有后续修改，请重新读取后提交建议。');
+      requested = { ...requested };
+      delete requested.graphPatch;
+    }
+    const fields = reconcile(left, right, requested, allowOverlap, text, block.type === 'formula');
     if (!Object.keys(fields).length) return { state };
     if (fields.appearance && edit.action === 'flow-step-update')
       fields.appearance = { ...asRecord(right.appearance), ...asRecord(fields.appearance) };
@@ -358,7 +386,7 @@ function undoEntry(state: ResearchNotebookState, kind: EntryTarget, change: AiCh
     if (item.collection !== 'notes' || !same(nativeEntity(state, 'note', item.id), item.after)) return [];
     return [{ ...item, index: state.notes.findIndex(note => note.id === item.id) }];
   });
-  const primary = { ...effect, before: restored, after: current, index: state[collection]!.findIndex(item => item.id === effect.id) };
+  const primary = { collection, id: effect.id, before: restored, after: current, index: state[collection]!.findIndex(item => item.id === effect.id) };
   return undoAiChange(state, { ...change, effects: [...effects, primary] }, libraryId);
 }
 
@@ -439,6 +467,12 @@ export function undoExternalEdit(state: ResearchNotebookState, proposal: AiNativ
   if (proposal.id !== change.proposalId || proposal.targetId !== change.targetId || change.libraryId !== libraryId ||
       proposal.libraryId !== libraryId || change.target !== proposal.target || nativeEditTarget(proposal.edit).id !== change.targetId)
     throw new Error(missingTarget);
+  if (proposal.target === 'folder') {
+    const effect = change.effects?.find(item => item.collection === 'folders' && item.id === proposal.targetId);
+    if (!isFolderAction(proposal.edit.action) || !effect || !same(effect.before, proposal.before) ||
+        !same(effect.before, change.before) || nativeFingerprint(effect.after) !== change.after) throw new Error(movedTarget);
+    return undoAiChange(state, change, libraryId);
+  }
   const kind = entryTarget(proposal.edit);
   if (kind) {
     if (proposal.target !== kind || proposal.libraryId !== libraryId || nativeEditTarget(proposal.edit).id !== change.targetId) throw new Error(missingTarget);
@@ -514,6 +548,9 @@ export function undoExternalEdit(state: ResearchNotebookState, proposal: AiNativ
   }
   const { left, right, block } = checkedLocation(saved, current, edit);
   const prior = asRecord(subject(findResearchBlock(before.blocks, edit.blockId!)?.block, edit));
+  if (block.type === 'diagram' && edit.fields.graphPatch && (left.mode !== right.mode ||
+    !same(left.graph, right.graph) && !same(prior.graph, right.graph)))
+    throw new Error('白板已有后续修改，无法安全撤回。');
   const keys = Object.keys(versionFields(before, edit));
   const patch = Object.fromEntries(keys.map(key => [key, prior[key]]));
   if ('appearance' in patch) {

@@ -166,6 +166,12 @@ export async function renderPublicationVisual(block: ResearchDiagramBlock | Rese
   signal.throwIfAborted();
   if (block.type === 'dataset') return svgPng(publicationChartSvg(block), signal);
   const valid = normalizeDiagramBlock(block);
+  if (valid.mode === 'megraph' && valid.graph) {
+    const { toSVGAsync } = await import('megraph/svg');
+    const svg = await toSVGAsync(valid.graph);
+    signal.throwIfAborted();
+    return svgPng(svg, signal);
+  }
   if (valid.mode === 'drawing') return svgPng(drawingSvg(valid.strokes, valid.title), signal);
   const sourceError = mermaidSourceError(valid.code); if (sourceError) throw new Error(sourceError);
   if (!valid.code.trim()) throw new Error('流程图尚未填写内容，请检查后再导出。');

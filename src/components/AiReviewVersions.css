@@ -22,6 +22,8 @@
 .mewiki-version-content > .mewiki-version-columns > :first-child { background: var(--mewiki-ui-surface-muted); }
 .mewiki-version-content > .mewiki-version-fields { background: var(--mewiki-ui-success-soft); margin-top: 10px; }
 .mewiki-version-content h3 { margin: 0 0 8px; font-size: 1em; font-weight: 600; }
+.mewiki-version-board > button { display: block; box-sizing: border-box; width: 100%; padding: 0; margin: 6px 0; background: white; border: 1px solid var(--mewiki-ui-border); border-radius: 4px; cursor: zoom-in; overflow: hidden; }
+.mewiki-version-board > button img { display: block; width: 100%; max-height: 34vh; object-fit: contain; }
 .mewiki-version-fields strong { font-size: .92em; font-weight: 500; color: var(--mewiki-ui-secondary); }
 .mewiki-version-fields pre { margin: 0; max-height: 42vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-family: var(--mewiki-document-font-family, inherit); font-size: var(--mewiki-document-font-size, 15px); line-height: 1.8; }
 .mewiki-version-fields > div + div { margin-top: 8px; }

@@ -4,8 +4,11 @@ import { parseMarkdownBlocks } from '../domain/researchMarkdown.ts';
 import { normalizeResearchTags } from '../domain/researchTags.ts';
 import { getNoteLibrary } from '../domain/researchNoteLibraries.ts';
 import { validateNoteFolder } from './noteFolders.ts';
+import type { ResearchFolder } from '../domain/researchFolders.ts';
+import { folderBaseline, folderEffects, restoreFolderEffects, runFolderEdit, type FolderEffect } from './folderEdits.ts';
 import { createResearchNote, createResearchContentBlock, deleteResearchNote, insertResearchBlock, normalizeResearchBlock, removeResearchBlock, researchBlockText, updateResearchNote, type FormulaDerivationReference, type ResearchNote, type ResearchNotebookBlock, type ResearchNotebookState } from '../domain/researchNotebook.ts';
 import { findResearchBlock, flattenResearchBlocks, getResearchBlockContainer, updateResearchBlockTree, type ResearchBlockContainer } from '../domain/researchBlockTree.ts';
+import { diagramEditFields } from './diagramEdits.ts';
 import { moveResearchBlock } from '../domain/researchBlockMovement.ts';
 import type { ResearchExampleTab } from '../domain/researchExamples.ts';
 import { addSymbolEntry, createSymbolEntry, deleteSymbolEntry, symbolEntryError, updateSymbolEntry, formulaPartsToTex, type FormulaLayout, type FormulaPart, type ResearchSymbolEntry } from '../domain/researchDictionary.ts';
@@ -21,7 +24,7 @@ import { normalizeMediaBlock } from '../domain/researchMedia.ts';
 import { normalizeBookmarkBlock } from '../domain/researchBookmark.ts';
 import { blockContentReferences, normalizeNoteEmbed, noteEmbedSelectionError } from '../domain/researchNoteEmbed.ts';
 import { normalizeTheoryMapCardEdges } from '../domain/theoryMapCardEdges.ts';
-import { aiBlockFields, aiFlowStepFields, aiLiteratureFields, aiMapFields, aiNoteFields, aiRelationFields, aiSymbolFields, aiTermFields, validateAiFields, validateAiNativeInput, type AiNativeAction } from './nativeSchema.ts';
+import { aiBlockFields, aiFlowStepFields, aiLiteratureFields, aiMapFields, aiNoteFields, aiRelationFields, aiSymbolFields, aiTermFields, isFolderAction, validateAiFields, validateAiNativeInput, type AiNativeAction } from './nativeSchema.ts';
 import { literatureCitationKey, literatureDoiKey, literatureEntryInUse, normalizeLiteratureEntry, type ResearchLiteratureEntry } from '../domain/researchCitation.ts';
 import { researchTextNoteLinks } from '../domain/researchNoteLinks.ts';
 import { unified } from 'unified';
@@ -30,11 +33,14 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import { AI_SNAPSHOT_BLOCK_LIMIT, AI_SNAPSHOT_CHAR_LIMIT, AI_SNAPSHOT_DEPTH_LIMIT } from './limits.ts';
 
-export type AiNativeTarget = 'note' | 'symbol' | 'term' | 'literature' | 'map';
-export type AiNativeEntity = ResearchNote | ResearchSymbolEntry | ResearchTermEntry | ResearchLiteratureEntry | TheoryMapDocument;
+export type AiNativeTarget = 'note' | 'folder' | 'symbol' | 'term' | 'literature' | 'map';
+export type AiNativeEntity = ResearchNote | ResearchFolder | ResearchSymbolEntry | ResearchTermEntry | ResearchLiteratureEntry | TheoryMapDocument;
 export interface AiNativeEdit {
   action: AiNativeAction; noteId?: string; blockId?: string; blockType?: ResearchNotebookBlock['type']; tabId?: string; stepId?: string;
   entryId?: string; mapId?: string; relationId?: string; title?: string; beforeBlockId?: string; beforeTabId?: string;
+  folderId?: string;
+  /** Frozen directory placements for replay and approval. Never a tool input. */
+  folderBaseline?: string;
   container?: ResearchBlockContainer; fields: Record<string, unknown>; generatedId: string; generatedAt?: string; block?: ResearchNotebookBlock;
   /** Generated only by combining validated block insertions into a pending tab. Never a tool input. */
   tabBlocks?: ResearchNotebookBlock[];
@@ -45,6 +51,7 @@ export function insertedTab(edit: AiNativeEdit): ResearchExampleTab {
   return { id: edit.generatedId, title: edit.title?.trim() || '标签页', blocks: edit.tabBlocks ?? [] };
 }
 export type AiNativeEffect = { collection: 'notes' | 'symbols' | 'terms' | 'literature'; id: string; before: AiNativeEntity | null; after: AiNativeEntity | null; index: number }
+  | FolderEffect
   | { collection: 'theoryMaps' | 'theoryMap'; before: ResearchNotebookState['theoryMaps'] | ResearchNotebookState['theoryMap'] | null; after: ResearchNotebookState['theoryMaps'] | ResearchNotebookState['theoryMap'] | null };
 const clone = <T>(value: T): T => structuredClone(value);
 function fail(message: string): never { throw new Error(message); }
@@ -78,6 +85,7 @@ export function nativeStoredSnapshotMatches(serialized: string | undefined, valu
   try { return nativeFingerprint(JSON.parse(serialized)) === nativeFingerprint(value); } catch { return false; }
 }
 export function nativeEditTarget(edit: AiNativeEdit): { target: AiNativeTarget; id: string } {
+  if (isFolderAction(edit.action)) return { target: 'folder', id: requiredId(edit.action === 'folder-create' ? edit.generatedId : edit.folderId) };
   if (edit.action.startsWith('symbol-')) return { target: 'symbol', id: edit.entryId ?? edit.generatedId };
   if (edit.action.startsWith('term-')) return { target: 'term', id: edit.entryId ?? edit.generatedId };
   if (edit.action.startsWith('literature-')) return { target: 'literature', id: edit.entryId ?? edit.generatedId };
@@ -85,6 +93,7 @@ export function nativeEditTarget(edit: AiNativeEdit): { target: AiNativeTarget; 
   return { target: 'note', id: requiredId(edit.action === 'note-create' ? edit.generatedId : edit.noteId) };
 }
 export function nativeEntity(state: ResearchNotebookState, target: AiNativeTarget, id: string): AiNativeEntity | null {
+  if (target === 'folder') return state.folders?.find(item => item.id === id) ?? null;
   return (target === 'note' ? state.notes : target === 'symbol' ? state.symbols : target === 'term' ? state.terms : target === 'literature' ? state.literature : ensureAiTheoryMaps(state).theoryMaps?.documents)?.find(item => item.id === id) ?? null;
 }
 /** AI projections and approval share deterministic system-map initialization. */
@@ -260,6 +269,11 @@ export function prepareNativeEdit(state: ResearchNotebookState, input: unknown, 
   validateAiNativeInput(input);
   if (JSON.stringify(input).length > 40000) fail('AI 内容为空或超过允许长度。');
   const edit: AiNativeEdit = { ...clone(input), fields: clone(input.fields ?? {}) as Record<string, unknown>, generatedId: crypto.randomUUID(), generatedAt: new Date().toISOString() } as unknown as AiNativeEdit;
+  if (isFolderAction(edit.action)) {
+    if (edit.action === 'folder-create') edit.fields = { library: 'research', parentId: '', ...edit.fields };
+    if (typeof edit.fields.name === 'string') edit.fields.name = edit.fields.name.trim();
+    edit.folderBaseline = folderBaseline(state, edit);
+  }
   if (edit.action === 'note-create') {
     const { title, content, library, tags, folderId } = edit.fields;
     edit.fields = { title: (title as string).trim(), library: library ?? 'research', tags: normalizeResearchTags(tags), ...(folderId ? { folderId } : {}) };
@@ -297,7 +311,8 @@ export function prepareNativeEdit(state: ResearchNotebookState, input: unknown, 
     const initial = type === 'noteEmbed' ? { id: edit.generatedId, type: 'noteEmbed' } : createResearchContentBlock(type === 'media' ? 'image' : type) ?? fail('不支持创建此内容类型。');
     const layout = type === 'flow' && Array.isArray(edit.fields.steps) && edit.fields.layout === undefined
       ? { layout: undefined } : {};
-    edit.block = checkedBlock(state, { ...initial, ...layout, ...edit.fields, id: edit.generatedId } as ResearchNotebookBlock, edit.noteId);
+    const values = type === 'diagram' ? diagramEditFields(edit.fields) : edit.fields;
+    edit.block = checkedBlock(state, { ...initial, ...layout, ...values, id: edit.generatedId } as ResearchNotebookBlock, edit.noteId);
   }
   if (edit.action === 'term-save') {
     validateAiFields(edit.fields, aiTermFields);
@@ -365,6 +380,8 @@ export function createdNote(edit: AiNativeEdit): ResearchNote {
 export function runNativeEdit(state: ResearchNotebookState, edit: AiNativeEdit): ResearchNotebookState {
   const fields = edit.fields;
   switch (edit.action) {
+    case 'folder-create': case 'folder-rename': case 'folder-move': case 'folder-delete':
+      return runFolderEdit(state, edit);
     case 'note-create': {
       const note = createdNote(edit);
       validateNoteFolder(state, note);
@@ -421,7 +438,8 @@ export function runNativeEdit(state: ResearchNotebookState, edit: AiNativeEdit):
     case 'block-update': {
       const note = noteFor(state, edit), block = blockFor(state, edit);
       validateAiFields(fields, aiBlockFields[block.type]);
-      const candidate = checkedBlock(state, { ...block, ...fields,
+      const values = block.type === 'diagram' ? diagramEditFields(fields, block) : fields;
+      const candidate = checkedBlock(state, { ...block, ...values,
         ...(block.type === 'formula' && typeof fields.tex === 'string' && fields.parts === undefined ? { parts: undefined } : {}),
         ...('appearance' in fields && 'appearance' in block ? { appearance: { ...(block.appearance ?? {}), ...fields.appearance as object } } : {}),
       } as ResearchNotebookBlock, note.id);
@@ -642,6 +660,7 @@ function restoreLegacyNavigation(value: ResearchTheoryMapState | null, current: 
 
 /** Full v1 snapshots retain content; workspace navigation does not create an edit effect. */
 export function nativeEditEffects(before: ResearchNotebookState, after: ResearchNotebookState): AiNativeEffect[] {
+  if (before.folders !== after.folders && changed(before.folders ?? [], after.folders ?? [])) return folderEffects(before, after);
   const effects: AiNativeEffect[] = [];
   for (const collection of ['notes', 'symbols', 'terms', 'literature'] as const) {
     const left = before[collection] ?? [], right = after[collection] ?? [];
@@ -691,7 +710,9 @@ function restoreFlowStepEffect(state: ResearchNotebookState, before: ResearchNot
   }
 }
 
-export function restoreNativeEffects(state: ResearchNotebookState, effects: AiNativeEffect[]): ResearchNotebookState {
+export function restoreNativeEffects(state: ResearchNotebookState, allEffects: AiNativeEffect[]): ResearchNotebookState {
+  const effects = allEffects.filter((effect): effect is Exclude<AiNativeEffect, FolderEffect> => effect.collection !== 'folders' && !('placement' in effect));
+  if (effects.length !== allEffects.length) return restoreFolderEffects(state, allEffects);
   const restoredNotes = new Map<string, ResearchNote>();
   for (const effect of effects) {
     if (effect.collection === 'notes' && effect.before && 'blocks' in effect.before) validateNoteFolder(state, effect.before);

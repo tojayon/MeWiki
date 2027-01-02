@@ -8,18 +8,21 @@ import { t } from '../i18n/locale.ts';
 import ResearchReadOnlyContent from './ResearchReadOnlyContent.tsx';
 import ResearchMarkdown from './ResearchMarkdown.tsx';
 import { ResearchNoteLinkContext } from './ResearchNoteLinkContext.ts';
-import { aiReviewFieldLabel, reviewEntryValue, reviewFolderName } from './aiReviewFieldLabels.ts';
-import { suggestedFields } from '../ai/reviewMerge.ts';
+import { aiReviewFieldLabel, reviewEntryValue, reviewFolderName, reviewFolderSnapshot, reviewFolderValue } from './aiReviewFieldLabels.ts';
+import { suggestedFields, versionFields } from '../ai/reviewMerge.ts';
 
 /** Conflicts stay read-only; the three snapshots explain why approval is blocked. */
 export default function AiProposalConflict({ proposal, preview, state, onOpenNote }: {
   proposal: AiProposal; preview: AiProposalPreview | null; state: ResearchNotebookState; onOpenNote: (id: string, blockId?: string) => void;
 }) {
   const current = nativeEntity(state, aiProposalTarget(proposal), proposal.targetId);
-  if (proposal.kind === 'native' && ['term', 'symbol', 'literature'].includes(proposal.target)) {
+  if (proposal.kind === 'native' && ['term', 'symbol', 'literature', 'folder'].includes(proposal.target)) {
     const proposed = preview ? preview.after : suggestedFields(proposal);
-    const values = [proposal.before, current, proposed] as (Record<string, unknown> | null)[];
-    const keys = proposal.edit.action.endsWith('-delete') ? [...new Set(values.flatMap(value => Object.keys(value ?? {})))]
+    const folder = proposal.target === 'folder';
+    const snapshot = reviewFolderSnapshot(state, proposal.edit);
+    const values = [proposal.before, current, proposed].map((item, index) => folder && index < 2
+      ? versionFields(item as Record<string, unknown> | null, proposal.edit) : item as Record<string, unknown> | null);
+    const keys = folder || proposal.edit.action.endsWith('-delete') ? [...new Set(values.flatMap(value => Object.keys(value ?? {})))]
       : Object.keys(proposal.edit.fields);
     const labels = [t('原文'), t('当前内容'), t('AI 建议')];
     const symbolName = (id: string) => state.symbols.find(item => item.id === id)?.name;
@@ -27,10 +30,10 @@ export default function AiProposalConflict({ proposal, preview, state, onOpenNot
       <summary>{t('内容冲突')}</summary>
       <div className="mewiki-ai-conflict-versions">{values.map((entry, index) => <section key={index}>
         <h3>{labels[index]}</h3>
-        {!entry || !Object.keys(entry).length ? '—' : keys.filter(key => key !== 'id' && key !== 'pdf').map(key => {
+        {!entry || !Object.keys(entry).length ? '—' : keys.filter(key => key !== 'id' && key !== 'pdf' && (!folder || key in entry)).map(key => {
           const value = entry[key];
           return <div key={key} data-review-field={key}><strong>{aiReviewFieldLabel(key)}</strong>
-            <div style={{ whiteSpace: 'pre-wrap' }}>{reviewEntryValue(key, value, symbolName) ??
+            <div style={{ whiteSpace: 'pre-wrap' }}>{reviewFolderValue(index === 1 ? state : snapshot, key, value) ?? (key === 'library' ? aiReviewFieldLabel(String(value)) : undefined) ?? reviewEntryValue(key, value, symbolName) ??
               (typeof value === 'string' ? value : value == null ? '—' : JSON.stringify(value))}</div>
           </div>;
         })}
@@ -39,6 +42,7 @@ export default function AiProposalConflict({ proposal, preview, state, onOpenNot
   }
   const display = (value: AiNativeEntity | null) => {
     if (!value) return <p>{t('来源内容已移除')}</p>;
+    if ('parentId' in value) return <p>{value.name}</p>;
     if ('blocks' in value) {
       const note = value as ResearchNote, blockId = proposal.kind === 'native' ? proposal.edit.blockId : 'blockId' in proposal ? proposal.blockId : undefined;
       const block = blockId && findResearchBlock(note.blocks, blockId)?.block;

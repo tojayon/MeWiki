@@ -1,4 +1,8 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { readGraphView } from 'megraph-commands';
+import { toSVG } from 'megraph/svg';
+import ResearchDiagramViewer from './ResearchDiagramViewer.tsx';
+import { parseDiagramGraph } from '../domain/researchDiagram.ts';
 import { Archive, ArrowLeft, Check, ChevronLeft, ChevronRight, GitBranch, History, Pencil, RotateCcw, Undo2 } from 'lucide-react';
 import { reviewMetadata, reviewStatus, type ReviewDecision } from '../ai/externalReviewBatch.ts';
 import { withProposalDependencies } from '../ai/proposalDependencies.ts';
@@ -13,7 +17,7 @@ import { noteEmbedBlockLabel } from '../domain/researchNoteEmbed.ts';
 import { localizeError, t } from '../i18n/locale.ts';
 import { useLocale } from '../i18n/react.ts';
 import { useAiReviewSurface } from './useAiReviewSurface.ts';
-import { aiReviewFieldLabel, reviewEntryValue, reviewFolderName } from './aiReviewFieldLabels.ts';
+import { aiReviewFieldLabel, reviewEntryValue, reviewFolderName, reviewFolderSnapshot, reviewFolderValue } from './aiReviewFieldLabels.ts';
 import { nativeOperationLabel } from './aiNativeLabels.ts';
 import { literatureTypeLabel } from './literatureTypeLabel.ts';
 import './AiReviewVersions.css';
@@ -67,11 +71,42 @@ function fieldValue(key: string, value: unknown) {
   }
   return JSON.stringify(value, null, 2);
 }
+function BoardVersion({ value }: { value: unknown }) {
+  const testId = useId();
+  const [expanded, setExpanded] = useState(false);
+  const preview = useMemo(() => {
+    try {
+      const board = parseDiagramGraph(JSON.stringify(value));
+      const visible = readGraphView(board);
+      const labels = new Map(visible.nodes.map(node => [node.id, node.label]));
+      const lines = visible.edges.map(edge => {
+        const label = [labels.get(edge.source), edge.label, labels.get(edge.target)].filter(Boolean).join(' → ');
+        const style = edge.motion?.kind === 'particles' ? t('粒子流动') : edge.motion?.kind === 'dash' ? t('动态虚线') :
+          edge.dashed ? t('虚线') : '';
+        return style ? label + ' · ' + style : label;
+      });
+      const connected = new Set(visible.edges.flatMap(edge => [edge.source, edge.target]));
+      lines.push(...visible.nodes.filter(node => !connected.has(node.id)).map(node => node.label));
+      return { image: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(toSVG(board)), text: lines.join('\n') };
+    } catch { return null; }
+  }, [value]);
+  if (!preview) return <span>—</span>;
+  return <div className="mewiki-version-board">
+    <button type="button" aria-label={t('查看白板预览')} title={t('放大预览')} onClick={() => setExpanded(true)}>
+      <img src={preview.image} alt={t('MeGraph 白板')} />
+    </button>
+    <pre>{preview.text || t('空白白板')}</pre>
+    {expanded && <ResearchDiagramViewer source={preview.image} title={t('MeGraph 白板')} imageLabel={t('MeGraph 白板')}
+      testId={'version-board-' + testId} onClose={() => setExpanded(false)} />}
+  </div>;
+}
+
 function Fields({ name, fields, symbolName, state }: { state: ResearchNotebookState; name: string; fields: ReviewFields; symbolName: (id: string) => string | undefined }) {
   // Insertions store the full block for undo. Compare its content like a field update.
   const block = fields.block;
   const data = block && typeof block === 'object' && !Array.isArray(block) ? block as ReviewFields : fields;
   const items = Object.entries(data).filter(([key]) =>
+    !(data.type === 'diagram' && (data.mode === 'megraph' ? ['mode', 'code', 'strokes'].includes(key) : key === 'graph')) &&
     (data === fields || (key !== 'id' && key !== 'type')) && (key !== 'pdf' || !data.pdfName) &&
     (key !== 'aliases' || !Array.isArray(data.aliasEntries) || !data.aliasEntries.length));
   return <section className="mewiki-version-fields">
@@ -79,7 +114,8 @@ function Fields({ name, fields, symbolName, state }: { state: ResearchNotebookSt
     {!items.length && <span>—</span>}
     {items.map(([key, value]) => <div key={key}>
       {key !== 'text' && key !== 'block' && <strong>{aiReviewFieldLabel(key)}</strong>}
-      <pre>{key === 'folderId' ? reviewFolderName(state, value) : reviewEntryValue(key, value, symbolName) ?? fieldValue(key, value)}</pre>
+      {key === 'graph' ? <BoardVersion value={value} /> :
+        <pre>{reviewFolderValue(state, key, value) ?? reviewEntryValue(key, value, symbolName) ?? fieldValue(key, value)}</pre>}
     </div>)}
   </section>;
 }
@@ -94,23 +130,22 @@ function inspect(state: ResearchNotebookState, session: AiSession, selected: AiN
   const base = pair?.after ?? original;
   const target = pair?.before ?? proposed;
   const attempt = (resolve: boolean) => {
-    if (change) return fields(undoExternalEdit(state, selected, change, session.libraryId, resolve ? {} : undefined));
+    if (change) return undoExternalEdit(state, selected, change, session.libraryId, resolve ? {} : undefined);
     const pending = proposals.filter(item => ['pending', 'undone'].includes(reviewStatus(session, item.id)));
     const ordered = pending.includes(selected) ? withProposalDependencies(pending, [selected]) : [selected];
-    const next = ordered.reduce((current, item) => applyExternalEdit(current, item, session.libraryId,
+    return ordered.reduce((current, item) => applyExternalEdit(current, item, session.libraryId,
       resolve && item.id === selected.id).state, state);
-    return fields(next);
   };
-  let message = '', result: ReviewFields | undefined, resolvable = false;
-  try { result = attempt(false); }
+  let message = '', preview: ResearchNotebookState | undefined, resolvable = false;
+  try { preview = attempt(false); }
   catch (error) {
     message = error instanceof Error ? error.message : 'AI 修改预览不可用。';
-    if (message === overlap && selected.edit.action !== 'block-insert') {
-      try { result = attempt(true); resolvable = true; }
+    if (message === overlap && selected.target !== 'folder' && selected.edit.action !== 'block-insert') {
+      try { preview = attempt(true); resolvable = true; }
       catch (reason) { if (reason instanceof Error) message = reason.message; }
     }
   }
-  return { current, original, proposed, base, target, result, message, resolvable };
+  return { current, original, proposed, base, target, result: preview && fields(preview), preview, message, resolvable };
 }
 export default function AiReviewVersions({ session, state, selected, proposals, onSelect, onClose, onDecision, busy, blocked, error, pageControls, panelControls }: {
   session: AiSession; state: ResearchNotebookState; selected: AiNativeProposal; proposals: AiNativeProposal[];
@@ -127,8 +162,9 @@ export default function AiReviewVersions({ session, state, selected, proposals, 
   const events = metadata.events?.filter(event => event.proposalId === id).reverse() ?? [];
   const status = reviewStatus(session, id);
   const applied = status === 'applied', archived = status === 'archived' || status === 'same';
-  const { current, original, proposed, base, target, result, message, resolvable } = useMemo(
+  const { current, original, proposed, base, target, result, preview, message, resolvable } = useMemo(
     () => inspect(state, session, selected, proposals), [state, session, selected, proposals]);
+  const snapshot = useMemo(() => reviewFolderSnapshot(preview ?? state, edit), [preview, state, edit]);
   const [draft, setDraft] = useState<{ value: Record<string, string>; source: string; changed?: boolean }>();
   const [discard, setDiscard] = useState<'close' | 'cancel'>();
   const continueButton = useRef<HTMLButtonElement>(null);
@@ -140,7 +176,7 @@ export default function AiReviewVersions({ session, state, selected, proposals, 
   const [confirm, setConfirm] = useState<string>();
   const currentKey = nativeFingerprint(current);
   const stale = !!draft && draft.source !== currentKey || !!confirm && confirm !== currentKey;
-  const manual = !selected.before || edit.action.endsWith('-delete') ? [] : Object.keys(target)
+  const manual = selected.target === 'folder' || !selected.before || edit.action.endsWith('-delete') ? [] : Object.keys(target)
     .filter(key => canMergeField(key, target[key]) && nativeFingerprint(target[key]) !== nativeFingerprint(base[key]));
   const historical = (event: ReviewEvent) => {
     if (!event.after || !['resolve', 'apply', 'adjust'].includes(event.action)) return;
@@ -181,7 +217,9 @@ export default function AiReviewVersions({ session, state, selected, proposals, 
   const compare = applied || pending;
   const detail = (item: AiNativeProposal) => {
     if (item.edit.action === 'note-create') return [item.title, t('新建笔记'), fieldValue('library', item.edit.fields.library)].join(' · ');
-    const field = item.edit.title ?? ('folderId' in item.edit.fields ? reviewFolderName(state, item.edit.fields.folderId) : undefined) ?? Object.values(item.edit.fields).find(value => typeof value === 'string' && value.trim());
+    if (item.target === 'folder') return [item.title, nativeOperationLabel(item.edit.action),
+      item.edit.action === 'folder-rename' && item.edit.fields.name].filter(Boolean).join(' · ');
+    const field = item.edit.title ?? ('folderId' in item.edit.fields ? reviewFolderName(preview ?? state, item.edit.fields.folderId) : undefined) ?? Object.values(item.edit.fields).find(value => typeof value === 'string' && value.trim());
     const summary = item.target === 'symbol' || item.target === 'term' ? Object.keys(item.edit.fields).map(aiReviewFieldLabel).join('、')
       : typeof field === 'string' ? field.slice(0, 32) : '';
     return [item.title, nativeOperationLabel(item.edit.action, !item.before), summary].filter(Boolean).join(' · ');
@@ -219,12 +257,12 @@ export default function AiReviewVersions({ session, state, selected, proposals, 
           {stale ? t('合并期间内容已变化，请取消后重新核对。') : localizeError(blocked || error || message)}
         </p>}
         <div className="mewiki-version-columns">
-          <Fields state={state} symbolName={symbolName} name={applied ? t('应用后') : t('提交时原文')} fields={base} />
+          <Fields state={snapshot} symbolName={symbolName} name={applied ? t('应用后') : t('提交时原文')} fields={base} />
           <Fields state={state} symbolName={symbolName} name={t('当前内容')} fields={current} />
-          <Fields state={state} symbolName={symbolName} name={applied ? t('应用前') : t('AI 建议')} fields={target} />
+          <Fields state={snapshot} symbolName={symbolName} name={applied ? t('应用前') : t('AI 建议')} fields={target} />
         </div>
         {compare && result && nativeFingerprint(result) !== nativeFingerprint(target) && nativeFingerprint(result) !== currentKey &&
-          <Fields state={state} symbolName={symbolName} name={applied ? t('撤回预览') : t('合并预览')} fields={result} />}
+          <Fields state={preview ?? state} symbolName={symbolName} name={applied ? t('撤回预览') : t('合并预览')} fields={result} />}
         {draft && <div className="mewiki-version-edit" ref={editor}>
           {Object.entries(draft.value).map(([key, value]) => <label key={key}>{aiReviewFieldLabel(key)}
             <textarea rows={6} aria-label={t`合并结果 · ${aiReviewFieldLabel(key)}`} value={value} disabled={busy}
@@ -273,8 +311,8 @@ export default function AiReviewVersions({ session, state, selected, proposals, 
           {events.map(event => <details key={event.group}>
             <summary><span>{eventLabel(event.action)}</span><time dateTime={event.at}>{date(event.at)}</time></summary>
             {(event.before || event.after) && <div className="mewiki-version-columns">
-              {event.before && <Fields state={state} symbolName={symbolName} name={t('操作前')} fields={event.before} />}
-              {event.after && <Fields state={state} symbolName={symbolName} name={t('操作后')} fields={event.after} />}
+              {event.before && <Fields state={snapshot} symbolName={symbolName} name={t('操作前')} fields={event.before} />}
+              {event.after && <Fields state={snapshot} symbolName={symbolName} name={t('操作后')} fields={event.after} />}
             </div>}
             {pending && !draft && !confirm && result && historical(event) &&
               <div className="mewiki-review-decisions"><button type="button" disabled={disabled}
@@ -282,8 +320,8 @@ export default function AiReviewVersions({ session, state, selected, proposals, 
             {event.baseRevision && <small>{t('资料库版本')} {event.baseRevision}</small>}
           </details>)}
           <details><summary><span>{t('提交建议')}</span><time dateTime={metadata.submittedAt}>{date(metadata.submittedAt)}</time></summary>
-            <div className="mewiki-version-columns"><Fields state={state} symbolName={symbolName} name={t('提交时原文')} fields={original} />
-              <Fields state={state} symbolName={symbolName} name={t('AI 建议')} fields={events.findLast(event => event.action === 'adjust')?.before ?? proposed} /></div>
+            <div className="mewiki-version-columns"><Fields state={snapshot} symbolName={symbolName} name={t('提交时原文')} fields={original} />
+              <Fields state={snapshot} symbolName={symbolName} name={t('AI 建议')} fields={events.findLast(event => event.action === 'adjust')?.before ?? proposed} /></div>
             {metadata.baseRevision && <small>{t('资料库版本')} {metadata.baseRevision}</small>}
           </details>
         </div>

@@ -16,6 +16,6 @@ export default function ResearchRichBlock({ block, readOnly = false, staticView 
     {block.type === "citation" ? <ResearchCitationBlock block={block} readOnly={readOnly} onPatch={onPatch} />
       : block.type === "dataset" ? <ResearchDatasetBlock block={block} readOnly={readOnly} onPatch={onPatch} />
         : block.type === "flow" ? <ResearchFlowBlock key={block.id} block={block} readOnly={readOnly} staticView={staticView} onPatch={onPatch} />
-          : <ResearchDiagramBlock block={block} readOnly={readOnly} onPatch={onPatch} />}
+          : <ResearchDiagramBlock key={block.id} block={block} staticView={staticView} readOnly={readOnly} onPatch={onPatch} />}
   </Suspense>;
 }

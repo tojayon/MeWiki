@@ -37,6 +37,7 @@ it('submits proposals over MCP without changing the notebook or replacing active
     for (const name of ['propose_edit', 'get_edit_schema']) {
       const tool = tools.find(item => item.name === name)!;
       expect(tool.inputSchema.properties?.action).toMatchObject({ enum: expect.arrayContaining([
+        'folder-create', 'folder-rename', 'folder-move', 'folder-delete',
         'note-create', 'note-update', 'note-delete', 'block-update', 'block-insert', 'block-delete', 'block-move',
         'tab-update', 'tab-insert', 'tab-delete', 'tab-move', 'symbol-save', 'symbol-delete', 'term-save', 'term-delete',
       ]) });
@@ -50,7 +51,7 @@ it('submits proposals over MCP without changing the notebook or replacing active
     };
     const capabilities = await read('get_capabilities');
     expect(capabilities.mcpVersion).toBe(client.getServerVersion()?.version);
-    expect(capabilities.mcpVersion).toBe('1.16.0');
+    expect(capabilities.mcpVersion).toBe('1.18.0');
     expect(client.getInstructions()).toContain('foldersOnly:true');
     expect((await read('list_notes', { library: 'research', foldersOnly: true })).items)
       .toMatchObject([{ id: 'folder-1', name: '实验计划', path: '实验计划' }]);
@@ -232,7 +233,11 @@ it('resumes a specific pending MCP batch after reconnect, preserving aliases and
   try {
     const active = await store.aiConversations(id, 'open', {}) as {session:{conversationId: string}};
     const first = await connect();
-    const { noteId } = await first('propose_edit', { action: 'note-create', fields: { title: '定理集' } });
+    expect(await first('get_edit_schema', { action: 'folder-move' })).toMatchObject({
+      parameters: { required: ['action', 'folderId', 'fields'] }, fields: { required: ['parentId'] },
+    });
+    const { folderId } = await first('propose_edit', { action: 'folder-create', fields: { name: '章节' } });
+    const { noteId } = await first('propose_edit', { action: 'note-create', fields: { title: '定理集', folderId } });
     const { blockId } = await first('propose_edit', { action: 'block-insert', noteId, blockType: 'callout', alias: 'thm:A', fields: { title: '定理 A', text: '定义条件。' } });
     const { conversationId } = await first('submit_review');
     const second = await connect();
@@ -240,6 +245,9 @@ it('resumes a specific pending MCP batch after reconnect, preserving aliases and
     await expect(second('resume_review_draft', { conversationId: active.session.conversationId })).rejects.toThrow();
     await second('resume_review_draft', { conversationId });
     await first('resume_review_draft', { conversationId });
+    expect(await second('list_notes', { folderId, draft: true })).toMatchObject({ items: [{ id: noteId, folderPath: '章节' }] });
+    await second('propose_edit', { action: 'folder-rename', folderId, fields: { name: '定理章节' } });
+    expect(await second('list_notes', { foldersOnly: true, draft: true })).toMatchObject({ items: [{ id: folderId, name: '定理章节' }] });
     expect(await second('make_note_reference', { alias: 'thm:A' })).toMatchObject({ noteId, blockId });
     const equation = await second('propose_edit', { action: 'block-insert', noteId, blockType: 'formula', alias: 'eq:A', fields: {
       tex: 'x=1', derivationReferences: [{ title: '定理 A', refs: ['thm:A'] }] } });
@@ -248,15 +256,16 @@ it('resumes a specific pending MCP batch after reconnect, preserving aliases and
     expect(ref).toMatchObject({ noteId, blockIds, referenceMarkdown: expect.stringContaining('[' + title + ']') });
     expect(await second('make_note_reference', { noteId, blockIds, title })).toEqual(ref);
     await second('propose_edit', { action: 'block-insert', noteId, blockType: 'paragraph', fields: { text: '参见' + ref.referenceMarkdown } });
-    expect(await second('validate_review_draft')).toMatchObject({ valid: true, staged: 1 });
+    expect(await second('validate_review_draft')).toMatchObject({ valid: true, staged: 3 });
     const receipt = await second('submit_review');
     expect(receipt.conversationId).not.toBe(conversationId);
     await expect(first('submit_review')).rejects.toThrow(/保留/);
-    expect(await first('get_review_draft')).toMatchObject({ staged: 1 });
+    expect(await first('get_review_draft')).toMatchObject({ staged: 2 });
     await expect(second('resume_review_draft', { conversationId })).rejects.toThrow();
     const history = await store.aiConversations(id, 'list', {}) as {conversationId: string; review?: { targets: unknown[] }}[];
     expect(history.find(row => row.conversationId === conversationId)?.review?.targets).toEqual([]);
-    expect(history.find(row => row.conversationId === receipt.conversationId)?.review?.targets).toHaveLength(1);
+    expect(history.find(row => row.conversationId === receipt.conversationId)?.review?.targets).toHaveLength(2);
+    expect((await store.read(id)).file!.notebook.folders ?? []).toEqual([]);
     expect(await store.aiConversations(id, 'open', {})).toMatchObject(active);
     expect((await store.read(id)).file!.notebook.notes.some(n => n.id === noteId)).toBe(false);
   } finally {

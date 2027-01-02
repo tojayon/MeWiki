@@ -1,5 +1,13 @@
 # MeWiki Agent 维护约定
 
+## 图形建议与审阅
+
+Windows 的桌面服务与 `mewiki-mcp.mjs` 使用独立入口构建，复用相同的审阅和存储模块。后者只通过标准输入输出通信，要求明确指定已登记的资料库与设置文件，不随桌面应用自动运行。
+
+Agent v27 与本地 MCP 1.17.0 共用 `megraph-commands`。工具契约只允许增量 `graphPatch`。读取用 `readGraphView` 做白名单投影，原有分页读完与授权检查不变。新建限定 diagram 的 megraph 模式，原有绘图不能通过建议切换到白板。由 `diagramEdits.ts` 在完整原图上计算候选并复核笔记限制，保存时保留卡片与备用模式。完整 graph 仅属于本地笔记和撤回快照，不能作为工具输入。审阅版本用静态图和可见标签，隐藏内容与私有载荷不进入图形说明。
+
+`editDependencies.ts` 按 mode 和 graph 检查原图，`reviewMerge.ts` 将虚拟字段映射为实际图形变化。并行改动原图时不得覆盖，其他独立笔记改动可以保留。覆盖测试见 `src/domain/researchGraph.test.ts` 和 `e2e/megraph-mcp.spec.ts`。
+
 ## 外部修改的历史审阅
 
 MCP 1.9.0 和 Agent v19 共用 `symbol-save`、`symbol-delete`、`term-save`、`term-delete`、`literature-save` 和 `literature-delete`。历史索引和冲突检查按目标类型与稳定 ID 区分。已有词条逐项读取，创建时回传 `entryId`。同一批 `term-save` 的 `symbolId` 可以引用刚暂存的新符号，临时视图只用于校验这条关联，未批准的符号不进入正式查询结果。批准时先建立符号，再写关联。删除及撤回检查仍在使用的引用。
@@ -22,7 +30,9 @@ MCP 1.9.0 和 Agent v19 共用 `symbol-save`、`symbol-delete`、`term-save`、`
 
 Agent v26 和本地 MCP 1.16.0 通过 `list_notes({foldersOnly:true})` 分页列出目录。`noteFolders.ts` 从本次授权笔记向上收集祖先，只有显式整库范围和已绑定整库的本地 MCP 允许列出其余目录（含空目录）。笔记列表、检索和 `read_note` 返回已有目录的稳定 ID 和显示路径。目录读取不授予笔记读取权限。
 
-`note-create`、`note-update` 支持 `fields.folderId`。传空字符串表示未归档。工具阶段检查可见范围，应用和撤回按实时库校验目录存在且与目标笔记同分区。目录变动只影响所选笔记，清除旧位置的排序值，不重排无关笔记。手动顺序 `order` 仅用于快照恢复。审阅以 ID 判定冲突并显示当前路径，同一批的新笔记调整目录仍合入原建议。目录增删改及排序由界面管理。参见 `src/ai/noteFolders.test.ts`、`server/mewikiMcp.test.ts` 与[操作示例](../wiki/22-ai-workspace.md#让智能助理整理笔记目录)。
+`note-create`、`note-update` 支持 `fields.folderId`。传空字符串表示未归档。工具阶段检查可见范围，应用和撤回按实时库校验目录存在且与目标笔记同分区。目录变动只影响所选笔记，清除旧位置的排序值，不重排无关笔记。手动顺序 `order` 仅用于快照恢复。审阅以 ID 判定冲突并显示当前路径，同一批的新笔记调整目录仍合入原建议。工具 v28 与本地 MCP 1.18.0 提供 `folder-create`、`folder-rename`、`folder-move` 和 `folder-delete`。整库授权时，目录查询成功返回的一页才登记已读目录。使用同批新建目录可直接取回执 ID。选择范围、长笔记和局部引用不允许调整目录结构。
+
+`draftWorkspace.ts` 按依赖顺序重放目录、归档和插入操作。每个目录操作保留独立基线，创建的 ID 在预览、恢复和审批间稳定。同分区目录操作依次审阅，删除复核直属成员，笔记上提只记录归属与顺序。会话恢复时重放基线校验变更，审批与撤回不允许强制覆盖目录冲突。参见 `src/ai/noteFolders.test.ts`、`server/mewikiMcp.test.ts` 与[操作示例](../wiki/22-ai-workspace.md#让智能助理整理笔记目录)。
 
 ## 新建笔记与正文标签页建议
 

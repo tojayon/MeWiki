@@ -60,6 +60,11 @@ export function reviewContext(notebook: ResearchNotebookState, libraryId: string
 
 function stageOne(proposals: AiSession['proposals'], item: AiNativeProposal) {
   const { edit } = item;
+  // Folder baselines and sibling positions are relative to the preceding operation.
+  if (item.target === 'folder') {
+    proposals.push(item);
+    return { id: item.id };
+  }
   const addresses = new Set(reviewAddresses(edit));
   const existing = proposals.filter((other): other is AiNativeProposal =>
     other.kind === 'native' && other.target === item.target && other.targetId === item.targetId &&
@@ -123,6 +128,7 @@ export function inspectReview(ctx: AiToolContext, revision: string, draftId: str
     if (item.kind !== 'native') return [];
     const { edit } = item;
     return [{ proposalId: item.id, action: edit.action, targetId: item.targetId, title: item.title,
+      ...(item.target === 'folder' ? { folderId: item.targetId, folderFields: edit.fields } : {}),
       blockId: edit.action === 'block-insert' ? edit.generatedId : edit.blockId, beforeBlockId: edit.beforeBlockId,
       container: edit.container, beforeTabId: edit.beforeTabId,
       tabId: edit.action === 'tab-insert' ? edit.generatedId : edit.tabId, stepId: edit.stepId,

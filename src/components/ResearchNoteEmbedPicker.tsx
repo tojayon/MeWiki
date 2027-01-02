@@ -37,7 +37,7 @@ export default function ResearchNoteEmbedPicker({ state, ownerNoteId, blockId, i
   />;
 }
 
-export function ResearchNoteContentPicker({ state, initial, title, actionLabel, testId, validateSelection, onSelect, onClose, toolbar, notice, allowNote, pending }: {
+export function ResearchNoteContentPicker({ state, initial, title, actionLabel, testId, validateSelection, onSelect, onClose, toolbar, notice, allowNote, pending, countTitle }: {
   state: ResearchNotebookState;
   initial?: NoteContentSelection;
   title: string;
@@ -47,6 +47,7 @@ export function ResearchNoteContentPicker({ state, initial, title, actionLabel, 
   notice?: ReactNode;
   allowNote?: boolean;
   pending?: boolean;
+  countTitle?: string;
   validateSelection?: (selection: NoteContentSelection) => string | null;
   onSelect: (selection: NoteContentSelection) => void;
   onClose: () => void;
@@ -96,7 +97,7 @@ export function ResearchNoteContentPicker({ state, initial, title, actionLabel, 
     <div className="research-note-embed-picker-toolbar" role="toolbar" aria-label={t("引用内容操作")}>
       {toolbar}
       <label className="research-note-embed-search"><Search size={16} aria-hidden="true" /><input data-ui="search-input" aria-label={t("搜索来源笔记")} placeholder={t("搜索笔记标题或标签…")} value={query} onChange={event => setQuery(event.target.value)} autoFocus /></label>
-      <span className="research-note-embed-count" role="status" title={t("勾选的内容会随来源更新；新增的其他内容不会自动加入")}>{t("已选择")} {selection.blockIds.length}  {t("项")}</span>
+      <span className="research-note-embed-count" role="status" title={countTitle ?? t("勾选的内容会随来源更新；新增的其他内容不会自动加入")}>{t("已选择")} {selection.blockIds.length}  {t("项")}</span>
       <button type="button" onClick={onClose}>{t("取消")}</button>
       <button type="button" disabled={pending || !source || (!allowNote && !selection.blockIds.length) || !!issue}
         onClick={() => onSelect(selection)}>{actionLabel}</button>

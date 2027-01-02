@@ -4,11 +4,16 @@ import { getNoteLibrary } from '../domain/researchNoteLibraries.ts';
 import { isMeWikiManualNote } from '../domain/meWikiManual.ts';
 import type { AiToolContext } from './tools.ts';
 
+export function canManageFolders(ctx: AiToolContext) {
+  return !ctx.selection && !ctx.editTask && !ctx.support?.references.some(ref => ref.kind === 'block') &&
+    (ctx.support?.scope === 'library' || !!ctx.allNoteFolders) &&
+    ctx.state.notes.every(note => isMeWikiManualNote(note) || ctx.noteIds.has(note.id));
+}
+
 /** A referenced note reveals its ancestry, never siblings, descendants or other roots. */
 export function readableNoteFolders(ctx: AiToolContext) {
   const folders = new Map((ctx.state.folders ?? []).map(folder => [folder.id, folder]));
-  if (!ctx.selection && !ctx.editTask && (ctx.support?.scope === 'library' || ctx.allNoteFolders) &&
-      ctx.state.notes.every(note => isMeWikiManualNote(note) || ctx.noteIds.has(note.id))) return folders;
+  if (canManageFolders(ctx)) return folders;
   const permitted = new Map<string, ResearchFolder>();
   for (const note of ctx.state.notes) {
     if (!ctx.noteIds.has(note.id) || !note.folderId || isMeWikiManualNote(note)) continue;

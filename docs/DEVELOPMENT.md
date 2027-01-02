@@ -110,6 +110,16 @@ AI 原位置逐项审阅：`AiInlineSuggestion` 在块／标签／属性附近�
 - 单个长 Markdown 块用例测 7 轮回车和输入，同时核对撤销、取消引用、保存重载和逐键处理时的全文序列化次数。响应时间只用于同机对照，不设跨机器的固定毫秒门槛。
 - 修改行操作样式后，用含 MathML 的长笔记复查插入时的样式重算范围。内容行与末尾按钮之间的相邻选择器曾使 Chromium 重算整列公式。调整屏外段落的排版时，同时复测 `rendered-click-scroll.spec.ts` 和 `rendered-text-spacing.spec.ts`，检查聚焦前后的滚动位置及光标落点。
 
+## MeGraph 白板
+
+白板命令使用独立的 `vendor/megraph-commands-0.1.0.tgz`，SHA-256 为 `d7b6ee0bf2fe7fd4a6585154fdb7bc10bfa4f35f96a50111351d9155a907a418`。源码与构建由 MeGraph 的 integrations/commands 维护，运行时无需相邻仓库。
+
+通过 `vendor/megraph-0.9.0.tgz` 和 npm 锁文件固定本地组件，SHA-256 为 `3b158436a223115c3698d48f199a27e1ed2ae2146a86e22256882070f2bfa85a`。原生选区命令来自 `vendor/megraph-mewiki-0.9.0.tgz`，SHA-256 为 `eec229ce022b87cbb4f264e786b651c2c0c09b7c908d9b3f67521d1bf23e70d2`。新环境运行 `npm ci` 即可。升级时换用有版本号的新包，并同步更新依赖、忽略例外、锁文件和第三方声明。本仓库随附的三个白板包中，MeGraph 自有代码采用与觅维相同的 MIT 许可。各包保留 private 标记，供离线安装，不向 npm 注册表发布。第三方代码沿用各自许可，详见包内声明。
+
+`researchDiagram.ts` 校验和保存 diagram.graph，`ResearchDiagramBlock.tsx` 展示本地 SVG，编辑或交互阅读时才挂载 `ResearchGraphDialog.tsx`。新增宿主卡片在对话框的 nodeTypes 注册，提供有版本的类型、严格的 payload 校验与跨宿主摘要。未知类型只使用摘要，保留原数据供来源程序恢复。禁止直接解析或加载卡片携带的路径与网址。保存经笔记现有 patch 和 controller。不要将 graph 放入 AI 工具字段或 v1 原生选区。
+
+更新时运行 `npm test -- src/domain/researchGraph.test.ts`，构建后运行 `npm run test:e2e -- e2e/megraph.spec.ts`。脚本使用独立的测试设置和示例笔记。
+
 ## 本地资料库
 
 使用支持 `node:sqlite` 和 FTS5 trigram 的 Node.js（桌面构建自带运行时）。`server/researchLibraryStore.ts` 负责库 ID、目录绑定、版本和 JSON 兼容，`server/sqliteLibrary.ts` 隔离每库的事务、条目历史和索引。新库默认 SQLite，旧库通过设置页显式升级，原 JSON 保留。交换格式仍是 `webbench-research-library` v1 和笔记 v8。不要让旧服务写入已升级目录。
@@ -449,6 +459,8 @@ Playwright 的异常传输会丢失自定义属性，渲染器必须显式返回
 样板和正式错误在显示边界使用 `localizePublicationError()`，只翻译认可的系统路径、层号、项号及原因模板，不翻译任意未知错误或用户文本。回归包括 `publicationTypes.test.ts`、`publicationError.test.ts`、`publicationPlugin.test.ts`、`publicationRenderer.test.ts` 及 `e2e/publication-workspace.spec.ts`；手册见[错误定位](wiki/20-social-export.md#无法导出时如何定位问题)。
 
 ## AI 服务与笔记 Agent
+
+目录管理由原生建议和现有审阅通路完成。修改目录操作时同步检查 `src/ai/noteFolders.test.ts`、`src/ai/folderReview.test.ts`、`server/mewikiMcp.test.ts` 和 `e2e/folder-mcp.spec.ts`。使用独立设置和虚构资料库，覆盖预览、送审、批准、重载及撤回。目录只按稳定 ID 定位，不能按显示路径直接改动资料文件。
 
 实时协作由现有传输的 `onTool` 参数增量、`drafts.ts` 纯投影与 runner 独立 `onDraft` 回调组成。草稿只在任务内存，不能扩充会直接序列化的 progress/session 或绕过 controller 保存。中央自动跟随、暂停／恢复及任务取消必须共用代次检查；默认渲染差异复用原生只读组件，源码视图作为切换项。新增流式或内容能力时同时检查完整调用的授权、已读目标、参数限制和迟到结果，使用独立设置的受控流 Edge 证明 done 前已呈现、草稿不持久化与确认保存边界。详见[实时协作计划](plans/2026-11-12-ai-live-rendered-review.md)。
 

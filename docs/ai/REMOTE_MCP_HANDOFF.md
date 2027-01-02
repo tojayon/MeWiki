@@ -28,7 +28,7 @@
 
 接入本地 MCP 1.4.0 的标签页能力时，同步更新工具与审批两端。读取正文 `examples` 的 `tabs`，改名用 `tab-update` 和顶层 `title`，新增用 `tab-insert` 和可选 `beforeTabId`。向新页继续插入时原样传回 `container`，新建整组则使用回执中 `tabs[i].container`。同一批次的子块经校验合入新页或新组，返回 `combined: true` 和所属建议 ID。转发层须保持同一会话绑定、回执和建议的内部快照字段，不能让客户端直接提交 `tabBlocks`、`block` 或 `fields.tabs`。回归需覆盖旧页改名保留引用、同批新增页和引用、过期草稿、重开审批与撤回。
 
-本地 MCP 1.16.0 用 `list_notes` 的 `foldersOnly:true` 分页查询目录，已归档笔记附带 `folderId` 与 `folderPath`。`note-create` 和 `note-update` 可指定同分区的 `fields.folderId`，空字符串移至未归档。接入时按授权范围过滤目录，待审、批准和撤回时检查分区与稳定 ID，禁止用显示路径定位或自动创建目录。服务版完成目录存储、范围校验、审阅与撤回后再对外声明支持。参见[笔记目录](../wiki/22-ai-workspace.md#让智能助理整理笔记目录)。
+本地 MCP 1.16.0 用 `list_notes` 的 `foldersOnly:true` 分页查询目录，已归档笔记附带 `folderId` 与 `folderPath`。`note-create` 和 `note-update` 可指定同分区的 `fields.folderId`，空字符串移至未归档。接入时按授权范围过滤目录，待审、批准和撤回时检查分区与稳定 ID，禁止用显示路径定位或隐式创建目录。本地 MCP 1.18.0 新增显式目录建议 `folder-create`、`folder-rename`、`folder-move`、`folder-delete`。移植时需支持整库授权、已读目录校验、分区隔离、草稿内稳定 ID、同级排序、上提成员及撤回冲突保护。服务版完成目录存储、范围校验、审阅与撤回后再对外声明支持。参见[笔记目录](../wiki/22-ai-workspace.md#让智能助理整理笔记目录)。
 
 长笔记可用 `read_note_sections` 分页查看标题树，随后携带 `sectionId` 读取章节原生块。外部接入沿用同一资料库授权与 `submit_review`；聊天内的 `update_edit_task` 由觅维会话管理。
 

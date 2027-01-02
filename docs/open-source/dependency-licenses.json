@@ -5,11 +5,11 @@
   "collectedOnPlatform": "win32",
   "collectionScope": "lockfile metadata and locally installed notice texts",
   "counts": {
-    "packages": 549,
-    "noticeFiles": 471,
+    "packages": 564,
+    "noticeFiles": 486,
     "pendingLicenseFields": 1,
     "uninstalled": 87,
-    "installedWithoutNoticeFiles": 10
+    "installedWithoutNoticeFiles": 11
   },
   "entries": [
     {
@@ -2306,6 +2306,19 @@
       "optional": false
     },
     {
+      "name": "@xmldom/xmldom",
+      "version": "0.9.12",
+      "location": "node_modules/@xmldom/xmldom",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/xmldom/xmldom",
+      "optional": false
+    },
+    {
       "name": "@xyflow/react",
       "version": "12.12.1",
       "location": "node_modules/@xyflow/react",
@@ -3609,6 +3622,19 @@
       "optional": false
     },
     {
+      "name": "esm",
+      "version": "3.2.25",
+      "location": "node_modules/esm",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
       "name": "estree-util-is-identifier-name",
       "version": "3.0.0",
       "location": "node_modules/estree-util-is-identifier-name",
@@ -4601,6 +4627,19 @@
       "optional": false
     },
     {
+      "name": "mathjax-full",
+      "version": "3.2.2",
+      "location": "node_modules/mathjax-full",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/mathjax/Mathjax-src/",
+      "optional": false
+    },
+    {
       "name": "mdast-util-find-and-replace",
       "version": "3.0.4",
       "location": "node_modules/mdast-util-find-and-replace",
@@ -4835,6 +4874,85 @@
       "optional": false
     },
     {
+      "name": "megraph",
+      "version": "0.9.0",
+      "location": "node_modules/megraph",
+      "scope": "runtime-direct",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE",
+        "NOTICE.txt"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "megraph-commands",
+      "version": "0.1.0",
+      "location": "node_modules/megraph-commands",
+      "scope": "runtime-direct",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "megraph-mewiki",
+      "version": "0.9.0",
+      "location": "node_modules/megraph-mewiki",
+      "scope": "runtime-direct",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "@dagrejs/dagre",
+      "version": "1.1.8",
+      "location": "node_modules/megraph/node_modules/@dagrejs/dagre",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/dagrejs/dagre",
+      "optional": false
+    },
+    {
+      "name": "@dagrejs/graphlib",
+      "version": "2.2.4",
+      "location": "node_modules/megraph/node_modules/@dagrejs/graphlib",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/dagrejs/graphlib",
+      "optional": false
+    },
+    {
+      "name": "lucide-react",
+      "version": "0.562.0",
+      "location": "node_modules/megraph/node_modules/lucide-react",
+      "scope": "runtime-transitive",
+      "license": "ISC",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://lucide.dev/",
+      "optional": false
+    },
+    {
       "name": "merge-descriptors",
       "version": "2.0.0",
       "location": "node_modules/merge-descriptors",
@@ -4871,6 +4989,19 @@
         "LICENSE"
       ],
       "homepage": "https://katex.org/",
+      "optional": false
+    },
+    {
+      "name": "mhchemparser",
+      "version": "4.2.1",
+      "location": "node_modules/mhchemparser",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE.txt"
+      ],
+      "homepage": "https://github.com/mhchem/mhchemParser",
       "optional": false
     },
     {
@@ -5313,6 +5444,17 @@
         "LICENSE"
       ],
       "homepage": "",
+      "optional": false
+    },
+    {
+      "name": "mj-context-menu",
+      "version": "0.6.1",
+      "location": "node_modules/mj-context-menu",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [],
+      "homepage": "https://github.com/zorkow/context-menu",
       "optional": false
     },
     {
@@ -6392,6 +6534,32 @@
       "optional": false
     },
     {
+      "name": "speech-rule-engine",
+      "version": "4.1.6",
+      "location": "node_modules/speech-rule-engine",
+      "scope": "runtime-transitive",
+      "license": "Apache-2.0",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/zorkow/speech-rule-engine",
+      "optional": false
+    },
+    {
+      "name": "commander",
+      "version": "13.1.0",
+      "location": "node_modules/speech-rule-engine/node_modules/commander",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/tj/commander.js",
+      "optional": false
+    },
+    {
       "name": "statuses",
       "version": "2.0.2",
       "location": "node_modules/statuses",
@@ -6454,6 +6622,19 @@
         "LICENSE"
       ],
       "homepage": "https://github.com/thysultan/stylis.js",
+      "optional": false
+    },
+    {
+      "name": "svgpath",
+      "version": "2.8.0",
+      "location": "node_modules/svgpath",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "",
       "optional": false
     },
     {
@@ -6857,6 +7038,19 @@
         "LICENSE"
       ],
       "homepage": "https://github.com/mafintosh/why-is-node-running",
+      "optional": false
+    },
+    {
+      "name": "wicked-good-xpath",
+      "version": "1.3.0",
+      "location": "node_modules/wicked-good-xpath",
+      "scope": "runtime-transitive",
+      "license": "MIT",
+      "installed": true,
+      "noticeFiles": [
+        "LICENSE"
+      ],
+      "homepage": "https://github.com/google/wicked-good-xpath",
       "optional": false
     },
     {

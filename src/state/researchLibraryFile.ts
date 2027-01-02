@@ -286,7 +286,7 @@ const schema = {
                 },
                 {
                   if: { properties: { type: { const: "diagram" } }, required: ["type"] },
-                  then: { required: ["mode", "code", "strokes"], properties: { mode: { enum: ["mermaid", "drawing"] }, code: { type: "string", maxLength: 20000 }, strokes: { type: "array", maxItems: 500, items: { type: "object" } } } },
+                  then: { required: ["mode", "code", "strokes"], properties: { mode: { enum: ["mermaid", "drawing", "megraph"] }, graph: { type: "object", required: ["format", "version", "nodes", "edges", "title"] }, code: { type: "string", maxLength: 20000 }, strokes: { type: "array", maxItems: 500, items: { type: "object" } } } },
                 },
                 {
                   if: { properties: { type: { const: "examples" } }, required: ["type"] },

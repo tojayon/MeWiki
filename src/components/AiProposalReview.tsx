@@ -29,9 +29,29 @@ import { useAiReviewSurface } from './useAiReviewSurface.ts';
 import { applyExternalEdit } from '../ai/reviewMerge.ts';
 import './AiProposalReview.css';
 
+/** Include the ancestors and earlier sibling moves that approval will apply in the same batch. */
+function composePreview(base: ResearchNotebookState, items: AiProposal[], libraryId: string, changes: AiChange[], external: boolean) {
+  if (!external) return applyAiProposalGroup(base, items, libraryId, changes);
+  return items.reduce((preview, item) => {
+    if (item.kind !== 'native') throw new Error('AI 建议目标无效。');
+    const applied = applyExternalEdit(preview.state, item, libraryId);
+    if (applied.change) preview.changes.push(applied.change);
+    return { state: applied.state, changes: preview.changes };
+  }, { state: base, changes: [] as AiChange[] });
+}
+
 /** A stale suggestion can still be inspected against its captured original; it cannot be applied. */
-function reviewModel(state: ResearchNotebookState, proposal: AiProposal, libraryId: string, changes: AiChange[], external = false): { preview: AiProposalPreview | null; error: string } {
+function reviewModel(state: ResearchNotebookState, proposal: AiProposal, libraryId: string, changes: AiChange[], external: boolean, proposals: AiProposal[]): {
+  preview: AiProposalPreview | null; error: string; originalState?: ResearchNotebookState;
+} {
   try {
+    if (proposal.kind === 'native' && proposal.target === 'folder') {
+      const dependencies = withProposalDependencies(proposals, [proposal]).slice(0, -1);
+      const originalState = dependencies.length ? composePreview(state, dependencies, libraryId, changes, external).state : state;
+      const result = composePreview(originalState, [proposal], libraryId, changes, external);
+      return { originalState, preview: { target: 'native', before: nativeEntity(originalState, 'folder', proposal.targetId),
+        after: nativeEntity(result.state, 'folder', proposal.targetId), state: result.state }, error: '' };
+    }
     if (external && proposal.kind === 'native') {
       const result = applyExternalEdit(state, proposal, libraryId);
       return { preview: { target: 'native', before: nativeEntity(state, proposal.target, proposal.targetId),
@@ -41,6 +61,7 @@ function reviewModel(state: ResearchNotebookState, proposal: AiProposal, library
   }
   catch (cause) {
     const error = cause instanceof Error ? cause.message : 'AI 修改预览不可用。';
+    if (proposal.kind === 'native' && proposal.target === 'folder') return { preview: null, error };
     const restore = <T extends { id: string }>(items: T[], before: T | null) => [...items.filter(item => item.id !== proposal.targetId), ...(before ? [before] : [])];
     let snapshot: ResearchNotebookState;
     if (proposal.kind !== 'native') snapshot = proposal.kind === 'term'
@@ -72,7 +93,7 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
 }) {
   useLocale();
   const external = !!onVersions;
-  const { preview, error } = useMemo(() => proposal ? reviewModel(state, proposal, libraryId, changes, external) : { preview: null, error: '' }, [state, proposal, libraryId, changes, external]);
+  const { preview, error, originalState = state } = useMemo(() => proposal ? reviewModel(state, proposal, libraryId, changes, external, proposals) : { preview: null, error: '' }, [state, proposal, libraryId, changes, external, proposals]);
   const targetKey = useCallback((item: AiProposal) => aiEditReviewKey(sectionReviewGroups, item) ?? (aiProposalTarget(item) === 'note' ? aiProposalTargetKey(item) : item.id), [sectionReviewGroups]);
   const group = useMemo(() => proposal ? proposals.filter(item => targetKey(item) === targetKey(proposal)) : [], [proposal, proposals, targetKey]);
   const section = proposal && sectionReviewGroups?.[proposal.id] ? aiSectionReview(proposal) : undefined;
@@ -82,12 +103,7 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
     const compose = (base: ResearchNotebookState, requested = group) => {
       // A dependent note must see its sources even when they belong to another review page.
       const items = withProposalDependencies(proposals, requested);
-      const result = external ? items.reduce((preview, item) => {
-        if (item.kind !== 'native') throw new Error('AI 建议目标无效。');
-        const applied = applyExternalEdit(preview.state, item, libraryId);
-        if (applied.change) preview.changes.push(applied.change);
-        return { state: applied.state, changes: preview.changes };
-      }, { state: base, changes: [] as AiChange[] }) : applyAiProposalGroup(base, items, libraryId, changes);
+      const result = composePreview(base, items, libraryId, changes, external);
       return { before: base.notes.find(note => note.id === proposal.targetId) ?? null,
         after: result.state.notes.find(note => note.id === proposal.targetId) ?? null, state: result.state, changes: result.changes, available: true };
     };
@@ -95,7 +111,7 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
     catch (cause) {
       const error = cause instanceof Error ? cause.message : 'AI 修改预览不可用。';
       const valid = group.filter(item => {
-        return !reviewModel(state, item, libraryId, changes, external).error;
+        return !reviewModel(state, item, libraryId, changes, external, proposals).error;
       });
       if (valid.length && valid.length < group.length) {
         try { return { ...compose(state, valid), error }; }
@@ -111,8 +127,9 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
     }
   }, [proposal, proposals, group, libraryId, changes, state, external]);
   const conflicts = useMemo(() => noteReview?.available && !noteReview.error ? []
-    : group.map(item => ({ item, ...reviewModel(state, item, libraryId, changes, external) })).filter(item => item.error),
-  [state, group, libraryId, changes, external, noteReview]);
+    : group.map(item => item === proposal ? { item, preview, error } :
+      { item, ...reviewModel(state, item, libraryId, changes, external, proposals) }).filter(item => item.error),
+  [state, group, libraryId, changes, external, noteReview, proposals, proposal, preview, error]);
   const [mode, setMode] = useState<'rendered' | 'source'>('rendered');
   const layoutKey = `mewiki:library:${encodeURIComponent(libraryId)}:ai-review-layout:v1`;
   const [layout, setLayout] = useState<'stacked' | 'split'>(() => {
@@ -245,7 +262,7 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
       const field = Object.keys({ ...left, ...right }).find(key => key !== 'updatedAt' && nativeFingerprint(left[key]) !== nativeFingerprint(right[key]));
       const block = flattenResearchBlocks(noteReview.after.blocks).find(b => nativeFingerprint(findResearchBlock(noteReview.before!.blocks, b.id)?.block) !== nativeFingerprint(b)) ?? noteReview.after.blocks[0];
       location = field ? { kind: 'field', field } : block?.type === 'examples' ? { kind: 'field', blockId: block.id, field: 'title' } : block ? { kind: 'block', blockId: block.id } : { kind: 'field', field: 'title' };
-    } else if (location.kind === 'page' && item.kind === 'native' && item.target !== 'note') {
+    } else if (location.kind === 'page' && item.kind === 'native' && item.target !== 'note' && item.target !== 'folder') {
       location = { kind: 'field', field: changedField(Object.keys(item.target === 'symbol' ? aiSymbolFields : item.target === 'term' ? aiTermFields : item.target === 'literature' ? aiLiteratureFields : aiMapFields)) };
     }
     return { item, location };
@@ -262,7 +279,7 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
     const entries = itemLocations.filter(entry => aiReviewLocationKey(entry.location) === aiReviewLocationKey(location));
     if (!entries.length || !onApplyItem || !onReject || !onRevise) return presentation ? presentation.render(undefined, content => content) : <AiReviewPair before={before} after={after} />;
     return <AiInlineSuggestion key={entries.map(entry => entry.item.id).join(':')} proposals={entries.map(entry => entry.item)} before={before} after={after} presentation={presentation}
-      state={state} disabled={running || streaming || mutating || !!disabledReason} directEdit={mode === 'rendered'}
+      state={reviewState} disabled={running || streaming || mutating || !!disabledReason} directEdit={mode === 'rendered'}
       errors={Object.fromEntries(entries.map(({ item }) => [item.id, conflicts.find(entry => entry.item.id === item.id)?.error || (noteReview && !noteReview.available ? noteReview.error : '') || '']))}
       onApprove={onApplyItem} onReject={onReject} onRevise={onRevise} onEditingChange={editingChanged} />;
   }
@@ -322,7 +339,7 @@ export default function AiProposalReview({ proposal, proposals, state, libraryId
     <div ref={scrollRef} className="mewiki-ai-review-scroll" tabIndex={0} role="region" aria-label={proposal?.kind === 'native' && proposal.target !== 'note' ? t('修改差异') : t('笔记修改差异')}>
       <article className="mewiki-ai-review-page">
         {conflicts.map(({ item, preview }) => <AiProposalConflict key={item.id} proposal={item} preview={preview} state={state} onOpenNote={onOpenNote} />)}
-        {noteReview ? renderNote(noteReview.before, noteReview.after, noteReview.state) : preview?.target === 'native' && proposal?.kind === 'native' ? <AiNativeProposalReview proposal={proposal} before={preview.before} after={preview.after} state={preview.state} originalState={state} source={mode === 'source'} onOpenNote={onOpenNote} renderActions={renderActions} renderComparison={renderComparison} hasReview={hasReview} />
+        {noteReview ? renderNote(noteReview.before, noteReview.after, noteReview.state) : preview?.target === 'native' && proposal?.kind === 'native' ? <AiNativeProposalReview proposal={proposal} before={preview.before} after={preview.after} state={preview.state} originalState={originalState} source={mode === 'source'} onOpenNote={onOpenNote} renderActions={renderActions} renderComparison={renderComparison} hasReview={hasReview} />
           : preview?.target === 'term' ? <>
           <h1>{proposal?.title}</h1>
           {(['name', 'englishName', 'meaning'] as const).map(field => {

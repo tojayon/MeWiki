@@ -1,5 +1,17 @@
 # MeWiki 开放集成接口
 
+## MeGraph 图形建议
+
+包含此功能的 Windows 桌面构建在安装目录的 `runtime` 内提供 `mewiki-mcp.mjs`。用同目录下的 `node/node.exe` 启动脚本，并显式传入 `--library` 和 `--settings`。参数分别是已登记的资料库 ID 和该用户已有设置文件的绝对路径。桌面程序不会自动启用这条连接。源码方式仍支持 `scripts/mewiki-mcp.mjs`。
+
+本地 MCP 1.17.0 起使用原有审阅通路。先调用 `get_capabilities`，对 `blockType: "diagram"` 查询 `get_edit_schema`。新建前完整读取目标笔记，用 `block-insert` 传 `fields.mode: "megraph"` 和可选的 `fields.graphPatch`。已有白板用 `read_block` 读完所有页，从 `fields.graphView` 获取真实可见编号，再用 `block-update` 传增量。例如：
+
+```json
+{"action":"block-update","noteId":"note","blockId":"board","fields":{"graphPatch":{"addNodes":[{"id":"s","x":0,"y":0,"label":"采样 s"},{"id":"a","x":400,"y":0,"label":"采纳 aₙ"}],"addEdges":[{"id":"age","source":"s","target":"a","label":"采纳包龄","route":"step","from":"top","to":"top","dashed":true}]}}}
+```
+
+在 `propose_edit` 校验通过后调用 `submit_review`，由用户审阅。一次建议限 40,000 字符。每种节点操作上限 64 项，每种连线操作上限 128 项。增量支持 addNodes、updateNodes、removeNodes、addEdges、updateEdges、removeEdges。禁止提交整图、卡片扩展字段或备用模式。版本冲突需重新读取，勿覆盖他人编辑。
+
 正文中的 `@` 支持[同篇笔记多个内容块和自定义显示文字](../wiki/07-links-and-references.md#用一条引用指向多个内容块)。宿主 v1 选区沿用普通行内链接的范围，只包含链接及来源标题，不额外传送被链接的内容块或附件。需要在选区中带出原文时，须由用户明确选取原文。
 
 本地 MCP 1.10.0 支持修改笔记标题与属性、删除整篇、删除或移动内容块和标签页。用 `read_block` 的 `includeDescendants` 读取嵌套内容，大块按 `nextOffset` 分页。使用示例见[笔记改名与整块删除](../wiki/22-ai-workspace.md#让外部智能体改名移动和删除内容)。这些操作通过建议送审，宿主 v1 选区权限保持原有范围。
@@ -67,7 +79,9 @@ await peer.ready
 ['mewiki.selection/v1', libraryId, noteId, blockIds, title, excerpt, content]
 ~~~
 
-单选区最多 40 个顶层选项，含依赖的 JSON 在附加摘要前不超过 128 KiB。摘要覆盖库、笔记、块、选区和相关定义，排除库修订时间。摘要用于核对内容一致性，不提供身份签名。普通笔记链接不展开正文，媒体或插件选区仅支持链接。选区只作为外部文档的一部分保存，不占用资料库的历史保留名额。实现与边界测试见 `src/integrations/referenceSelection.ts` 和同名测试。操作见[原生选区手册](../wiki/07-links-and-references.md#在本机其他程序中引用原生内容)。
+在觅维内部，白板通过 `megraph-mewiki/commands` 和 `megraph-mewiki/protocol` 创建 `mewiki.reference.v1` 节点。固定版经 `readSelection` 校验后用只读组件呈现。选择、核对与原文阅读使用当前资料库会话，只有用户确认才向白板提交修改，不唤起外部 SDK。仅链接不包含正文。未注册该类型的应用保留原始扩展数据，显示可见摘要。
+
+单选区最多 40 个顶层选项，含依赖的 JSON 在附加摘要前不超过 128 KiB。摘要覆盖库、笔记、块、选区和相关定义，排除库修订时间。摘要用于核对内容一致性，不提供身份签名。普通笔记链接不展开正文，媒体、插件或当前展示 MeGraph 白板的选区仅支持链接。绘图块处于 Mermaid 或草图模式时，v1 快照沿用原字段白名单，排除后台保留的白板、图层与宿主卡片数据。选区只作为外部文档的一部分保存，不占用资料库的历史保留名额。实现与边界测试见 `src/integrations/referenceSelection.ts` 和同名测试。操作见[原生选区手册](../wiki/07-links-and-references.md#在本机其他程序中引用原生内容)。
 
 修饰块沿用选区 v1。选取空白块或分页符时，仅交付稳定标识、块类型、所属区域、修饰种类和空白高度。选择包含修饰块的标签页、提示框时，沿用相同的字段范围。修饰块没有符号、术语和附件依赖，纸张阅读偏好仅在觅维中生效。
 

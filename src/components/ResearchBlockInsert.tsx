@@ -1,5 +1,5 @@
 import { useLocale } from "../i18n/react.ts";
-import { Link2, SeparatorHorizontal, UnfoldVertical } from "lucide-react";
+import { Network, Link2, SeparatorHorizontal, UnfoldVertical } from "lucide-react";
 import { t } from "../i18n/locale.ts";
 import { useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import { ArrowDown, ArrowUp, AudioLines, BookOpen, BookmarkPlus, ChartNoAxesCombined, Check, CheckSquare2, ClipboardPaste, Code2, Copy, File, FileText, Film, Globe, Heading2, Image, List, ListChecks, ListOrdered, MessageSquare, Minus, MoreVertical, PanelsTopLeft, PencilRuler, Plus, Quote, RefreshCw, Search, Workflow, Sigma, Sparkles, Square, Table2, Trash2, Type, X } from "lucide-react";
@@ -15,8 +15,8 @@ import { useCalloutFormats, type CalloutFormat } from "../state/calloutFormats.t
 
 type BlockType = ResearchContentType;
 export type BlockInsertPosition = "above" | "below";
-export type BlockInsertOptions = { provider?: string; calloutFormat?: CalloutFormat; decorationKind?: ResearchDecorationKind };
-type InsertItem = { type: BlockType; label: string; description: string; icon: typeof Type; provider?: string; decorationKind?: ResearchDecorationKind };
+export type BlockInsertOptions = { provider?: string; calloutFormat?: CalloutFormat; decorationKind?: ResearchDecorationKind; diagramMode?: "megraph" };
+type InsertItem = { type: BlockType; label: string; description: string; icon: typeof Type; provider?: string; decorationKind?: ResearchDecorationKind; diagramMode?: "megraph" };
 export interface ResearchBlockInsertHandle { insertBelow: () => void }
 type PickerMode = "actions" | "insert" | "change";
 
@@ -60,6 +60,7 @@ const insertionGroups = () => ([
   { name: "数据与绘图", items: [
     { type: "dataset", label: "数据与图表", description: "导入 CSV、Excel 或粘贴数据，绘制折线、散点与柱图", icon: ChartNoAxesCombined },
     { type: "flow", label: "流程块", description: "在正文里分割步骤卡片并连线", icon: Workflow },
+    { type: "diagram", diagramMode: "megraph", label: "MeGraph 白板", description: "拖放节点、连接端口，导入和编辑 .megraph 文件", icon: Network },
     { type: "diagram", label: "绘图与流程图", description: "手绘草图、流程图、时序图与结构图", icon: PencilRuler },
   ] },
   { name: "研究证据", items: [
@@ -109,7 +110,7 @@ function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence
     ...(mode !== 'change' && integration.insertions.length ? [{ id: 'external', name: t('外部程序'), items: integration.insertions.map(item => ({ type: 'external' as const, ...item, icon: BookmarkPlus })) }] : [])];
   const nested = trigger.closest(".research-callout-body, .research-example-body, .research-theory-drawer-body");
   const groups = allGroups.map(group => ({ ...group, items: group.items.filter(item =>
-    (mode !== "change" || (item.type !== "noteEmbed" && item.type !== "decoration")) &&
+    (mode !== "change" || (!item.diagramMode && item.type !== "noteEmbed" && item.type !== "decoration")) &&
     (!nested || item.decorationKind !== "pageBreak") &&
     (item.type !== "evidence" || canInsertEvidence) &&
     (group.name + item.label).toLocaleLowerCase().includes(matches),
@@ -132,9 +133,9 @@ function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence
     buttons[position].focus();
   };
 
-  const chooseType = ({ type, provider, decorationKind }: InsertItem) => {
+  const chooseType = ({ type, provider, decorationKind, diagramMode }: InsertItem) => {
     if (mode === "change") onChangeType(type);
-    else onInsert(type, position, provider ? { provider } : decorationKind ? { decorationKind } : undefined);
+    else onInsert(type, position, diagramMode ? { diagramMode } : provider ? { provider } : decorationKind ? { decorationKind } : undefined);
     onClose();
   };
   const removeFormat = (format: CalloutFormat) => {
@@ -220,7 +221,7 @@ function InsertPopover({ trigger, mode, position, currentType, canInsertEvidence
             const unchanged = mode === "change" && item.type === currentType;
             const disabled = unavailable || unchanged;
             const title = unchanged ? t("当前内容已经是此类型") : unavailable ? t("载入回放后可插入当前回放位置") : item.description;
-            return <button key={item.provider ?? item.decorationKind ?? item.type} type="button" data-insert-type={item.type} data-decoration-kind={item.decorationKind} data-provider={item.provider} aria-label={item.label} disabled={disabled}
+            return <button key={item.provider ?? item.decorationKind ?? item.diagramMode ?? item.type} type="button" data-insert-type={item.diagramMode ?? item.type} data-decoration-kind={item.decorationKind} data-provider={item.provider} aria-label={item.label} disabled={disabled}
               title={title} onClick={() => chooseType(item)}>
               <span className="research-block-insert-icon"><item.icon size={17} /></span>
               <span><strong>{item.label}</strong><small>{unchanged ? t("当前类型") : unavailable ? t("载入回放后可使用") : item.description}</small></span>

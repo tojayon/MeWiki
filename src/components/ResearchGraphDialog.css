@@ -1,0 +1,39 @@
+.research-graph-dialog {
+  box-sizing: border-box;
+  width: calc(100vw - 40px);
+  height: calc(100dvh - 40px);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 1px solid var(--mewiki-ui-border);
+  border-radius: 4px;
+  color: var(--mewiki-ui-ink);
+  background: var(--mewiki-ui-surface);
+  overflow: hidden;
+}
+.research-graph-dialog[open] { display: flex; flex-direction: column; }
+.research-graph-dialog::backdrop { background: rgb(13 22 38 / 38%); }
+.research-graph-bar, .research-graph-confirm {
+  display: flex; align-items: center; gap: 4px; padding: 0 8px; flex: 0 0 44px;
+  border-bottom: 1px solid var(--mewiki-ui-border); font-size: 13px;
+}
+.research-graph-bar > input:not([hidden]), .research-graph-formula > input, .research-graph-confirm button {
+  min-width: 0; padding: 5px 7px; font: inherit; color: inherit;
+  background: var(--mewiki-ui-surface); border: 1px solid var(--mewiki-ui-field-border); border-radius: 4px;
+}
+.research-graph-bar > input:not([hidden]) { width: min(36%, 330px); }
+.research-graph-bar > strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.research-graph-bar > span { color: var(--mewiki-ui-secondary); font-size: 9px; }
+.research-graph-bar > button { flex: none; }
+.research-graph-confirm { flex-wrap: wrap; gap: 8px; flex-basis: auto; padding-block: 6px; }
+.research-graph-dialog > .research-diagram-error { margin-inline: 12px; }
+.research-graph-canvas { min-height: 0; flex: 1; color-scheme: light; }
+.research-graph-canvas .mg { --mg-radius-panel: 4px; }
+.research-graph-formula { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 7px 10px; font-size: 14px; }
+.research-graph-formula .formula { overflow: auto; color: inherit; }
+.research-graph-formula .katex-display { margin: .4em 0; }
+.research-graph-formula > input { background: #fff; color: #233349; font-family: Consolas, monospace; }
+@media (max-width: 640px) {
+  .research-graph-dialog { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
+  .research-graph-bar { gap: 2px; padding-inline: 4px; }
+}

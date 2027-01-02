@@ -26,6 +26,91 @@ function fixture() {
 }
 
 describe('笔记目录与 Agent 审阅', () => {
+  it('只有整库授权可编辑目录，既有目录、父级和排序锚点必须在本次查询页中', async () => {
+    const state = fixture(), ctx = createAiToolContext(state, libraryId, [noteId]);
+    const rename = { action: 'folder-rename', folderId: 'root', fields: { name: '合并试验' } };
+    const limited = executeAiTool(ctx, 'list_notes', { foldersOnly: true }) as { items: object[] };
+    expect(limited.items[0]).not.toHaveProperty('childFolderCount');
+    expect(limited.items[0]).not.toHaveProperty('order');
+    expect(() => executeAiTool(ctx, 'propose_edit', rename)).toThrow(/整库/);
+    expect(() => executeAiTool(ctx, 'propose_edit', { action: 'folder-create', fields: { name: '新增' } })).toThrow(/整库/);
+    const call = createExternalAiReview({ libraryId, read: async () => ({ revision: '1', notebook: state }), archive: async () => {} });
+    expect(await call('list_notes', { foldersOnly: true, library: 'research', folderId: '', limit: 1 }))
+      .toMatchObject({ total: 2, nextOffset: 1, items: [{ id: 'root', childFolderCount: 2, noteCount: 0 }] });
+    await expect(call('propose_edit', { ...rename, folderId: 'empty' })).rejects.toThrow(/foldersOnly/);
+    await expect(call('propose_edit', { action: 'folder-move', folderId: 'root', fields: { parentId: 'empty' } })).rejects.toThrow(/foldersOnly/);
+    await expect(call('propose_edit', { action: 'folder-create', fields: { name: '插队', beforeFolderId: 'empty' } })).rejects.toThrow(/foldersOnly/);
+    await call('list_notes', { foldersOnly: true });
+    for (const parentId of ['source', 'foundation', 'root'])
+      await expect(call('propose_edit', { action: 'folder-move', folderId: 'root', fields: { parentId } })).rejects.toThrow();
+    await expect(call('propose_edit', { action: 'folder-move', folderId: 'root', fields: {} })).rejects.toThrow();
+    await expect(call('propose_edit', { action: 'folder-delete', folderId: 'root', fields: { recursive: true } })).rejects.toThrow();
+    await expect(call('propose_edit', { action: 'folder-create', fields: { name: '试验' } })).rejects.toThrow();
+    expect(await call('get_review_draft')).toMatchObject({ staged: 0 });
+    expect(await call('propose_edit', rename)).toMatchObject({ path: '合并试验' });
+  });
+
+  it('同批建立两层目录，重排、移动、归档并预览，未批准时原目录不变', async () => {
+    const state = fixture(), archived: AiSession[] = [];
+    const call = createExternalAiReview({ libraryId, read: async () => ({ revision: '1', notebook: state }),
+      archive: async (_, session) => { archived.push(session); } });
+    await call('list_notes', { foldersOnly: true });
+    await call('read_note', { noteId });
+    const add = (fields: object) => call('propose_edit', { action: 'folder-create', fields }) as Promise<{ folderId: string; proposalId: string }>;
+    const parent = await add({ name: '项目', beforeFolderId: 'root' });
+    const child = await add({ name: '计划', parentId: parent.folderId });
+    expect(child).toMatchObject({ path: '项目 / 计划' });
+    await call('propose_edit', { action: 'folder-move', folderId: 'empty', fields: { parentId: parent.folderId, beforeFolderId: child.folderId } });
+    await call('propose_edit', update(child.folderId));
+    expect(await call('list_notes', { draft: true, foldersOnly: true, library: 'research', folderId: '' }))
+      .toMatchObject({ items: [{ id: parent.folderId }, { id: 'root' }] });
+    expect(await call('list_notes', { draft: true, foldersOnly: true, folderId: parent.folderId }))
+      .toMatchObject({ items: [{ id: 'empty', order: 0 }, { id: child.folderId, noteCount: 1 }] });
+    expect(await call('list_notes', { draft: true, folderId: child.folderId }))
+      .toMatchObject({ items: [{ id: noteId, folderPath: '项目 / 计划' }] });
+    expect(await call('list_notes', { folderId: child.folderId })).toMatchObject({ total: 0 });
+    await expect(call('discard_review_items', { proposalIds: [parent.proposalId] })).rejects.toThrow(/引用/);
+    expect(await call('validate_review_draft')).toMatchObject({ valid: true, staged: 4 });
+    expect(await call('submit_review')).toMatchObject({ count: 4 });
+    expect(restoreAiSessionSnapshot(libraryId, archived[0])?.proposals).toHaveLength(4);
+    expect(note(state).folderId).toBe('source');
+    expect(state.folders).toHaveLength(5);
+  });
+
+  it('先删目录再移动上提的笔记，按上提后的目录审阅', async () => {
+    const state = fixture();
+    const call = createExternalAiReview({ libraryId, read: async () => ({ revision: '1', notebook: state }), archive: async () => {} });
+    await call('list_notes', { foldersOnly: true });
+    await call('read_note', { noteId });
+    await call('propose_edit', { action: 'folder-delete', folderId: 'source' });
+    await call('propose_edit', update('empty'));
+    expect(await call('validate_review_draft')).toMatchObject({ valid: true, staged: 2 });
+    expect(await call('list_notes', { draft: true, folderId: 'empty' })).toMatchObject({ items: [{ id: noteId }] });
+  });
+
+  it('删除非空目录只上提直属内容，出现新成员时拒绝旧稿并保留暂存', async () => {
+    const state = fixture(), archived: AiSession[] = [];
+    let revision = '1';
+    const call = createExternalAiReview({ libraryId, read: async () => ({ revision, notebook: state }),
+      archive: async (_, session) => { archived.push(session); } });
+    await call('list_notes', { foldersOnly: true });
+    await call('propose_edit', { action: 'folder-delete', folderId: 'root' });
+    await call('propose_edit', { action: 'folder-delete', folderId: 'source' });
+    expect(await call('list_notes', { draft: true, foldersOnly: true, folderId: '', library: 'research' }))
+      .toMatchObject({ total: 2, items: expect.arrayContaining([expect.objectContaining({ id: 'other', parentId: null })]) });
+    expect(await call('list_notes', { draft: true, folderId: '' }))
+      .toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ id: noteId })]) });
+    expect(await call('validate_review_draft')).toMatchObject({ valid: true });
+    state.notes.find(n => n.id === 'fixture-summary')!.folderId = 'root';
+    revision = '2';
+    expect(await call('validate_review_draft')).toMatchObject({ valid: false });
+    await expect(call('submit_review')).rejects.toThrow(/保留/);
+    expect(await call('get_review_draft')).toMatchObject({ staged: 2 });
+    expect(archived).toHaveLength(0);
+    await call('discard_review_items', { proposalIds: (await call('get_review_draft') as { items: { proposalId: string }[] }).items.map(p => p.proposalId) });
+    await expect(call('propose_edit', { action: 'folder-delete', folderId: 'empty' })).rejects.toThrow(/foldersOnly/);
+  });
+
   it('局部授权只投影所选笔记及其祖先目录，猜测 ID 也不能扩大范围', () => {
     const state = fixture(), ctx = createAiToolContext(state, libraryId, [noteId]);
     const folders = executeAiTool(ctx, 'list_notes', { foldersOnly: true });

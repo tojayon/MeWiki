@@ -15,6 +15,7 @@ import { deferredDependencies } from "./researchNoteCatalog.ts";
 import { containsReferencedFormula, createResearchFormulaConsumerIndex } from "./researchFormulaLinks.ts";
 import { createResearchFlow } from "./researchFlow.ts";
 import { createResearchDecoration, serializeDecorationMarkdown, type ResearchDecorationBlock } from "./researchDecoration.ts";
+import { diagramText } from "./researchDiagram.ts";
 import { isResearchRichBlock, normalizeResearchRichBlock, serializeResearchRichMarkdown, type ResearchRichContentBlock } from "./researchRichContent.ts";
 import { remapLocalResearchAtomLinks, researchNoteLinkMarkdown, researchNoteLinkUrl } from './researchNoteLinks.ts';
 import { formulaLatexError } from "./formulaLatex.ts";
@@ -314,6 +315,7 @@ export function researchBlockText(block: ResearchNotebookBlock) {
   if (block.type === "decoration") return "";
   if (block.type === 'noteEmbed') return noteEmbedBlockLabel(block);
   if (block.type === 'external') return externalContentText(block);
+  if (block.type === "diagram" && block.mode === "megraph") return diagramText(block);
   if (block.type === "diagram" && block.code.trim() && block.strokes.length) return [serializeResearchRichMarkdown({ ...block, mode: "mermaid" }), serializeResearchRichMarkdown({ ...block, mode: "drawing" })].join("\n\n");
   if (isResearchRichBlock(block)) return serializeResearchRichMarkdown(block);
   if (block.type === "media") return serializeResearchMediaMarkdown(block);
@@ -392,6 +394,7 @@ function convertResearchBlockContent(
   evidence?: ResearchEvidenceContext,
 ): ResearchNotebookBlock | null {
   if (researchContentType(block) === type) return block;
+  if (block.type === "diagram" && block.graph) return null;
   if (type === "decoration") return block.type === "paragraph" && isBlankResearchText(block.text) ? createResearchDecoration(block.id) : null;
   if (flattenResearchBlocks([block]).some(item => item.type === "callout" && item.blocks?.length)) return null;
   if (type === "flow") return createResearchFlow(block.id, id(), block.type === "callout" ? calloutTitleText(block) : "", block.type === "callout" ? block.text : researchBlockText(block), block.type === "callout" ? block.appearance : undefined);

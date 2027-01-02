@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -24,6 +24,24 @@ async function start(root: string, port: number) {
 }
 
 describe('desktop local service', () => {
+  it('includes the local board implementation without a registry dependency in the staged service', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'mewiki-desktop-bundle-'));
+    try {
+      const { buildDesktopService } = await import('../scripts/prepare-desktop.mjs');
+      await buildDesktopService(root);
+      const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+      expect(manifest.dependencies.vite).toBeTruthy();
+      expect(manifest.dependencies).not.toHaveProperty('megraph');
+      expect(manifest.dependencies).not.toHaveProperty('megraph-mewiki');
+      expect(manifest.dependencies).not.toHaveProperty('megraph-commands');
+      expect(manifest.dependencies['@modelcontextprotocol/sdk']).toBeTruthy();
+      expect(await readFile(path.join(root, 'mewiki-mcp.mjs'), 'utf8')).toContain('mewiki-mcp');
+      expect(await readFile(path.join(root, 'service.mjs'), 'utf8')).toContain('MEWIKI_READY');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 60000);
+
   it('serves built assets and the existing APIs, then stops when its launcher closes the pipe', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'mewiki-desktop-中文-'));
     const assets = path.join(root, 'dist');

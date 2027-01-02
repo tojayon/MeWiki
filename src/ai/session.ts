@@ -11,6 +11,7 @@ import { normalizeLiteratureEntry } from '../domain/researchCitation.ts';
 import { findResearchBlock, flattenResearchBlocks } from '../domain/researchBlockTree.ts';
 import { nativeEditTarget, nativeFingerprint, type AiNativeEffect, type AiNativeTarget } from './nativeEdits.ts';
 import type { AiNativeProposal } from './nativeProposals.ts';
+import { replayStoredFolderEdit } from './folderEdits.ts';
 import { restoreAiCachedUsage, restoreAiUsageHistory, type AiUsageRecord } from './usage.ts';
 import { normalizeFormulaRecipe } from '../domain/researchRecipeMetadata.ts';
 import { aiRequestScopeKey, restoreAiTextSelection, type AiTextSelection } from './textSelection.ts';
@@ -138,6 +139,14 @@ function nativeBlockSnapshot(value: unknown, ids: Set<string>, depth = 0, insert
     properties.blocks = snapshotList({ type: 'object' });
   }
   if (type === 'media') properties.legacySource = snapshotString;
+  if (type === 'diagram') {
+    // Stored snapshots carry a complete graph. Only graphPatch is accepted as tool input.
+    delete properties.graphPatch;
+    if (fields.graph !== undefined) {
+      if (!record(fields.graph) || fields.graph.version !== 2) return false;
+      properties.graph = { type: 'object' };
+    }
+  }
   if (type === 'formula' && Array.isArray(fields.outputs)) {
     const outputs = new Set<string>();
     fields.outputs = fields.outputs.map((output, index) => {
@@ -188,6 +197,11 @@ function noteSnapshot(value: unknown, id: string, requireStamp = true): boolean 
 }
 function nativeSnapshot(value: unknown, target: AiNativeTarget, id: string, requireStamp = true, issue?: SnapshotIssue): boolean {
   if (!record(value) || value.id !== id) return false;
+  if (target === 'folder') return snapshotId(id) && (value.library === 'foundation' || value.library === 'research') &&
+    (value.parentId === null || snapshotId(value.parentId) && value.parentId !== id) &&
+    text(value.name, AI_SNAPSHOT_CHAR_LIMIT) && !!value.name.trim() && value.name === value.name.trim() &&
+    !/[\\/\r\n]/.test(value.name) && Number.isSafeInteger(value.order) && (value.order as number) >= 0 &&
+    Object.keys(value).every(key => ['id', 'name', 'library', 'parentId', 'order'].includes(key));
   if (target === 'note') {
     if (!noteSnapshotShape(value, id, requireStamp)) return false;
     const { id: _id, blocks, theory, ...fields } = value;
@@ -216,16 +230,21 @@ function nativeSnapshot(value: unknown, target: AiNativeTarget, id: string, requ
 }
 function storedNativeProposal(value: Record<string, unknown>, issue?: SnapshotIssue): boolean {
   if (issue) issue.path = 'edit';
-  if (!record(value.edit) || !['note', 'symbol', 'term', 'literature', 'map'].includes(value.target as string) || typeof value.targetId !== 'string') return false;
+  if (!record(value.edit) || !['note', 'folder', 'symbol', 'term', 'literature', 'map'].includes(value.target as string) || typeof value.targetId !== 'string') return false;
   const edit = value.edit;
   if (!text(edit.generatedId, 1000) || !edit.generatedId || !record(edit.fields)) return false;
   try {
-    const { generatedId: _id, generatedAt, block, tabBlocks, noteBlocks, ...input } = edit;
+    const { generatedId: _id, generatedAt, block, tabBlocks, noteBlocks, folderBaseline, ...input } = edit;
     if (generatedAt !== undefined && (!text(generatedAt, 100) || !Number.isFinite(Date.parse(generatedAt)))) return false;
     validateAiNativeInput(input);
     const target = nativeEditTarget(edit as unknown as AiNativeProposal['edit']);
     if (issue) issue.path = 'targetId';
     if (target.target !== value.target || target.id !== value.targetId) return false;
+    if (target.target === 'folder') {
+      if (issue) issue.path = 'edit/folderBaseline';
+      const primary = replayStoredFolderEdit(edit as unknown as AiNativeProposal['edit']).find(effect => effect.collection === 'folders' && effect.id === target.id);
+      if (!primary || !snapshotId(target.id) || nativeFingerprint(primary.before) !== nativeFingerprint(value.before)) return false;
+    } else if (folderBaseline !== undefined) return false;
     if (issue) issue.path = 'before';
     if (value.before !== null && !nativeSnapshot(value.before, target.target, target.id, true, issue)) return false;
     if (issue) issue.path = 'edit/fields';
@@ -253,7 +272,7 @@ function storedNativeProposal(value: Record<string, unknown>, issue?: SnapshotIs
         if (!Array.isArray(tabBlocks) || !tabBlocks.every((item, i) => nativeBlockSnapshot(item, ids, location.path.length + 1, true, issue, issue ? 'edit/tabBlocks/' + i : ''))) return false;
       }
     }
-    const creates = action === 'note-create' || action === 'map-create' || (action === 'symbol-save' || action === 'term-save' || action === 'literature-save') && !edit.entryId;
+    const creates = action === 'note-create' || action === 'folder-create' || action === 'map-create' || (action === 'symbol-save' || action === 'term-save' || action === 'literature-save') && !edit.entryId;
     if (creates !== (value.before === null)) return false;
     if (action === 'block-delete' || action === 'block-move') {
       if (!record(value.before) || !Array.isArray(value.before.blocks) ||
@@ -337,17 +356,28 @@ function storedProposal(value: unknown, libraryId: string, issue?: SnapshotIssue
     (value.library === undefined || value.library === 'foundation' || value.library === 'research');
   return noteSnapshot(value.before, value.targetId) && (!['replace-text', 'delete-text'].includes(value.kind as string) || text(value.blockId, 1000));
 }
-function storedChange(value: unknown, libraryId: string): value is AiChange {
+function storedChange(value: unknown, libraryId: string, proposals: AiProposal[]): value is AiChange {
   if (!record(value) || value.libraryId !== libraryId || !text(value.proposalId, 1000) || !text(value.targetId, 1000) || !text(value.after, AI_SNAPSHOT_CHAR_LIMIT) || (value.baseline !== undefined && !text(value.baseline, AI_SNAPSHOT_CHAR_LIMIT))) return false;
   try {
     const after = JSON.parse(value.after);
     if (value.effects !== undefined) {
       const target = value.target as AiNativeTarget;
-      if (!['note', 'symbol', 'term', 'literature', 'map'].includes(target) || !(value.before === null || nativeSnapshot(value.before, target, value.targetId)) ||
+      if (!['note', 'folder', 'symbol', 'term', 'literature', 'map'].includes(target) || !(value.before === null || nativeSnapshot(value.before, target, value.targetId)) ||
         !(after === null || nativeSnapshot(after, target, value.targetId, false))) return false;
       if (value.baseline !== undefined) {
         const baseline = JSON.parse(value.baseline as string);
         if (!(baseline === null || nativeSnapshot(baseline, target, value.targetId, false))) return false;
+      }
+      if (target === 'folder') {
+        const proposal = proposals.find(item => item.id === value.proposalId);
+        if (proposal?.kind !== 'native' || proposal.target !== 'folder' || !Array.isArray(value.effects)) return false;
+        const expected = replayStoredFolderEdit(proposal.edit);
+        const primary = expected.find(effect => effect.collection === 'folders' && effect.id === value.targetId);
+        if (!primary || nativeFingerprint(primary.before) !== nativeFingerprint(value.before) || nativeFingerprint(primary.after) !== nativeFingerprint(after)) return false;
+        // Indices refer to the complete library, the frozen baseline omits unrelated branches.
+        return expected.length === value.effects.length && value.effects.every((effect, index) => record(effect) &&
+          Number.isSafeInteger(effect.index) && (effect.index as number) >= 0 && (effect.index as number) <= 10000 &&
+          nativeFingerprint([effect]) === nativeFingerprint([{ ...expected[index], index: effect.index }]));
       }
       return storedEffects(value.effects, target, value.targetId, value.before, after);
     }
@@ -386,7 +416,7 @@ export function restoreAiSessionSnapshot(libraryId: string, value: unknown): AiS
       !['idle', 'running', 'interrupted', 'cancelled', 'complete', 'partial', 'error'].includes(session.status) ||
       !contextKey(session.contextKey) || !Array.isArray(session.history) || session.history.length > AI_CHAT_MESSAGE_LIMIT || session.history.some(message => !record(message) || !['user', 'assistant'].includes(message.role) || !text(message.content, 100000) || !contextKey(message.contextKey) || (message.providerName !== undefined && !text(message.providerName, 300)) || (message.model !== undefined && !text(message.model, 300))) ||
       !Array.isArray(session.proposals) || session.proposals.length > AI_SESSION_PROPOSAL_LIMIT || session.proposals.some(proposal => !storedProposal(proposal, libraryId)) ||
-      !Array.isArray(session.changes) || session.changes.length > AI_SESSION_PROPOSAL_LIMIT || session.changes.some(change => !storedChange(change, libraryId)) ||
+      !Array.isArray(session.changes) || session.changes.length > AI_SESSION_PROPOSAL_LIMIT || session.changes.some(change => !storedChange(change, libraryId, session.proposals)) ||
       !strings(session.appliedIds, AI_SESSION_PROPOSAL_LIMIT) || !strings(session.tools, AI_MAX_TOOL_CALLS) || !strings(session.sourceIds, 1000) ||
       !text(session.error, 1000) || !text(session.providerName, 300) || !text(session.model, 300) ||
       !Number.isFinite(session.usage?.inputTokens) || session.usage.inputTokens < 0 || !Number.isFinite(session.usage?.outputTokens) || session.usage.outputTokens < 0) return null;

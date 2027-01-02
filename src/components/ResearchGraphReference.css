@@ -1,0 +1,47 @@
+.research-graph-reference {
+  display: flex; flex-direction: column; height: 100%; min-height: 74px;
+  color: var(--mewiki-ui-ink); background: var(--mewiki-ui-surface); text-align: left;
+}
+.research-graph-reference-body {
+  min-height: 0; flex: 1; padding: 9px 12px; overflow: auto; overscroll-behavior: contain;
+  overflow-wrap: anywhere; scrollbar-width: thin; font-size: 13px; line-height: 1.55;
+}
+.research-graph-reference-body > p { margin: 0; }
+.research-graph-reference-body .reference-content { font-size: 14px; }
+.research-graph-ref-actions {
+  display: flex; align-items: center; flex-wrap: wrap; flex: none;
+  min-height: 30px; padding: 2px 6px 2px 12px; gap: 2px; border-top: 1px solid var(--mewiki-ui-border);
+}
+.research-graph-ref-actions > span { font-size: 11px; margin-right: auto; color: var(--mewiki-ui-secondary); }
+.research-graph-ref-actions > button, .research-graph-reader-actions > button {
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 25px; padding: 0;
+  border: 0; border-radius: 4px; color: var(--mewiki-ui-secondary); background: transparent; cursor: pointer;
+}
+.research-graph-ref-actions > button:enabled:hover, .research-graph-reader-actions > button:enabled:hover {
+  color: var(--mewiki-ui-accent); background: var(--mewiki-ui-hover);
+}
+.research-graph-ref-actions > button:disabled, .research-graph-reader-actions > button:disabled { opacity: .45; cursor: default; }
+.research-graph-link-option { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 13px; }
+.research-graph-ref-notice, .research-graph-reader [role="status"] { font-size: 12px; color: var(--mewiki-ui-secondary); }
+.research-graph-dialog [data-testid="graph-reference-picker"], .research-graph-dialog .research-graph-reader { border-radius: 4px; }
+.research-graph-dialog [data-testid="graph-reference-picker"] .research-note-embed-picker-toolbar { flex-wrap: wrap; height: auto; }
+.research-graph-ref-notice [role="alert"], .research-graph-reader [role="alert"] { color: var(--mewiki-ui-warning); }
+.research-graph-dialog .research-graph-reader { width: min(1020px, calc(100vw - 32px)); max-height: 90dvh; }
+.research-graph-reader .device-record-modal-header > .icon-button { grid-column: 3; }
+.research-graph-source { min-height: 0; max-height: 68dvh; overflow: auto; text-align: left; padding: 4px; font-size: 15px; }
+.research-graph-reader .device-record-modal-content { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px; }
+.research-graph-reader-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.research-graph-reader-actions > strong { margin-right: auto; font-size: 16px; overflow-wrap: anywhere; }
+.research-graph-reader-actions > button {
+  width: auto; padding: 5px 10px; height: 30px; border: 1px solid var(--mewiki-ui-border);
+  font-size: 13px; color: var(--mewiki-ui-ink);
+}
+.research-graph-reader-actions .graph-ref-primary { color: var(--mewiki-ui-on-accent); background: var(--mewiki-ui-accent); border-color: transparent; }
+.research-graph-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(350px, 100%), 1fr)); gap: 18px; margin-top: 10px; }
+.research-graph-columns > section { min-width: 0; max-height: 60dvh; overflow: auto; padding-inline-end: 6px; }
+.research-graph-columns > section > strong { display: block; margin-bottom: 9px; font-size: 12px; color: var(--mewiki-ui-secondary); }
+@media (max-width: 720px) {
+  [data-testid="graph-reference-picker"] .research-note-embed-picker-body {
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(94px, 28%) minmax(0, 1fr);
+  }
+}
